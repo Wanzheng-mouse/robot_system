@@ -42,14 +42,34 @@ cd ..
 pip install ultralytics opencv-python torch
 ```
 
-### 5. 启动开发服务器
+### 5. 配置环境变量
+
+复制 `.env.local.example`（如果存在）为 `.env.local`，并根据本地环境配置必要的环境变量。
+
+---
+
+## 🚀 启动开发服务器
+
+
+
+#### 启动后端
+
+```bash
+cd backend
+npm run dev
+```
+
+后端服务运行在 http://localhost:3000
+
+#### 启动前端（新终端窗口）
 
 ```bash
 npm run dev
 ```
 
-前端访问：http://localhost:5173
-后端访问：http://localhost:3000
+前端服务运行在 http://localhost:5173
+
+> 注意：前端默认连接后端 http://localhost:3000，如果后端端口不是 3000，需要修改前端配置。
 
 ---
 
