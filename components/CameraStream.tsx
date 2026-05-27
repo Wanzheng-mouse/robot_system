@@ -5,9 +5,19 @@ interface CameraStreamProps {
   className?: string;
   fallbackImage?: string;
   cameraIndex?: number;
+  cameraType?: 'webcam' | 'realsense';
+  serial?: string;
+  streamType?: 'color' | 'depth';
 }
 
-const CameraStream: React.FC<CameraStreamProps> = ({ className, fallbackImage, cameraIndex = -1 }) => {
+const CameraStream: React.FC<CameraStreamProps> = ({
+  className,
+  fallbackImage,
+  cameraIndex = -1,
+  cameraType = 'webcam',
+  serial,
+  streamType = 'color'
+}) => {
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasReceivedFrameRef = useRef(false);
@@ -84,7 +94,11 @@ const CameraStream: React.FC<CameraStreamProps> = ({ className, fallbackImage, c
     setIsConnected(false);
     cleanupDataUrl();
 
-    const wsUrl = `ws://localhost:3000/ws/camera?id=${cameraIndex}`;
+    // 根据相机类型构建 WebSocket URL
+    let wsUrl = `ws://localhost:3000/ws/camera?id=${cameraIndex}&type=${cameraType}`;
+    if (cameraType === 'realsense' && serial) {
+      wsUrl += `&serial=${serial}&stream=${streamType}`;
+    }
 
     const img = new Image();
     imageRef.current = img;
@@ -140,7 +154,7 @@ const CameraStream: React.FC<CameraStreamProps> = ({ className, fallbackImage, c
         socketRef.current = null;
       }
     };
-  }, [handleFrame, cleanupDataUrl, cameraIndex]);
+  }, [handleFrame, cleanupDataUrl, cameraIndex, cameraType, serial, streamType]);
 
   const showPlaceholder = cameraIndex < 0;
 

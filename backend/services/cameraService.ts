@@ -11,42 +11,46 @@ interface CameraStream {
   frameBuffer: Buffer;
   clients: Set<WebSocket>;
   _cameraIndex?: number;
+  _cameraType?: string;
+  _serial?: string;
+  _streamType?: string;
   _frameCount?: number;
 }
 
 class CameraService {
   private wss: WebSocketServer | null = null;
-  private cameraStreams: Map<number, CameraStream> = new Map();
+  private cameraStreams: Map<string, CameraStream> = new Map();
 
   public init(server: any) {
-    this.wss = new WebSocketServer({ server, path: '/ws/camera' });
+    this.wss = new WebSocketServer({ server });
 
     this.wss.on('connection', (ws: WebSocket, req) => {
       const url = new URL(req.url || '', 'http://localhost');
       const cameraIdStr = url.searchParams.get('id');
-      const cameraIndex = cameraIdStr ? parseInt(cameraIdStr, 10) : 0;
+      const cameraType = url.searchParams.get('type') || 'webcam';
+      const serial = url.searchParams.get('serial');
+      const streamType = url.searchParams.get('stream') || 'color';
 
-      if (isNaN(cameraIndex)) {
-        console.error('[CameraService] Invalid cameraId:', cameraIdStr);
-        ws.close();
-        return;
+      let streamKey = cameraIdStr;
+      if (cameraType === 'realsense' && serial) {
+        streamKey = `realsense-${serial}-${streamType}`;
       }
 
-      console.log('[CameraService] Client connected, cameraIndex:', cameraIndex);
+      console.log('[CameraService] Client connected, cameraId:', cameraIdStr, 'type:', cameraType, 'serial:', serial, 'stream:', streamType);
 
-      let stream = this.cameraStreams.get(cameraIndex);
+      let stream = this.cameraStreams.get(streamKey);
       if (!stream) {
-        stream = this.startCameraStream(cameraIndex);
-        this.cameraStreams.set(cameraIndex, stream);
+        stream = this.startCameraStream(streamKey, cameraIdStr, cameraType, serial, streamType);
+        this.cameraStreams.set(streamKey, stream);
       }
       stream.clients.add(ws);
 
       ws.on('close', () => {
-        console.log('[CameraService] Client disconnected, cameraIndex:', cameraIndex);
+        console.log('[CameraService] Client disconnected, key:', streamKey);
         stream?.clients.delete(ws);
         if (stream && stream.clients.size === 0) {
-          this.stopCameraStream(cameraIndex);
-          this.cameraStreams.delete(cameraIndex);
+          this.stopCameraStream(streamKey);
+          this.cameraStreams.delete(streamKey);
         }
       });
 
@@ -60,20 +64,30 @@ class CameraService {
     });
   }
 
-  private startCameraStream(cameraIndex: number): CameraStream {
+  private startCameraStream(key: string, cameraIndex: string, cameraType: string, serial?: string, streamType?: string): CameraStream {
     const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
     const pythonCmd = process.platform === 'win32' ? 'D:\\Anaconda3\\envs\\roboter_arm\\python.exe' : 'python3';
-    console.log('[CameraService] Starting camera process:', pythonCmd, pythonScriptPath, 'cameraIndex:', cameraIndex);
+    console.log('[CameraService] Starting camera process:', pythonCmd, pythonScriptPath, 'key:', key);
 
     const stream: CameraStream = {
       process: null as any,
       frameBuffer: Buffer.alloc(0),
       clients: new Set(),
-      _cameraIndex: cameraIndex,
+      _cameraIndex: parseInt(cameraIndex),
+      _cameraType: cameraType,
+      _serial: serial,
+      _streamType: streamType,
       _frameCount: 0
     };
 
-    const pythonProcess = spawn(pythonCmd, ['-u', pythonScriptPath, cameraIndex.toString()], {
+    let args: string[];
+    if (cameraType === 'realsense') {
+      args = ['-u', pythonScriptPath, '--realsense', serial || '', streamType || 'color'];
+    } else {
+      args = ['-u', pythonScriptPath, cameraIndex];
+    }
+
+    const pythonProcess = spawn(pythonCmd, args, {
       stdio: ['ignore', 'pipe', 'pipe']
     });
 
@@ -95,7 +109,7 @@ class CameraService {
           if (jpgData[0] === 0xFF && jpgData[1] === 0xD8) {
             this.broadcastFrame(stream, jpgData);
           } else {
-            console.warn(`[CameraService] [camera ${cameraIndex}] Invalid JPEG data, length: ${frameSize}`);
+            console.warn(`[CameraService] [key ${key}] Invalid JPEG data, length: ${frameSize}`);
           }
         } else {
           break;
@@ -109,39 +123,39 @@ class CameraService {
       const isText = !/[^\x20-\x7E\t\n\r]/.test(text);
       if (isText && text.trim()) {
         if (text.startsWith('ERROR:')) {
-          console.error(`[CameraService] [camera ${cameraIndex}]`, text.trim());
+          console.error(`[CameraService] [key ${key}]`, text.trim());
         } else {
-          console.log(`[CameraService] [camera ${cameraIndex}]`, text.trim());
+          console.log(`[CameraService] [key ${key}]`, text.trim());
         }
       }
     });
 
     pythonProcess.on('close', (code) => {
-      console.log(`[CameraService] [camera ${cameraIndex}] Process exited, code:`, code);
+      console.log(`[CameraService] [key ${key}] Process exited, code:`, code);
       if (stream.clients.size > 0) {
-        console.log(`[CameraService] [camera ${cameraIndex}] Restarting in 2 seconds...`);
+        console.log(`[CameraService] [key ${key}] Restarting in 2 seconds...`);
         setTimeout(() => {
           if (stream.clients.size > 0) {
-            const newStream = this.startCameraStream(cameraIndex);
+            const newStream = this.startCameraStream(key, cameraIndex, cameraType, serial, streamType);
             newStream.clients = stream.clients;
-            this.cameraStreams.set(cameraIndex, newStream);
+            this.cameraStreams.set(key, newStream);
           }
         }, 2000);
       }
     });
 
     pythonProcess.on('error', (err) => {
-      console.error(`[CameraService] [camera ${cameraIndex}] Failed to start:`, err.message);
+      console.error(`[CameraService] [key ${key}] Failed to start:`, err.message);
     });
 
     return stream;
   }
 
-  private stopCameraStream(cameraIndex: number) {
-    const stream = this.cameraStreams.get(cameraIndex);
+  private stopCameraStream(key: string) {
+    const stream = this.cameraStreams.get(key);
     if (!stream) return;
 
-    console.log('[CameraService] Stopping camera process, cameraIndex:', cameraIndex);
+    console.log('[CameraService] Stopping camera process, key:', key);
     try {
       stream.process.kill('SIGTERM');
     } catch (e) {
@@ -162,7 +176,7 @@ class CameraService {
     // Log every 60 frames
     stream._frameCount = (stream._frameCount || 0) + 1;
     if (stream._frameCount % 60 === 0) {
-      console.log(`[CameraService] [camera ${stream._cameraIndex}] Sent ${stream._frameCount} frames, size: ${jpgData.length} bytes`);
+      console.log(`[CameraService] [key ${stream._cameraType}-${stream._serial || stream._cameraIndex}] Sent ${stream._frameCount} frames, size: ${jpgData.length} bytes`);
     }
   }
 }

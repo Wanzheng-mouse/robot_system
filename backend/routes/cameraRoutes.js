@@ -15,7 +15,7 @@ const router = Router();
  */
 router.get('/cameras', async (req, res) => {
   const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
-  const pythonCmd = process.platform === 'win32' ? 'D:\\Anaconda3\\envs\\roboter_arm\\python.exe' : 'python3';
+  const pythonCmd = process.platform === 'win32' ? 'D:\\Anaconda\\envs\\sam\\python.exe' : 'python3';
 
   try {
     const output = await new Promise((resolve, reject) => {
@@ -68,7 +68,14 @@ router.get('/cameras', async (req, res) => {
     });
 
     const result = JSON.parse(output.trim());
-    res.json({ success: true, cameras: result.cameras || [] });
+    // 转换相机列表格式，添加类型信息
+    const cameras = (result.cameras || []).map(cam => ({
+      index: cam[0],
+      name: cam[1],
+      type: cam[2] || 'webcam',
+      info: cam[3] || {}
+    }));
+    res.json({ success: true, cameras });
   } catch (err) {
     console.error('[CameraRoutes] 枚举相机失败:', err.message);
     res.json({ success: false, cameras: [], error: err.message });

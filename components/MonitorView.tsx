@@ -134,13 +134,18 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   // 相机自动检测相关状态
   interface CameraDevice {
     id: string;       // 浏览器 deviceId
-    index: number;   // 相机索引 (0, 1, 2...)
+    index: number;   // OpenCV 相机索引
     label: string;
     kind: MediaDeviceKind;
+    type: 'webcam' | 'realsense';
+    serial?: string;  // RealSense 序列号
   }
   const [availableCameras, setAvailableCameras] = useState<CameraDevice[]>([]);
   const [selectedGlobalCamera, setSelectedGlobalCamera] = useState<number>(-1); // 存储相机索引
   const [selectedLocalCamera, setSelectedLocalCamera] = useState<number>(-1);   // 存储相机索引
+  const [selectedLocalCameraType, setSelectedLocalCameraType] = useState<'webcam' | 'realsense'>('webcam');
+  const [selectedLocalCameraSerial, setSelectedLocalCameraSerial] = useState<string | undefined>();
+  const [selectedStreamType, setSelectedStreamType] = useState<'color' | 'depth'>('color');
   const [isDetectingCameras, setIsDetectingCameras] = useState(false);
   const [showGlobalCameraSelector, setShowGlobalCameraSelector] = useState(false);
   const [showLocalCameraSelector, setShowLocalCameraSelector] = useState(false);
@@ -366,8 +371,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
       console.log('[CameraService] 浏览器相机列表:', browserCameras.map(d => ({ label: d.label, id: d.deviceId })));
 
-      // 从后端获取 OpenCV 相机列表（包含正确的索引）
-      let openCvCameras: { index: number; name: string }[] = [];
+      // 从后端获取 OpenCV 相机列表（包含正确的索引和类型）
+      let openCvCameras: { index: number; name: string; type: string; info: any }[] = [];
       try {
         const resp = await fetch('/api/cameras');
         const data = await resp.json();
@@ -386,6 +391,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
         // 尝试通过名称匹配 OpenCV 索引
         let matchedIndex = browserIndex; // 默认使用浏览器索引
+        let cameraType: 'webcam' | 'realsense' = 'webcam';
+        let serial: string | undefined;
+
         if (openCvCameras.length > 0) {
           // 在 OpenCV 相机列表中查找名称匹配的
           const matched = openCvCameras.find(cvCam => {
@@ -397,7 +405,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           });
           if (matched) {
             matchedIndex = matched.index;
-            console.log(`[CameraService] 匹配成功: "${browserLabel}" -> OpenCV index ${matchedIndex} (${matched.name})`);
+            cameraType = matched.type === 'realsense' ? 'realsense' : 'webcam';
+            serial = matched.info?.serial;
+            console.log(`[CameraService] 匹配成功: "${browserLabel}" -> OpenCV index ${matchedIndex} (${matched.name}, type: ${cameraType})`);
           } else {
             console.log(`[CameraService] 匹配失败: "${browserLabel}" 未在 OpenCV 列表中找到匹配，使用默认索引 ${browserIndex}`);
             console.log(`[CameraService] OpenCV 可用相机:`, openCvCameras);
@@ -410,7 +420,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           id: device.deviceId,
           index: matchedIndex,
           label: browserLabel,
-          kind: device.kind as MediaDeviceKind
+          kind: device.kind as MediaDeviceKind,
+          type: cameraType,
+          serial
         };
       });
 
@@ -947,6 +959,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               onClick={() => {
                                 if (!isDisabled) {
                                   setSelectedLocalCamera(camera.index);
+                                  setSelectedLocalCameraType(camera.type);
+                                  setSelectedLocalCameraSerial(camera.serial);
                                   setShowLocalCameraSelector(false);
                                 }
                               }}
@@ -983,6 +997,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     className="w-full h-full object-cover opacity-90"
                     fallbackImage="https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=1920"
                     cameraIndex={selectedGlobalCamera}
+                    cameraType={selectedLocalCameraType}
+                    serial={selectedLocalCameraSerial}
+                    streamType={selectedStreamType}
                   />
                 </div>
                 <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
@@ -1007,6 +1024,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     className="w-full h-full object-cover opacity-90"
                     fallbackImage="https://images.unsplash.com/photo-1563206767-5b18f218e0de?auto=format&fit=crop&q=80&w=1920"
                     cameraIndex={selectedLocalCamera}
+                    cameraType={selectedLocalCameraType}
+                    serial={selectedLocalCameraSerial}
+                    streamType={selectedStreamType}
                   />
                 </div>
                 <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
@@ -1143,6 +1163,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     className="aspect-video rounded-[2rem]"
                     fallbackImage="https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=800"
                     cameraIndex={selectedGlobalCamera}
+                    cameraType={selectedLocalCameraType}
+                    serial={selectedLocalCameraSerial}
+                    streamType={selectedStreamType}
                   />
                 </div>
 
@@ -1192,6 +1215,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               onClick={() => {
                                 if (!isDisabled) {
                                   setSelectedLocalCamera(camera.index);
+                                  setSelectedLocalCameraType(camera.type);
+                                  setSelectedLocalCameraSerial(camera.serial);
                                   setShowLocalCameraSelector(false);
                                 }
                               }}
@@ -1230,6 +1255,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     className="aspect-video rounded-[2rem]"
                     fallbackImage="https://images.unsplash.com/photo-1563206767-5b18f218e0de?auto=format&fit=crop&q=80&w=800"
                     cameraIndex={selectedLocalCamera}
+                    cameraType={selectedLocalCameraType}
+                    serial={selectedLocalCameraSerial}
+                    streamType={selectedStreamType}
                   />
                 </div>
               </div>
