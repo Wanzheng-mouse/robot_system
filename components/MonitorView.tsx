@@ -1474,7 +1474,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                              <p className="text-[8px] sm:text-[9px] md:text-[11px] font-bold italic opacity-50">{res.metric}</p>
                            ) : (
                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 sm:gap-x-4 gap-y-2 sm:gap-y-3">
-                               {res.metric.split('|').map((item, mIdx) => {
+                               {res.metric.split('|').map((item: string, mIdx: number) => {
                                  const parts = item.trim().split(':');
                                  const key = parts[0]?.trim() || '';
                                  const value = parts.slice(1).join(':').trim() || '';
