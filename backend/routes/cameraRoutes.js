@@ -1,0 +1,78 @@
+import { Router } from 'express';
+import { spawn } from 'child_process';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const router = Router();
+
+/**
+ * GET /api/cameras
+ * 获取系统可用相机列表（通过 OpenCV 枚举）
+ */
+router.get('/cameras', async (req, res) => {
+  const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
+  const pythonCmd = process.platform === 'win32' ? 'D:\\Anaconda3\\envs\\roboter_arm\\python.exe' : 'python3';
+
+  try {
+    const output = await new Promise((resolve, reject) => {
+      const proc = spawn(pythonCmd, ['-u', pythonScriptPath, '--list']);
+      let stdout = '';
+      let stderr = '';
+      let resolved = false;
+
+      // Timeout after 10 seconds
+      const timeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          proc.kill();
+          reject(new Error('Camera detection timeout'));
+        }
+      }, 10000);
+
+      proc.stdout.on('data', (data) => {
+        if (!resolved) {
+          stdout += data.toString();
+          // Try to parse incrementally if we get complete JSON
+          try {
+            const parsed = JSON.parse(stdout.trim());
+            resolved = true;
+            clearTimeout(timeout);
+            resolve(stdout);
+          } catch (e) {
+            // Not complete yet, continue collecting
+          }
+        }
+      });
+      proc.stderr.on('data', (data) => {
+        if (!resolved) stderr += data.toString();
+      });
+      proc.on('close', (code) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeout);
+          if (code === 0) resolve(stdout);
+          else reject(new Error(stderr || `Exit code ${code}`));
+        }
+      });
+      proc.on('error', (err) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeout);
+          reject(err);
+        }
+      });
+    });
+
+    const result = JSON.parse(output.trim());
+    res.json({ success: true, cameras: result.cameras || [] });
+  } catch (err) {
+    console.error('[CameraRoutes] 枚举相机失败:', err.message);
+    res.json({ success: false, cameras: [], error: err.message });
+  }
+});
+
+export default router;

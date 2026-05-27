@@ -1,0 +1,387 @@
+
+import React, { useState, Suspense, useRef } from 'react';
+import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Canvas } from '@react-three/fiber';
+import { OrbitControls, Grid, PerspectiveCamera, ContactShadows, SpotLight, Environment } from '@react-three/drei';
+import { RoleType, SystemMode } from '../types';
+
+interface Waypoint {
+  id: string;
+  name: string;
+  joints: number[];
+}
+
+interface TeachViewProps {
+  userRole: RoleType;
+  systemMode: SystemMode;
+}
+
+/**
+ * 机械臂 3D 模型组件 - 圆柱形工业设计
+ */
+const RobotModel = ({ joints }: { joints: number[] }) => {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+
+  const Group = 'group' as any;
+  const Mesh = 'mesh' as any;
+  const CylinderGeometry = 'cylinderGeometry' as any;
+  const MeshStandardMaterial = 'meshStandardMaterial' as any;
+  const BoxGeometry = 'boxGeometry' as any;
+
+  // 材质配置 - 明亮银白工业风配色
+  const baseMaterial = <MeshStandardMaterial color="#e2e8f0" metalness={0.95} roughness={0.05} envMapIntensity={2.0} />;
+  const bodyMaterial = <MeshStandardMaterial color="#f1f5f9" metalness={0.93} roughness={0.06} envMapIntensity={2.0} />;
+  const activeMaterial = <MeshStandardMaterial color="#c7d2fe" metalness={0.9} roughness={0.08} emissive="#a5b4fc" emissiveIntensity={0.35} envMapIntensity={2.2} />;
+  const wristMaterial = <MeshStandardMaterial color="#f8fafc" metalness={0.92} roughness={0.05} envMapIntensity={2.0} />;
+  const toolMaterial = <MeshStandardMaterial color="#fecdd3" metalness={0.88} roughness={0.08} emissive="#fda4af" emissiveIntensity={0.3} envMapIntensity={2.0} />;
+
+  return (
+    <Group position={[0, -0.5, 0]}>
+      {/* 1. 基座 Base */}
+      <Mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+        <CylinderGeometry args={[0.8, 0.9, 0.4, 40]} />
+        {baseMaterial}
+      </Mesh>
+
+      {/* 2. J1 旋转层 */}
+      <Group rotation={[0, rad(joints[0]), 0]}>
+        <Mesh position={[0, 0.5, 0]} castShadow>
+          <CylinderGeometry args={[0.55, 0.55, 0.3, 32]} />
+          {bodyMaterial}
+        </Mesh>
+
+        {/* 3. J2 肩部旋转舱 */}
+        <Group position={[0, 0.7, 0]} rotation={[rad(joints[1]), 0, 0]}>
+          <Mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+            <CylinderGeometry args={[0.35, 0.35, 0.6, 32]} />
+            {activeMaterial}
+          </Mesh>
+          
+          <Mesh position={[0, 1.1, 0]} castShadow>
+            <CylinderGeometry args={[0.25, 0.25, 2.2, 32]} />
+            {activeMaterial}
+          </Mesh>
+
+          {/* 4. J3 肘部旋转舱 */}
+          <Group position={[0, 2.2, 0]} rotation={[rad(joints[2]), 0, 0]}>
+            <Mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+              <CylinderGeometry args={[0.3, 0.3, 0.5, 32]} />
+              {bodyMaterial}
+            </Mesh>
+            
+            <Mesh position={[0, 0.8, 0]} castShadow>
+              <CylinderGeometry args={[0.18, 0.18, 1.6, 32]} />
+              {bodyMaterial}
+            </Mesh>
+
+            {/* 5. J4 腕部旋转 */}
+            <Group position={[0, 1.6, 0]} rotation={[0, rad(joints[3]), 0]}>
+              <Mesh position={[0, 0.2, 0]} castShadow>
+                <CylinderGeometry args={[0.18, 0.18, 0.5, 32]} />
+                {wristMaterial}
+              </Mesh>
+
+              {/* 6. J5 腕部俯仰 */}
+              <Group position={[0, 0.5, 0]} rotation={[rad(joints[4]), 0, 0]}>
+                <Mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+                  <CylinderGeometry args={[0.2, 0.2, 0.4, 32]} />
+                  {wristMaterial}
+                </Mesh>
+
+                {/* 7. J6 末端工具法兰 */}
+                <Group position={[0, 0.3, 0]} rotation={[0, rad(joints[5]), 0]}>
+                  <Mesh castShadow>
+                    <CylinderGeometry args={[0.25, 0.25, 0.1, 32]} />
+                    {toolMaterial}
+                  </Mesh>
+                  
+                  <Mesh position={[0, 0.15, 0]} castShadow>
+                    <CylinderGeometry args={[0.1, 0.1, 0.2, 32]} />
+                    {toolMaterial}
+                  </Mesh>
+
+                  <Group position={[0, 0.3, 0]}>
+                    <Mesh position={[0.12, 0, 0]} castShadow>
+                      <BoxGeometry args={[0.04, 0.3, 0.08]} />
+                      {toolMaterial}
+                    </Mesh>
+                    <Mesh position={[-0.12, 0, 0]} castShadow>
+                      <BoxGeometry args={[0.04, 0.3, 0.08]} />
+                      {toolMaterial}
+                    </Mesh>
+                  </Group>
+                </Group>
+              </Group>
+            </Group>
+          </Group>
+        </Group>
+      </Group>
+    </Group>
+  );
+};
+
+const roleInfo = {
+  admin: { icon: ShieldCheck, label: '系统管理员', color: 'text-indigo-500', bg: 'bg-indigo-50/80' },
+  operator: { icon: UserCircle, label: '现场操作员', color: 'text-emerald-500', bg: 'bg-emerald-50/80' },
+  engineer: { icon: Code2, label: '技术工程师', color: 'text-amber-500', bg: 'bg-amber-50/80' }
+};
+
+const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
+  const [joints, setJoints] = useState([0, 25, -45, 0, 20, 0]);
+  const [waypoints, setWaypoints] = useState<Waypoint[]>([
+    { id: '1', name: 'Home姿态', joints: [0, 0, 0, 0, 0, 0] },
+    { id: '2', name: '预抓取位', joints: [15, 45, -30, 0, 10, 0] }
+  ]);
+
+  const isControlDisabled = userRole === 'engineer' && systemMode === 'PRODUCTION';
+
+  const updateJoint = (idx: number, val: number) => {
+    if (isControlDisabled) return;
+    const newJoints = [...joints];
+    newJoints[idx] = val;
+    setJoints(newJoints);
+  };
+
+  const saveWaypoint = () => {
+    if (isControlDisabled) return;
+    const newWP: Waypoint = {
+      id: Date.now().toString(),
+      name: `位姿_${waypoints.length + 1}`,
+      joints: [...joints]
+    };
+    setWaypoints([...waypoints, newWP]);
+  };
+
+  const currentRole = roleInfo[userRole] || roleInfo.admin;
+  const RoleIcon = currentRole.icon;
+
+  // Fix for JSX intrinsic elements missing from the environment's type definitions
+  const AmbientLight = 'ambientLight' as any;
+  const PointLight = 'pointLight' as any;
+  const DirectionalLight = 'directionalLight' as any;
+  const SpotLightComp = 'spotLight' as any;
+  const HemisphereLight = 'hemisphereLight' as any;
+
+  return (
+    <div className="max-w-[1800px] mx-auto w-full flex flex-col gap-6 h-[calc(100vh-160px)] min-h-[600px] px-6">
+
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-4 gap-6 min-h-0">
+        {/* 3D 视口渲染区 - 增强灯光氛围 */}
+        <div className="lg:col-span-3 bg-gradient-to-br from-slate-50 via-white to-indigo-50/30 rounded-[2.5rem] overflow-hidden border border-slate-200/80 shadow-2xl relative flex flex-col h-full">
+          {/* 顶部氛围光条 */}
+          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-400/60 to-transparent z-20" />
+          <div className="absolute top-0 left-1/4 right-1/4 h-8 bg-gradient-to-b from-indigo-400/10 to-transparent z-10 pointer-events-none" />
+          
+          <Canvas shadows dpr={[1, 2]} className="flex-1 w-full bg-gradient-to-b from-white to-slate-50">
+            <PerspectiveCamera makeDefault position={[12, 10, 12]} fov={30} />
+            <OrbitControls makeDefault enableDamping dampingFactor={0.1} minDistance={5} maxDistance={25} />
+            
+            {/* 多层灯光系统 */}
+            <AmbientLight intensity={0.4} />
+            <HemisphereLight args={['#e0e7ff', '#f1f5f9', 0.6]} />
+            <PointLight position={[10, 15, 10]} intensity={2.0} castShadow color="#c7d2fe" />
+            <DirectionalLight position={[-5, 10, 5]} intensity={1.0} castShadow color="#e0e7ff" />
+            <PointLight position={[-8, 5, -8]} intensity={0.5} color="#a5b4fc" />
+            <PointLight position={[5, 3, -10]} intensity={0.3} color="#fbcfe8" />
+            <SpotLightComp
+              position={[0, 20, 0]}
+              angle={0.4}
+              penumbra={0.8}
+              intensity={1.5}
+              castShadow
+              color="#818cf8"
+            />
+            
+            <Suspense fallback={null}>
+              <RobotModel joints={joints} />
+              <ContactShadows
+                position={[0, -0.5, 0]}
+                opacity={0.4}
+                scale={25}
+                blur={2.5}
+                far={4}
+                color="#4338ca"
+              />
+            </Suspense>
+
+            <Grid
+              infiniteGrid
+              fadeDistance={40}
+              sectionColor="#c7d2fe"
+              sectionThickness={1}
+              cellColor="#eef2ff"
+              cellSize={1}
+              sectionSize={5}
+              position={[0, -0.51, 0]}
+            />
+          </Canvas>
+
+          {/* 覆盖层 UI - 增强发光玻璃态 */}
+          <div className="absolute top-8 left-8 flex flex-col gap-4 pointer-events-none">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="px-5 py-2.5 bg-white/70 backdrop-blur-xl rounded-2xl border border-indigo-100/80 text-[10px] text-slate-800 font-black tracking-[0.2em] flex items-center gap-3 shadow-lg shadow-indigo-500/5"
+            >
+              <div className="relative">
+                <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+                <div className="absolute inset-0 w-2 h-2 rounded-full bg-indigo-400 animate-ping opacity-40" />
+              </div>
+              三维示教核心
+            </motion.div>
+            
+            <button
+              title="重置视角"
+              onClick={() => !isControlDisabled && setJoints([0, 0, 0, 0, 0, 0])}
+              disabled={isControlDisabled}
+              className={`w-14 h-14 bg-white/70 hover:bg-indigo-50/80 backdrop-blur-md rounded-[1.25rem] text-slate-500 hover:text-indigo-600 flex items-center justify-center transition-all border border-slate-200/80 hover:border-indigo-200 shadow-lg shadow-slate-200/30 hover:shadow-indigo-200/30 group pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+            >
+              <RotateCcw size={22} className="group-active:rotate-180 transition-transform duration-500" />
+            </button>
+          </div>
+
+          {/* 右上角状态指示灯 */}
+          <div className="absolute top-8 right-8 flex flex-col gap-3 pointer-events-none">
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.2 }}
+              className="px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-emerald-100/80 text-[10px] text-emerald-700 font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-emerald-500/5"
+            >
+              <div className="relative">
+                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <div className="absolute inset-0 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping opacity-30" />
+              </div>
+              已连接
+            </motion.div>
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.3 }}
+              className="px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-amber-100/80 text-[10px] text-amber-700 font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/5"
+            >
+              <Zap size={12} className="text-amber-500" />
+              六轴已激活
+            </motion.div>
+          </div>
+
+          <div className="absolute bottom-8 left-8 right-8 flex items-end justify-between pointer-events-none">
+             <div className="bg-white/70 backdrop-blur-2xl rounded-[2rem] px-8 py-5 border border-indigo-100/60 flex items-center gap-12 shadow-2xl shadow-indigo-500/5 pointer-events-auto">
+                {['TCP_X', 'TCP_Y', 'TCP_Z'].map((axis, i) => (
+                  <div key={axis} className="flex flex-col">
+                    <span className="text-[10px] font-black text-indigo-400/80 uppercase tracking-widest mb-1">{axis}</span>
+                    <motion.span
+                      key={joints[i]}
+                      className="text-xl font-black text-slate-800 mono"
+                    >
+                      {(350.25 + joints[i] * 2.5).toFixed(2)}
+                    </motion.span>
+                  </div>
+                ))}
+             </div>
+
+             <motion.button
+               whileHover={isControlDisabled ? {} : { scale: 1.05 }}
+               whileTap={isControlDisabled ? {} : { scale: 0.95 }}
+               onClick={saveWaypoint}
+               disabled={isControlDisabled}
+               className={`px-10 py-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white rounded-[1.5rem] font-black flex items-center gap-4 hover:from-indigo-500 hover:to-indigo-400 transition-all shadow-[0_20px_50px_rgba(79,70,229,0.25)] hover:shadow-[0_25px_60px_rgba(79,70,229,0.35)] pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+             >
+               <Save size={20} /> {isControlDisabled ? '生产模式禁止保存' : '保存当前路点'}
+             </motion.button>
+          </div>
+        </div>
+
+        {/* 控制面板 - 增强灯光与渐变 */}
+        <div className="flex flex-col gap-6 overflow-y-auto pr-2 scrollbar-hide">
+          <div className="bg-gradient-to-b from-white to-indigo-50/30 rounded-[2.5rem] p-8 border border-indigo-100/50 shadow-xl shadow-indigo-500/5 flex-1 relative overflow-hidden">
+            {/* 面板顶部光晕 */}
+            <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-300/50 to-transparent" />
+            <div className="absolute top-0 left-1/3 right-1/3 h-6 bg-gradient-to-b from-indigo-300/10 to-transparent pointer-events-none" />
+            
+            <div className="flex items-center justify-between mb-10">
+              <h3 className="font-black text-slate-800 text-lg flex items-center gap-3 tracking-tight uppercase">
+                <div className="w-8 h-8 rounded-xl bg-indigo-100 flex items-center justify-center">
+                  <Target size={18} className="text-indigo-600" />
+                </div>
+                关节精密参数
+              </h3>
+              <span className="text-[10px] font-black bg-indigo-100/80 text-indigo-600 px-3 py-1 rounded-full shadow-sm shadow-indigo-200/50">度</span>
+            </div>
+            
+            <div className="space-y-10">
+              {joints.map((val, i) => (
+                <div key={i} className="group">
+                  <div className="flex justify-between items-end mb-4">
+                    <div className="flex flex-col">
+                      <label className="text-[10px] font-black text-indigo-400/70 uppercase tracking-widest">轴 J{i+1}</label>
+                      <span className="text-[10px] text-slate-300 font-bold uppercase">关节控制系统</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        value={Math.round(val)}
+                        onChange={(e) => updateJoint(i, Number(e.target.value))}
+                        disabled={isControlDisabled}
+                        className={`w-16 bg-indigo-50/50 border border-indigo-100/50 text-right font-black text-indigo-600 mono text-sm focus:ring-2 focus:ring-indigo-200 rounded-lg p-1 transition-all ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      />
+                      <span className="text-xs font-bold text-indigo-300">°</span>
+                    </div>
+                  </div>
+                  <div className="relative flex items-center">
+                    {/* 滑块轨道发光背景 */}
+                    <div className="absolute inset-0 h-1.5 bg-gradient-to-r from-indigo-100 via-indigo-200/50 to-indigo-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <input
+                      type="range"
+                      min="-180"
+                      max="180"
+                      value={val}
+                      onChange={(e) => updateJoint(i, Number(e.target.value))}
+                      disabled={isControlDisabled}
+                      className={`w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600 group-hover:accent-indigo-500 transition-all relative z-10 ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 示教点序列 - 增强光效 */}
+          <div className="bg-gradient-to-b from-slate-50 to-indigo-50/20 rounded-[2.5rem] p-6 border border-indigo-100/30 shadow-lg shadow-indigo-500/5 relative overflow-hidden">
+            {/* 底部光晕 */}
+            <div className="absolute bottom-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-200/40 to-transparent" />
+             <p className="text-[10px] font-black text-indigo-400/70 uppercase tracking-widest mb-4 ml-2 flex items-center gap-2">
+               <Radio size={10} className="text-indigo-400" />
+               路点序列记录
+             </p>
+             <div className="space-y-3">
+                <AnimatePresence>
+                  {waypoints.map((wp, idx) => (
+                    <motion.button
+                      key={wp.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: -20 }}
+                      onClick={() => setJoints(wp.joints)}
+                      className="w-full p-4 bg-white/80 hover:bg-indigo-50/80 border border-slate-200/80 hover:border-indigo-200 rounded-2xl flex items-center justify-between group transition-all shadow-sm hover:shadow-md hover:shadow-indigo-100/50"
+                    >
+                      <div className="flex items-center gap-3">
+                         <div className="w-6 h-6 rounded-lg bg-indigo-50 flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+                           <Box size={14} className="text-indigo-300 group-hover:text-indigo-500 transition-colors" />
+                         </div>
+                         <span className="text-xs font-bold text-slate-700 group-hover:text-indigo-700 transition-colors">{wp.name}</span>
+                      </div>
+                      <ArrowRight size={14} className="text-slate-300 group-hover:text-indigo-400 group-hover:translate-x-1 transition-all" />
+                    </motion.button>
+                  ))}
+                </AnimatePresence>
+             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default TeachView;

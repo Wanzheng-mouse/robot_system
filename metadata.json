@@ -1,0 +1,5 @@
+{
+  "name": "IPRIS机械臂系统",
+  "description": "高性能机械臂控制与监控仪表盘，具备实时视觉遥测、任务编排、3D示教模拟及高级参数配置功能。",
+  "requestFramePermissions": ["camera"]
+}

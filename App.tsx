@@ -1,0 +1,325 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Bell,
+  Activity,
+  LogOut,
+  ChevronDown,
+  Cpu,
+  Box,
+  Thermometer
+} from 'lucide-react';
+import { TabKey, Task, User, SystemMode, ConfigSubKey, MonitorSubKey } from './types';
+import Sidebar from './components/Sidebar';
+import MonitorView from './components/MonitorView';
+import TeachView from './components/TeachView';
+import ConfigView from './components/ConfigView';
+import TaskView from './components/TaskView';
+import LogView from './components/LogView';
+import LoginView from './components/LoginView';
+import NoticeModal from './components/NoticeModal';
+
+const tabLabelMap: Record<TabKey, string> = {
+  monitor: '可视化监控',
+  teach: '示教器控制',
+  config: '系统配置',
+  task: '任务管理',
+  log: '诊断日志'
+};
+
+const roleLabelMap: Record<string, string> = {
+  admin: '系统管理员',
+  operator: '现场操作员',
+  engineer: '技术工程师'
+};
+
+const App: React.FC = () => {
+  const [user, setUser] = useState<User | null>(null);
+  const [showNotice, setShowNotice] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabKey>('monitor');
+  const [activeConfigSub, setActiveConfigSub] = useState<ConfigSubKey>('param');
+  const [activeMonitorSub, setActiveMonitorSub] = useState<MonitorSubKey>('video');
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const [systemMode, setSystemMode] = useState<SystemMode>('PRODUCTION');
+  const [currentTask, setCurrentTask] = useState<Task | null>(null);
+  const [taskHistory, setTaskHistory] = useState<Task[]>([]);
+  const [taskExecutionMode, setTaskExecutionMode] = useState<'idle' | 'executing' | 'paused'>('idle');
+  const [systemStatus, setSystemStatus] = useState({
+    health: 'healthy',
+    connectivity: 100,
+    temp: 42,
+    cpu: 28,
+    memory: 45,
+    gpu: 12
+  });
+
+  // 点击外部关闭用户菜单
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setShowUserMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // 获取真实系统指标
+  useEffect(() => {
+    if (!user) return;
+    
+    const fetchMetrics = async () => {
+      try {
+        const response = await fetch('/api/system/metrics');
+        if (response.ok) {
+          const data = await response.json();
+          setSystemStatus(prev => ({
+            ...prev,
+            cpu: data.cpu,
+            memory: data.memory,
+            gpu: data.gpu,
+            temp: data.temp
+          }));
+        }
+      } catch (error) {
+        console.error('Failed to fetch system metrics:', error);
+      }
+    };
+
+    fetchMetrics(); // 初始获取
+    const interval = setInterval(fetchMetrics, 3000);
+    return () => clearInterval(interval);
+  }, [user]);
+
+  const handleCreateTask = (newTask: Task) => {
+    setCurrentTask(newTask);
+    setTaskHistory(prev => [newTask, ...prev]);
+  };
+
+  const handleStartTask = (task: Task) => {
+    // 启动任务执行：切换到 MonitorView 开始执行流程
+    setCurrentTask(task);
+    setTaskExecutionMode('executing');
+    setActiveTab('monitor');
+  };
+
+  const handleCompleteTask = (success: boolean = true, errorMsg?: string) => {
+    if (currentTask) {
+      const updatedTask: Task = {
+        ...currentTask,
+        status: success ? 'completed' : 'failed',
+        error_msg: errorMsg || ''
+      };
+      setCurrentTask(null);
+      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
+      setTaskExecutionMode('idle');
+    }
+  };
+
+  const handlePauseTask = () => {
+    setTaskExecutionMode('paused');
+  };
+
+  const handleResumeTask = () => {
+    setTaskExecutionMode('executing');
+  };
+
+  const handleCancelTask = () => {
+    if (currentTask) {
+      const updatedTask: Task = {
+        ...currentTask,
+        status: 'failed',
+        error_msg: '用户取消'
+      };
+      setCurrentTask(null);
+      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
+      setTaskExecutionMode('idle');
+    }
+  };
+
+  const renderContent = () => {
+    if (!user) return null;
+    switch (activeTab) {
+      case 'monitor':
+        return (
+          <MonitorView
+            currentTask={currentTask}
+            history={taskHistory}
+            systemStatus={systemStatus}
+            userRole={user.role}
+            username={user.username}
+            systemMode={systemMode}
+            onModeChange={setSystemMode}
+            taskExecutionMode={taskExecutionMode}
+            onTaskComplete={handleCompleteTask}
+            onTaskPause={handlePauseTask}
+            onTaskResume={handleResumeTask}
+            onTaskCancel={handleCancelTask}
+            activeMonitorSub={activeMonitorSub}
+            onMonitorSubChange={setActiveMonitorSub}
+          />
+        );
+      case 'teach':
+        return <TeachView userRole={user.role} systemMode={systemMode} />;
+      case 'config':
+        return <ConfigView userRole={user.role} userName={user.username} systemMode={systemMode} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} />;
+      case 'task':
+        return (
+          <TaskView
+            currentTask={currentTask}
+            history={taskHistory}
+            userRole={user.role}
+            systemMode={systemMode}
+            username={user.username}
+            onStartTask={handleStartTask}
+          />
+        );
+      case 'log':
+        return <LogView userRole={user.role} systemMode={systemMode} />;
+    }
+  };
+
+  // 如果未登录，只显示登录页
+  if (!user) {
+    return <LoginView onLogin={(userData: any) => {
+      setUser(userData);
+      setShowNotice(true);
+    }} />;
+  }
+
+  // 权限检查：如果当前 Tab 不在用户角色允许范围内，重置到第一个允许的 Tab
+  const allowedTabs = {
+    admin: ['monitor', 'teach', 'config', 'task', 'log'],
+    operator: ['monitor', 'task'],
+    engineer: ['monitor', 'teach', 'config', 'log']
+  };
+
+  const currentAllowedTabs = allowedTabs[user.role] || [];
+  if (!currentAllowedTabs.includes(activeTab)) {
+    setActiveTab(currentAllowedTabs[0] as TabKey);
+  }
+
+  const userInitial = user.displayName ? user.displayName.substring(0, 1) : user.username.substring(0, 1).toUpperCase();
+
+  return (
+    <div className="flex h-screen bg-white overflow-hidden">
+      <NoticeModal isOpen={showNotice} onClose={() => setShowNotice(false)} />
+      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} activeMonitorSub={activeMonitorSub} onMonitorSubChange={setActiveMonitorSub} userRole={user.role} />
+      
+      <main className="flex-1 flex flex-col min-w-0">
+        {/* 顶部导航栏 */}
+        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-10">
+          <div className="flex items-center gap-6">
+            <div>
+              <h2 className="text-xl font-bold text-slate-800 tracking-tight">
+                {tabLabelMap[activeTab]}
+              </h2>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-1 bg-green-50 rounded-full border border-green-100">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              <span className="text-xs font-semibold text-green-700 uppercase tracking-wider">系统在线</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-6">
+            <button className="p-2 text-slate-400 hover:text-indigo-600 transition-colors relative">
+              <Bell size={20} />
+              <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-white" />
+            </button>
+
+            {/* 系统指标 - 全局显示 */}
+            <div className="flex items-center gap-3 mr-4 pr-4 border-r border-slate-200">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-lg border border-indigo-200">
+                <Activity size={12} className="text-indigo-500" />
+                <span className="text-[8px] font-bold text-indigo-600 leading-none">CPU</span>
+                <span className="text-[10px] font-black text-indigo-700 leading-none">{systemStatus.cpu}%</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-violet-50 to-violet-100 rounded-lg border border-violet-200">
+                <Cpu size={12} className="text-violet-500" />
+                <span className="text-[8px] font-bold text-violet-600 leading-none">内存</span>
+                <span className="text-[10px] font-black text-violet-700 leading-none">{systemStatus.memory}%</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-emerald-50 to-emerald-100 rounded-lg border border-emerald-200">
+                <Box size={12} className="text-emerald-500" />
+                <span className="text-[8px] font-bold text-emerald-600 leading-none">GPU</span>
+                <span className="text-[10px] font-black text-emerald-700 leading-none">{systemStatus.gpu}%</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-rose-50 to-rose-100 rounded-lg border border-rose-200">
+                <Thermometer size={12} className="text-rose-500" />
+                <span className="text-[8px] font-bold text-rose-600 leading-none">温度</span>
+                <span className="text-[10px] font-black text-rose-700 leading-none">{systemStatus.temp}°C</span>
+              </div>
+            </div>
+
+            <div className="relative" ref={userMenuRef}>
+                <button
+                  onClick={() => setShowUserMenu(!showUserMenu)}
+                  className={`flex items-center gap-2 p-1.5 pl-3 pr-3 rounded-full transition-all duration-300 border ${
+                    showUserMenu
+                      ? 'bg-white shadow-md shadow-slate-200/60 border-slate-200'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80'
+                  }`}
+                >
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold ${
+                    user.role === 'admin' ? 'bg-indigo-600' :
+                    user.role === 'operator' ? 'bg-emerald-600' :
+                    'bg-amber-600'
+                  }`}>
+                    {userInitial}
+                  </div>
+                  <div className="flex flex-col items-start leading-none">
+                    <span className="text-sm font-semibold text-slate-700">{user.displayName}</span>
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{roleLabelMap[user.role] || user.role}</span>
+                  </div>
+                  <ChevronDown size={14} className={`text-slate-400 transition-transform duration-300 ${showUserMenu ? 'rotate-180' : ''}`} />
+                </button>
+
+                {/* 下拉菜单 */}
+                <AnimatePresence>
+                  {showUserMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute right-0 top-full mt-1.5 w-full min-w-[160px] bg-white rounded-xl shadow-lg shadow-slate-200/50 border border-slate-100 overflow-hidden z-50"
+                    >
+                      <button
+                        onClick={() => {
+                          setShowUserMenu(false);
+                          setUser(null);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
+                      >
+                        <LogOut size={15} />
+                        <span>退出登录</span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+          </div>
+        </header>
+
+        {/* 动态内容区 */}
+        <div className="flex-1 flex flex-col min-h-0 bg-white">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              transition={{ duration: 0.2 }}
+              className="flex-1 flex flex-col min-h-0 p-8 w-full overflow-y-auto"
+            >
+              {renderContent()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default App;

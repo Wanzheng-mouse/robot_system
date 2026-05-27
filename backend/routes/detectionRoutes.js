@@ -1,0 +1,680 @@
+import express from 'express'
+import { spawn } from 'child_process'
+import path from 'path'
+import fs from 'fs'
+import { fileURLToPath } from 'url'
+import { createDatabase } from '../db/database.js'
+import * as logModel from '../db/logModel.js'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+const router = express.Router()
+
+const pythonCmd = process.platform === 'win32' ? 'python' : 'python3'
+
+// 默认测试图片路径（相对于 backend 目录）
+const DEFAULT_TEST_IMAGE = path.join(__dirname, '../../algorithm/training_output/train_2026-03-27T07-47-10/images/test/img_006.png');
+
+// 预置模型路径映射（兼容 fallback）
+// 使用相对于 backend 目录的路径
+const MODEL_PATHS = {
+  "yolo26": path.join(__dirname, '../../algorithm/weights/YOLO/best.pt'),
+  "XNet": path.join(__dirname, '../../algorithm/weights/YOLO/best.pt'),
+  "SAM": path.join(__dirname, '../../algorithm/weights/SAM/sam3.pt')
+}
+
+// 从数据库获取当前激活模型的权重路径
+async function getActiveModelWeightPath(type, modelName) {
+  try {
+    const db = createDatabase('models.db');
+    const models = await new Promise((resolve, reject) => {
+      db.all('SELECT * FROM models WHERE type = ? AND is_active = 1', [type], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    });
+    db.close();
+
+    // 优先匹配传入的模型名
+    let active = models.find((m) => m.name === modelName);
+
+    // 如果没有匹配，取第一个激活的模型
+    if (!active && models.length > 0) {
+      active = models[0];
+    }
+
+    // 如果没有任何激活模型，直接使用预置路径
+    if (!active) {
+      const fallbackPath = MODEL_PATHS[modelName];
+      if (fallbackPath && fs.existsSync(fallbackPath)) {
+        return { path: fallbackPath, error: null };
+      }
+      // 如果预置路径也不存在，返回 null 让调用方使用内置 fallback
+      return { path: null, error: null };
+    }
+
+    // 检查模型是否通过验证
+    if (active.is_valid === 0) {
+      // 验证失败的模型也尝试使用预置路径
+      const fallbackPath = MODEL_PATHS[active.name] || MODEL_PATHS[modelName];
+      if (fallbackPath && fs.existsSync(fallbackPath)) {
+        return { path: fallbackPath, error: null };
+      }
+      return { path: null, error: `模型 "${active.name}" 验证失败: ${active.validation_error || '未知错误'}` };
+    }
+
+    // 如果数据库路径不存在，尝试使用预置路径
+    if (!active.file_path || !fs.existsSync(active.file_path)) {
+      const fallbackPath = MODEL_PATHS[active.name] || MODEL_PATHS[modelName];
+      if (fallbackPath && fs.existsSync(fallbackPath)) {
+        return { path: fallbackPath, error: null };
+      }
+      // 如果预置路径也不存在，返回 null 让调用方使用内置 fallback
+      return { path: null, error: null };
+    }
+
+    return { path: active.file_path, error: null };
+  } catch {
+    // 查询失败时，也尝试使用预置路径
+    const fallbackPath = MODEL_PATHS[modelName];
+    if (fallbackPath && fs.existsSync(fallbackPath)) {
+      return { path: fallbackPath, error: null };
+    }
+    return { path: null, error: null };
+  }
+}
+
+/* ===============================
+   统一 Python 执行函数
+================================ */
+function runPython(scriptPath, args = [], timeoutMs = 60000) {
+
+  return new Promise((resolve, reject) => {
+
+    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args])
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false // 防止超时后 close 事件又 resolve
+
+    // 超时机制
+    const timer = setTimeout(() => {
+      settled = true
+      pythonProcess.kill('SIGKILL')
+      reject(new Error(`Python 脚本执行超时 (${timeoutMs / 1000}s)`))
+    }, timeoutMs)
+
+    pythonProcess.stdout.on('data', (data) => {
+      stdout += data.toString()
+    })
+
+    pythonProcess.stderr.on('data', (data) => {
+      stderr += data.toString()
+    })
+
+    pythonProcess.on('close', () => {
+
+      clearTimeout(timer)
+
+      if (settled) return // 防止超时后 close 事件又 resolve
+
+      try {
+
+        if (!stdout) {
+          throw new Error('Python 没有返回数据')
+        }
+
+        const result = JSON.parse(stdout)
+
+        resolve(result)
+
+      } catch (err) {
+
+        console.error('[Python Error] stderr:', stderr.slice(-500))
+        console.error('[Python Error] stdout:', stdout.slice(-500))
+        reject(new Error(`Python JSON 解析失败: ${err.message}`))
+
+      }
+
+    })
+
+  })
+
+}
+
+/* ===============================
+   通过 stdin 传递数据的 Python 执行函数
+   用于传递大量 JSON 数据（避免命令行参数长度限制）
+================================ */
+function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs = 60000) {
+
+  return new Promise((resolve, reject) => {
+
+    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args])
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false // 防止超时后 close 事件又 resolve
+
+    // 超时机制
+    const timer = setTimeout(() => {
+      settled = true
+      pythonProcess.kill('SIGKILL')
+      reject(new Error(`Python 脚本执行超时 (${timeoutMs / 1000}s)`))
+    }, timeoutMs)
+
+    // 通过 stdin 传递数据
+    if (stdinData !== null) {
+      pythonProcess.stdin.write(stdinData)
+      pythonProcess.stdin.end()
+    }
+
+    pythonProcess.stdout.on('data', (data) => {
+      stdout += data.toString()
+    })
+
+    pythonProcess.stderr.on('data', (data) => {
+      stderr += data.toString()
+    })
+
+    pythonProcess.on('close', () => {
+
+      clearTimeout(timer)
+
+      if (settled) return // 防止超时后 close 事件又 resolve
+
+      try {
+
+        if (!stdout) {
+          throw new Error('Python 没有返回数据')
+        }
+
+        const result = JSON.parse(stdout)
+
+        resolve(result)
+
+      } catch (err) {
+
+        console.error('[Python Error] stderr:', stderr.slice(-500))
+        console.error('[Python Error] stdout:', stdout.slice(-500))
+        reject(new Error(`Python JSON 解析失败: ${err.message}`))
+
+      }
+
+    })
+
+  })
+
+}
+/* ===============================
+   目标检测接口
+================================ */
+router.post('/detect', async (req, res) => {
+
+  const startTime = Date.now()
+  const operator = req.body.operator || '未知用户'
+
+  try {
+
+    const { model = 'yolo26' } = req.body
+
+    const validModels = ['yolo26', 'XNet']
+    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+
+    // 优先从数据库获取激活模型的自定义权重路径
+    const weightResult = await getActiveModelWeightPath('detection', selectedModel);
+    if (weightResult.error) {
+      return res.status(400).json({ success: false, message: weightResult.error });
+    }
+    let weightPath = weightResult.path;
+    if (!weightPath) {
+      weightPath = MODEL_PATHS[selectedModel];
+    }
+
+    const localImagePath = DEFAULT_TEST_IMAGE
+
+    const pythonScriptPath = path.join(
+      __dirname,
+      '../../algorithm/detection/YOLODetector.py'
+    )
+
+    if (!fs.existsSync(localImagePath)) {
+      return res.status(404).json({
+        success: false,
+        message: '图片路径不存在'
+      })
+    }
+
+    const result = await runPython(
+      pythonScriptPath,
+      [localImagePath, selectedModel, weightPath],
+      120000 // CPU 推理较慢，超时设为 120 秒
+    )
+
+    if (!result.success) {
+      return res.status(400).json(result)
+    }
+
+    const duration =
+      ((Date.now() - startTime) / 1000).toFixed(2) + 's'
+
+    const base64Image = result.visual_summary
+      ? `data:image/jpeg;base64,${result.visual_summary}`
+      : ''
+    const count = result.results?.length || 0
+
+    const metric =
+      `目标数量: ${count} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
+
+    await logModel.saveResult({
+      level: 'success',
+      category: '目标检测',
+      mode: '目标检测',
+      result: '成功',
+      metric,
+      img_base64: base64Image,
+      operator
+    })
+
+    res.json({
+      success: true,
+      results: result.results || [],
+      visual_summary: base64Image,
+      duration,
+      model: selectedModel
+    })
+
+  } catch (err) {
+
+    console.error('检测接口异常:', err)
+
+    // 记录失败日志
+    await logModel.saveResult({
+      level: 'error',
+      category: '目标检测',
+      mode: '目标检测',
+      result: '失败',
+      metric: err.message || '检测执行失败',
+      operator
+    })
+
+    res.status(500).json({
+      success: false,
+      message: '检测执行失败'
+    })
+
+  }
+
+})
+
+/* ===============================
+   目标选择接口
+================================ */
+router.post('/select', async (req, res) => {
+
+  const startTime = Date.now()
+  const operator = req.body.operator || '未知用户'
+
+  try {
+
+    const { model = 'yolo26', detections } = req.body
+
+    const validModels = ['yolo26', 'XNet']
+    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+
+    const localImagePath = DEFAULT_TEST_IMAGE
+
+    const selectScript = path.join(
+      __dirname,
+      '../../algorithm/selection/TargetSelection.py'
+    )
+
+    let detectionsToUse = detections
+
+    // 如果前端没有传递检测结果，则执行检测
+    if (!detectionsToUse) {
+      const detectScript = path.join(
+        __dirname,
+        '../../algorithm/detection/YOLODetector.py'
+      )
+
+      let weightResult = await getActiveModelWeightPath('detection', selectedModel);
+      if (weightResult.error) {
+        throw new Error(weightResult.error);
+      }
+      let weightPath = weightResult.path;
+      if (!weightPath) {
+        weightPath = MODEL_PATHS[selectedModel];
+      }
+
+      const detectResult = await runPython(
+        detectScript,
+        [localImagePath, selectedModel, weightPath],
+        120000 // CPU 推理较慢，超时设为 120 秒
+      )
+
+      if (!detectResult.success) {
+        throw new Error('前置检测失败')
+      }
+
+      detectionsToUse = detectResult.results
+    }
+
+    const selectResult = await runPython(
+      selectScript,
+      [
+        localImagePath,
+        JSON.stringify(detectionsToUse),
+        selectedModel
+      ],
+      120000 // CPU 推理较慢，超时设为 120 秒
+    )
+
+
+    if (!selectResult.success) {
+      return res.status(400).json(selectResult)
+    }
+
+    const duration =
+      ((Date.now() - startTime) / 1000).toFixed(2) + 's'
+
+    const selected = selectResult.selected_target
+
+    const metric =
+      `选中目标类别: ${selected.label} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
+
+    await logModel.saveResult({
+      level: 'success',
+      category: '目标选择',
+      mode: '目标选择',
+      result: '成功',
+      metric,
+      img_base64: selectResult.visual_summary,
+      operator
+    })
+
+    res.json({
+      ...selectResult,
+      duration,
+      model: selectedModel
+    })
+
+  } catch (err) {
+
+    console.error('选择接口异常:', err)
+
+    // 记录失败日志
+    await logModel.saveResult({
+      level: 'error',
+      category: '目标选择',
+      mode: '目标选择',
+      result: '失败',
+      metric: err.message || '目标选择失败',
+      operator
+    })
+
+    res.status(500).json({
+      success: false,
+      message: '目标选择失败'
+    })
+
+  }
+
+})
+
+/* ===============================
+   手动选择目标接口
+   ================================ */
+router.post('/select-manual', async (req, res) => {
+
+  const startTime = Date.now()
+  const operator = req.body.operator || '未知用户'
+
+  try {
+
+    const { model = 'yolo26', detections, selectedIndex } = req.body
+
+    if (detections === undefined || detections === null) {
+      return res.status(400).json({
+        success: false,
+        message: '缺少检测结果参数'
+      })
+    }
+
+    if (selectedIndex === undefined || selectedIndex === null || selectedIndex < 0) {
+      return res.status(400).json({
+        success: false,
+        message: '缺少有效的目标索引'
+      })
+    }
+
+    const validModels = ['yolo26', 'XNet']
+    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+
+    const localImagePath = DEFAULT_TEST_IMAGE
+
+    const selectScript = path.join(
+      __dirname,
+      '../../algorithm/selection/TargetSelection.py'
+    )
+
+    // 构建传递给Python的数据（通过stdin，避免命令行参数长度限制）
+    const stdinPayload = JSON.stringify({
+      detections,
+      model: selectedModel,
+      manual_index: selectedIndex
+    })
+
+    const selectResult = await runPythonWithStdin(
+      selectScript,
+      [localImagePath, '--stdin'],
+      stdinPayload,
+      120000 // CPU 推理较慢，超时设为 120 秒
+    )
+
+
+    if (!selectResult.success) {
+      return res.status(400).json(selectResult)
+    }
+
+    const duration =
+      ((Date.now() - startTime) / 1000).toFixed(2) + 's'
+
+    const selected = selectResult.selected_target
+
+    const metric =
+      `手动选中: #${selectedIndex + 1} ${selected.label} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
+
+    await logModel.saveResult({
+      level: 'success',
+      category: '目标选择',
+      mode: '目标选择',
+      result: '成功(手动)',
+      metric,
+      img_base64: selectResult.visual_summary,
+      operator
+    })
+
+    res.json({
+      ...selectResult,
+      duration,
+      model: selectedModel
+    })
+
+  } catch (err) {
+
+    console.error('手动选择接口异常:', err)
+
+    // 记录失败日志
+    await logModel.saveResult({
+      level: 'error',
+      category: '目标选择',
+      mode: '目标选择',
+      result: '失败(手动)',
+      metric: err.message || '手动目标选择失败',
+      operator
+    })
+
+    res.status(500).json({
+      success: false,
+      message: '手动目标选择失败'
+    })
+
+  }
+
+})
+
+/* ===============================
+   目标分割接口
+   ================================ */
+router.post('/segment', async (req, res) => {
+
+  const startTime = Date.now()
+
+  // 从请求体获取 operator，定义在 try 外面以便 catch 块使用
+  const operator = req.body.operator || '未知用户'
+
+  try {
+
+    const { box, method = 'SAM' } = req.body
+
+    if (!box || !Array.isArray(box)) {
+      return res.status(400).json({
+        success: false,
+        message: '缺少有效的分割区域(box)'
+      })
+    }
+
+    const validMethods = ['SAM', 'GrabCut']
+    const selectedMethod = validMethods.includes(method) ? method : 'SAM'
+
+    // 从数据库获取激活分割模型的权重路径
+    const samWeightResult = await getActiveModelWeightPath('segment', 'SAM');
+    if (samWeightResult.error) {
+      return res.status(400).json({ success: false, message: samWeightResult.error });
+    }
+    let samWeightPath = samWeightResult.path;
+    // fallback 到预置 SAM 权重
+    if (!samWeightPath) {
+      samWeightPath = path.join(__dirname, '../../algorithm/weights/SAM/sam3.pt');
+    }
+
+    const localImagePath = DEFAULT_TEST_IMAGE
+
+    const segmentScript = path.join(
+      __dirname,
+      '../../algorithm/segment/TargetSegment.py'
+    )
+
+    const segmentResult = await runPython(
+      segmentScript,
+      [
+        localImagePath,
+        JSON.stringify(box),
+        selectedMethod,
+        samWeightPath
+      ],
+      300000 // 分割操作较慢，超时设为 5 分钟
+    )
+
+    if (!segmentResult.success) {
+      return res.status(400).json(segmentResult)
+    }
+
+    const duration =
+      ((Date.now() - startTime) / 1000).toFixed(2) + 's'
+
+    await logModel.saveResult({
+      level: 'success',
+      category: '目标分割',
+      mode: '目标分割',
+      result: '成功',
+      metric:
+        `Mask面积: ${segmentResult.mask_area || 0} px | 耗时: ${duration}`,
+      img_base64: segmentResult.visual_summary,
+      operator
+    })
+
+    res.json({
+      ...segmentResult,
+      duration,
+      method: selectedMethod
+    })
+
+  } catch (err) {
+
+    console.error('分割接口异常:', err)
+
+    // 记录失败日志
+    await logModel.saveResult({
+      level: 'error',
+      category: '目标分割',
+      mode: '目标分割',
+      result: '失败',
+      metric: err.message || '目标分割失败',
+      operator
+    })
+
+    res.status(500).json({
+      success: false,
+      message: '目标分割失败'
+    })
+
+  }
+
+})
+
+/* ===============================
+   获取历史结果
+================================ */
+router.get('/results', async (req, res) => {
+
+  const { date } = req.query
+
+  try {
+
+    const rows = await logModel.getResultsByDate(date)
+
+    res.json({
+      success: true,
+      data: rows
+    })
+
+  } catch (err) {
+
+    res.status(500).json({
+      success: false,
+      message: err.message
+    })
+
+  }
+
+})
+
+/* ===============================
+   获取历史日期
+================================ */
+router.get('/results/dates', async (req, res) => {
+
+  try {
+
+    const dates = await logModel.getDatesWithResults()
+
+    res.json({
+      success: true,
+      data: dates
+    })
+
+  } catch (err) {
+
+    res.status(500).json({
+      success: false,
+      message: err.message
+    })
+
+  }
+
+})
+
+export default router
