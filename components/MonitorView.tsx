@@ -824,226 +824,272 @@ const MonitorView: React.FC<MonitorViewProps> = ({
         </div>
       )}
 
-      <div className="flex-1 flex gap-6 min-h-0">
-        {/* 视频监控视图 */}
-        {activeMonitorSub === 'video' && (
-          <div className="flex-1 flex gap-6 bg-gradient-to-br from-slate-100 to-slate-50 rounded-[2.5rem] p-6 overflow-hidden">
-            {/* 左侧相机控制面板 */}
-            <div className="w-56 shrink-0 flex flex-col gap-4">
-              {/* 视频监控标题 */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200">
-                    <Video size={18} className="text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800">视频监控</h3>
-                    <p className="text-[9px] text-slate-400 font-medium">实时画面预览</p>
-                  </div>
-                </div>
-              </div>
+      <div className="flex-1 flex gap-6 min-h-0 relative">
+            {/* 背景几何网格 */}
+            <svg className="absolute inset-0 w-full h-full opacity-[0.04] pointer-events-none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <pattern id="videoGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#64748b" strokeWidth="0.5"/>
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#videoGrid)" />
+            </svg>
+            {/* 角落光晕 */}
+            <div className="absolute -top-20 -left-20 w-[300px] h-[300px] rounded-full blur-[100px] bg-indigo-200/20 pointer-events-none" />
+            <div className="absolute -bottom-20 -right-20 w-[250px] h-[250px] rounded-full blur-[80px] bg-violet-200/20 pointer-events-none" />
 
-              {/* 全局相机选择 */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-emerald-50 to-white border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">全局相机</span>
+            {/* 视频监控视图 */}
+            {activeMonitorSub === 'video' && (
+              <div className="flex-1 flex flex-col gap-6 bg-gradient-to-br from-slate-100 to-slate-50 rounded-[2.5rem] p-6 overflow-visible relative">
+
+                {/* 视频监控标题 */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-6 py-3 self-start">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+                      <Video size={18} className="text-white" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-800">视频监控</h3>
+                      <p className="text-[9px] text-slate-400 font-medium">实时画面预览</p>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
-                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-[9px] font-bold border border-slate-200"
-                  >
-                    <Webcam size={10} />
-                    {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择'}
-                  </button>
                 </div>
-                {showGlobalCameraSelector && (
-                  <div className="p-3 bg-gradient-to-b from-slate-50 to-white">
-                    <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-sm">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
-                          <Webcam size={10} className="text-indigo-500" />
-                          检测到 {availableCameras.length} 个
+
+                {/* 双栏视频区域 */}
+                <div className="flex-1 flex gap-6 items-start relative">
+                  {/* 视频容器之间的装饰 */}
+                  <div className="hidden md:flex flex-col items-center justify-center gap-4 py-8 absolute left-1/2 -translate-x-1/2 z-10">
+                    <div className="w-px h-20 bg-gradient-to-b from-transparent via-indigo-300/60 to-transparent" />
+                    <div className="w-3 h-3 rounded-full bg-gradient-to-br from-indigo-400 to-violet-500 shadow-lg shadow-indigo-400/50" />
+                    <div className="w-px h-40 bg-gradient-to-b from-indigo-300/40 via-violet-300/60 to-indigo-300/40" />
+                    <div className="w-2 h-2 rounded-full bg-gradient-to-br from-violet-400 to-purple-500 shadow-lg shadow-violet-400/30" />
+                    <div className="w-px h-20 bg-gradient-to-b from-transparent via-violet-300/60 to-transparent" />
+                  </div>
+
+                  {/* 全局相机模块 */}
+                  <div className="flex-1 flex flex-col gap-4 min-w-0">
+                    {/* 选择器栏 */}
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center">
+                          <Camera size={16} className="text-white" />
                         </div>
-                        <button
-                          onClick={detectCameras}
-                          disabled={isDetectingCameras}
-                          className="text-[8px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
-                        >
-                          {isDetectingCameras ? '...' : '刷新'}
-                        </button>
+                        <div>
+                          <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">全局相机</span>
+                          <p className="text-[9px] text-slate-400">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
+                        </div>
                       </div>
-                      <div className="space-y-1 max-h-28 overflow-y-auto">
-                        {availableCameras.map((camera) => {
-                          const isUsedByLocal = selectedLocalCamera === camera.index;
-                          const isDisabled = isUsedByLocal;
-                          return (
-                            <button
-                              key={camera.id}
-                              disabled={isDisabled}
-                              onClick={() => {
-                                if (!isDisabled) {
-                                  setSelectedGlobalCamera(camera.index);
-                                  setShowGlobalCameraSelector(false);
-                                }
-                              }}
-                              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all ${
-                                selectedGlobalCamera === camera.index
-                                  ? 'bg-indigo-600 text-white'
-                                  : isDisabled
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
-                                    : 'bg-slate-50 hover:bg-indigo-50 text-slate-600'
-                              }`}
+                      <div className="relative inline-block">
+                        <button
+                          onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition-all text-[10px] font-bold border border-slate-200"
+                        >
+                          <Webcam size={12} />
+                          {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
+                        </button>
+                        <AnimatePresence>
+                          {showGlobalCameraSelector && (
+                            <motion.div
+                              initial={{ opacity: 0, y: -10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -10 }}
+                              className="absolute top-full right-0 z-[100] mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
                             >
-                              <Webcam size={10} className={selectedGlobalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
-                              <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
-                              {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
-                            </button>
-                          );
-                        })}
-                        {isDetectingCameras && (
-                          <div className="flex items-center justify-center gap-2 py-2 text-[9px] text-indigo-500 font-bold">
-                            <Loader2 size={12} className="animate-spin" />
-                            检测中...
-                          </div>
-                        )}
-                        {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-2 text-[9px] text-slate-400 font-bold">未检测到相机</div>
-                        )}
+                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
+                                    <Webcam size={10} className="text-emerald-500" />
+                                    检测到 {availableCameras.length} 个
+                                  </div>
+                                  <button
+                                    onClick={detectCameras}
+                                    disabled={isDetectingCameras}
+                                    className="text-[8px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                                  >
+                                    {isDetectingCameras ? '...' : '刷新'}
+                                  </button>
+                                </div>
+                                <div className="space-y-1 max-h-36 overflow-y-auto">
+                                  {availableCameras.map((camera) => {
+                                    const isUsedByLocal = selectedLocalCamera === camera.index;
+                                    const isDisabled = isUsedByLocal;
+                                    return (
+                                      <button
+                                        key={camera.id}
+                                        disabled={isDisabled}
+                                        onClick={() => {
+                                          if (!isDisabled) {
+                                            setSelectedGlobalCamera(camera.index);
+                                            setShowGlobalCameraSelector(false);
+                                          }
+                                        }}
+                                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all ${
+                                          selectedGlobalCamera === camera.index
+                                            ? 'bg-emerald-600 text-white'
+                                            : isDisabled
+                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
+                                              : 'bg-white hover:bg-emerald-50 text-slate-600 border border-slate-200'
+                                        }`}
+                                      >
+                                        <Webcam size={10} className={selectedGlobalCamera === camera.index ? 'text-emerald-200' : 'text-slate-400'} />
+                                        <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
+                                        {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
+                                        {camera.type === 'realsense' && <span className="text-[7px] text-violet-500">RealSense</span>}
+                                      </button>
+                                    );
+                                  })}
+                                  {availableCameras.length === 0 && !isDetectingCameras && (
+                                    <div className="text-center py-3 text-[9px] text-slate-400 font-bold">未检测到相机</div>
+                                  )}
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    </div>
+
+                    {/* 视频容器 */}
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-emerald-500/5">
+                      {/* 四角装饰 */}
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-emerald-400/70 rounded-tl-3xl z-[5]" />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-emerald-400/70 rounded-tr-3xl z-[5]" />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-emerald-400/70 rounded-bl-3xl z-[5]" />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-emerald-400/70 rounded-br-3xl z-[5]" />
+
+                      <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
+                        <CameraStream
+                          className="w-full h-full object-contain"
+                          fallbackImage="https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=1920"
+                          cameraIndex={selectedGlobalCamera}
+                          cameraType="webcam"
+                          serial={selectedGlobalCamera >= 0 ? availableCameras.find(c => c.index === selectedGlobalCamera)?.serial : undefined}
+                          streamType="color"
+                        />
+                      </div>
+                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
+                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
+                          <Camera size={12} className="text-emerald-400" />
+                          <span>全局相机</span>
+                        </div>
+                        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-lg shadow-emerald-500/50" />
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
 
-              {/* 局部相机选择 */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-indigo-50 to-white border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-indigo-500" />
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">局部相机</span>
-                  </div>
-                  <button
-                    onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
-                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-[9px] font-bold border border-slate-200"
-                  >
-                    <Webcam size={10} />
-                    {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择'}
-                  </button>
-                </div>
-                {showLocalCameraSelector && (
-                  <div className="p-3 bg-gradient-to-b from-slate-50 to-white">
-                    <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-sm">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
-                          <Webcam size={10} className="text-indigo-500" />
-                          检测到 {availableCameras.length} 个
+                  {/* 局部相机模块 */}
+                  <div className="flex-1 flex flex-col gap-4 min-w-0">
+                    {/* 选择器栏 */}
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
+                          <Camera size={16} className="text-white" />
                         </div>
-                        <button
-                          onClick={detectCameras}
-                          disabled={isDetectingCameras}
-                          className="text-[8px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
-                        >
-                          {isDetectingCameras ? '...' : '刷新'}
-                        </button>
+                        <div>
+                          <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">局部相机</span>
+                          <p className="text-[9px] text-slate-400">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
+                        </div>
                       </div>
-                      <div className="space-y-1 max-h-28 overflow-y-auto">
-                        {availableCameras.map((camera) => {
-                          const isUsedByGlobal = selectedGlobalCamera === camera.index;
-                          const isDisabled = isUsedByGlobal;
-                          return (
-                            <button
-                              key={camera.id}
-                              disabled={isDisabled}
-                              onClick={() => {
-                                if (!isDisabled) {
-                                  setSelectedLocalCamera(camera.index);
-                                  setSelectedLocalCameraType(camera.type);
-                                  setSelectedLocalCameraSerial(camera.serial);
-                                  setShowLocalCameraSelector(false);
-                                }
-                              }}
-                              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all ${
-                                selectedLocalCamera === camera.index
-                                  ? 'bg-indigo-600 text-white'
-                                  : isDisabled
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
-                                    : 'bg-slate-50 hover:bg-indigo-50 text-slate-600'
-                              }`}
+                      <div className="relative inline-block">
+                        <button
+                          onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 transition-all text-[10px] font-bold border border-slate-200"
+                        >
+                          <Webcam size={12} />
+                          {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
+                        </button>
+                        <AnimatePresence>
+                          {showLocalCameraSelector && (
+                            <motion.div
+                              initial={{ opacity: 0, y: -10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -10 }}
+                              className="absolute top-full right-0 z-[100] mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
                             >
-                              <Webcam size={10} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
-                              <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
-                              {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
-                            </button>
-                          );
-                        })}
-                        {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-2 text-[9px] text-slate-400 font-bold">未检测到相机</div>
-                        )}
+                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
+                                    <Webcam size={10} className="text-indigo-500" />
+                                    检测到 {availableCameras.length} 个
+                                  </div>
+                                  <button
+                                    onClick={detectCameras}
+                                    disabled={isDetectingCameras}
+                                    className="text-[8px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
+                                  >
+                                    {isDetectingCameras ? '...' : '刷新'}
+                                  </button>
+                                </div>
+                                <div className="space-y-1 max-h-36 overflow-y-auto">
+                                  {availableCameras.map((camera) => {
+                                    const isUsedByGlobal = selectedGlobalCamera === camera.index;
+                                    const isDisabled = isUsedByGlobal;
+                                    return (
+                                      <button
+                                        key={camera.id}
+                                        disabled={isDisabled}
+                                        onClick={() => {
+                                          if (!isDisabled) {
+                                            setSelectedLocalCamera(camera.index);
+                                            setSelectedLocalCameraType(camera.type);
+                                            setSelectedLocalCameraSerial(camera.serial);
+                                            setShowLocalCameraSelector(false);
+                                          }
+                                        }}
+                                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all ${
+                                          selectedLocalCamera === camera.index
+                                            ? 'bg-indigo-600 text-white'
+                                            : isDisabled
+                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
+                                              : 'bg-white hover:bg-indigo-50 text-slate-600 border border-slate-200'
+                                        }`}
+                                      >
+                                        <Webcam size={10} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
+                                        <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
+                                        {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
+                                        {camera.type === 'realsense' && <span className="text-[7px] text-violet-500">RealSense</span>}
+                                      </button>
+                                    );
+                                  })}
+                                  {availableCameras.length === 0 && !isDetectingCameras && (
+                                    <div className="text-center py-3 text-[9px] text-slate-400 font-bold">未检测到相机</div>
+                                  )}
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    </div>
+
+                    {/* 视频容器 */}
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-violet-500/5">
+                      {/* 四角装饰 */}
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-violet-400/70 rounded-tl-3xl z-[5]" />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-violet-400/70 rounded-tr-3xl z-[5]" />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-violet-400/70 rounded-bl-3xl z-[5]" />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-violet-400/70 rounded-br-3xl z-[5]" />
+
+                      <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
+                        <CameraStream
+                          className="w-full h-full object-contain"
+                          fallbackImage="https://images.unsplash.com/photo-1563206767-5b18f218e0de?auto=format&fit=crop&q=80&w=1920"
+                          cameraIndex={selectedLocalCamera}
+                          cameraType={selectedLocalCameraType}
+                          serial={selectedLocalCameraSerial}
+                          streamType={selectedStreamType}
+                        />
+                      </div>
+                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
+                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
+                          <Camera size={12} className="text-indigo-400" />
+                          <span>局部相机</span>
+                        </div>
+                        <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-lg shadow-indigo-500/50" />
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* 右侧视频区域 - 左右分布 */}
-            <div className="flex-1 flex gap-6">
-              {/* 全局相机视频 */}
-              <div className="flex-1 min-w-0 relative overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-indigo-500/5">
-                <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900">
-                  <CameraStream
-                    className="w-full h-full object-cover opacity-90"
-                    fallbackImage="https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=1920"
-                    cameraIndex={selectedGlobalCamera}
-                    cameraType={selectedLocalCameraType}
-                    serial={selectedLocalCameraSerial}
-                    streamType={selectedStreamType}
-                  />
                 </div>
-                <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-                  <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
-                    <Camera size={12} className="text-emerald-400" />
-                    <span className="text-emerald-300">全局相机</span>
-                  </div>
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-lg shadow-emerald-500/50" />
-                </div>
-                <div className="absolute bottom-4 left-4 right-4">
-                  <div className="px-3 py-2 rounded-xl bg-black/40 backdrop-blur-sm text-white/80 text-[9px] font-medium flex items-center gap-2">
-                    <div className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
-                    {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择相机'}
-                  </div>
-                </div>
-              </div>
-
-              {/* 局部相机视频 */}
-              <div className="flex-1 min-w-0 relative overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-violet-500/5">
-                <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900">
-                  <CameraStream
-                    className="w-full h-full object-cover opacity-90"
-                    fallbackImage="https://images.unsplash.com/photo-1563206767-5b18f218e0de?auto=format&fit=crop&q=80&w=1920"
-                    cameraIndex={selectedLocalCamera}
-                    cameraType={selectedLocalCameraType}
-                    serial={selectedLocalCameraSerial}
-                    streamType={selectedStreamType}
-                  />
-                </div>
-                <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-                  <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
-                    <Camera size={12} className="text-indigo-400" />
-                    <span className="text-indigo-300">局部相机</span>
-                  </div>
-                  <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-lg shadow-indigo-500/50" />
-                </div>
-                <div className="absolute bottom-4 left-4 right-4">
-                  <div className="px-3 py-2 rounded-xl bg-black/40 backdrop-blur-sm text-white/80 text-[9px] font-medium flex items-center gap-2">
-                    <div className="w-1 h-1 rounded-full bg-indigo-400 animate-pulse" />
-                    {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择相机'}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
@@ -1298,7 +1344,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 </div>
                 
                 <div className="flex items-center gap-3 relative">
-                  <div className="relative">
+                  <div className="relative inline-block">
                     <span className="text-[7px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
                     <button
                       onClick={() => setIsHistoryPanelOpen(!isHistoryPanelOpen)}
