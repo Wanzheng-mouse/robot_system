@@ -5,4 +5,4 @@
 from distutils.core import setup                   #  (python3.12之前的使用)
 # from setuptools import setup                         #  (python3.12使用)
 from Cython.Build import cythonize
-setup(name='Ropip listbot', ext_modules=cythonize('Robot.py'))
+setup(name='Robot', ext_modules=cythonize('Robot.py'))
