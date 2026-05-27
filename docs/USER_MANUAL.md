@@ -47,9 +47,9 @@ http://localhost:3000
 
 | 角色 | 默认用户名 | 默认密码 |
 |------|-----------|----------|
-| 👑 Admin | `admin` | `admin123` |
-| 🛠️ Operator | `operator` | `op123456` |
-| 🔬 Engineer | `engineer` | `eng123456` |
+| 👑 Admin | `admin` | `password123` |
+| 🛠️ Operator | `operator` | `password123` |
+| 🔬 Engineer | `engineer` | `password123` |
 
 #### Step 3：登录系统
 
