@@ -57,6 +57,11 @@ __pycache__/
 .eggs/
 
 # ====================
+# 飞科林机械臂 SDK（本地使用，不上传）
+# ====================
+robot/fairino/
+
+# ====================
 # Python 构建产物
 # ====================
 algorithm/template/fairino/build/

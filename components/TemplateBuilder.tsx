@@ -1,12 +1,12 @@
 
-import React, { useState, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import {
   Play, Square, Eye, Camera, Target, Settings,
   AlertCircle, CheckCircle2, Loader2, Download, Upload,
   ChevronLeft, ChevronRight, ChevronDown, Zap, Layers, Grid3X3,
   X, Plus, Trash2, Save, FileText,
   CircleDot, MousePointerClick, Scan, CheckCheck, Wand2,
-  Brain, FolderOpen, Image as ImageIcon
+  Brain, FolderOpen, Image as ImageIcon, ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
@@ -137,6 +137,16 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   } | null>(null);
   const [samCheckpointPath] = useState('E:/robot/robot_system/algorithm/weights/SAM/sam3.pt');
 
+  // ==== 设备状态检查 ====
+  const [robotStatus, setRobotStatus] = useState<{ connected: boolean; checking: boolean }>({
+    connected: false,
+    checking: false
+  });
+  const [cameraStatus, setCameraStatus] = useState<{ connected: boolean; checking: boolean }>({
+    connected: false,
+    checking: false
+  });
+
   // ==== 3D 预览状态 ====
   const [selectedPoseId, setSelectedPoseId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'sphere' | 'top' | 'front'>('sphere');
@@ -172,7 +182,36 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     }
   }, [sessions]);
 
-  // ==================== 步骤引导提示 ====================
+  // ==== 设备状态检查 ====
+  const checkDeviceStatus = useCallback(async () => {
+    // 检查机械臂
+    setRobotStatus(prev => ({ ...prev, checking: true }));
+    try {
+      const robotRes = await fetch('/api/robot/status');
+      const robotData = await robotRes.json();
+      setRobotStatus({ connected: robotData.connected, checking: false });
+    } catch {
+      setRobotStatus({ connected: false, checking: false });
+    }
+
+    // 检查相机
+    setCameraStatus(prev => ({ ...prev, checking: true }));
+    try {
+      const camerasRes = await fetch('/api/cameras');
+      const camerasData = await camerasRes.json();
+      const hasLocalCamera = camerasData.cameras?.some((c: any) => c.type === 'realsense');
+      setCameraStatus({ connected: !!hasLocalCamera, checking: false });
+    } catch {
+      setCameraStatus({ connected: false, checking: false });
+    }
+  }, []);
+
+  // 进入步骤5时自动检查设备状态
+  useEffect(() => {
+    if (currentStep === 'collect') {
+      checkDeviceStatus();
+    }
+  }, [currentStep, checkDeviceStatus]);
   const getStepGuide = () => {
     const guides: Record<string, { title: string; content: string[] }> = {
       target: {
@@ -1360,6 +1399,48 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
           {/* 右侧：采集控制 */}
           <div className="space-y-4">
+            {/* 设备状态检查 */}
+            <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
+              <h4 className="text-slate-900 text-sm font-medium mb-3 flex items-center gap-2">
+                <ShieldCheck size={16} className="text-indigo-500" />
+                设备状态检查
+              </h4>
+              <div className="space-y-2">
+                {/* 机械臂状态 */}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-500">机械臂</span>
+                  <div className="flex items-center gap-1.5">
+                    {robotStatus.checking ? (
+                      <Loader2 size={14} className="text-slate-400 animate-spin" />
+                    ) : robotStatus.connected ? (
+                      <CheckCircle2 size={14} className="text-green-500" />
+                    ) : (
+                      <AlertCircle size={14} className="text-red-500" />
+                    )}
+                    <span className={`text-xs ${robotStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
+                      {robotStatus.checking ? '检查中...' : robotStatus.connected ? '已连接' : '未连接'}
+                    </span>
+                  </div>
+                </div>
+                {/* 双目相机状态 */}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-500">双目相机</span>
+                  <div className="flex items-center gap-1.5">
+                    {cameraStatus.checking ? (
+                      <Loader2 size={14} className="text-slate-400 animate-spin" />
+                    ) : cameraStatus.connected ? (
+                      <CheckCircle2 size={14} className="text-green-500" />
+                    ) : (
+                      <AlertCircle size={14} className="text-red-500" />
+                    )}
+                    <span className={`text-xs ${cameraStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
+                      {cameraStatus.checking ? '检查中...' : cameraStatus.connected ? '已连接' : '未连接'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {/* 进度 */}
             {isCollecting && (
               <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
@@ -1385,11 +1466,25 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             {!isCollecting ? (
               <button
                 onClick={startCollection}
-                disabled={poseList.length === 0}
+                disabled={poseList.length === 0 || !robotStatus.connected || !cameraStatus.connected}
                 className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-slate-200 disabled:text-slate-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
-                <Play size={20} />
-                开始采集
+                {poseList.length === 0 ? (
+                  <>
+                    <AlertCircle size={20} />
+                    请先生成位姿
+                  </>
+                ) : !robotStatus.connected || !cameraStatus.connected ? (
+                  <>
+                    <AlertCircle size={20} />
+                    设备未就绪
+                  </>
+                ) : (
+                  <>
+                    <Play size={20} />
+                    开始采集
+                  </>
+                )}
               </button>
             ) : (
               <button

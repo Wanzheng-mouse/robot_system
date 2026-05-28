@@ -1,0 +1,371 @@
+# 模板库模块技术文档
+
+## 一、模块概述
+
+### 1.1 功能说明
+
+模板库模块（TemplateBuilder）用于采集目标物体的多角度图像数据，为后续的模型训练提供数据集。用户通过 6 步流程完成从目标选择到数据采集的完整工作流。
+
+### 1.2 位置
+
+- **前端组件**：`components/TemplateBuilder.tsx`（约 1773 行）
+- **后端 API**：`backend/routes/robotRoutes.js`
+- **机械臂客户端**：`robot/robot_client.py`
+
+---
+
+## 二、工作流程（6 步）
+
+| 步骤 | 名称 | 说明 |
+|------|------|------|
+| 1 | 选择目标 | 配置模板名称，选择目标物体颜色 |
+| 2 | 设置范围 | 配置球心坐标、采样半径、步长、最大极角 |
+| 3 | 生成位姿 | 根据参数自动计算所有相机位置 |
+| 4 | 预览位姿 | 3D 可视化查看位姿分布 |
+| 5 | 开始采集 | 执行数据采集（需要设备就绪） |
+| 6 | 自动标注 | 使用 SAM 模型进行图像标注 |
+
+---
+
+## 三、系统架构
+
+### 3.1 前端结构
+
+```
+TemplateBuilder.tsx
+├── 状态管理
+│   ├── currentStep - 当前步骤
+│   ├── poseList - 位姿列表
+│   ├── isCollecting - 采集状态
+│   ├── robotStatus - 机械臂连接状态
+│   └── cameraStatus - 相机连接状态
+├── 3D 可视化
+│   └── Scene3D - 使用 Three.js / React-Three-Fiber
+└── UI 组件
+    ├── 步骤导航栏
+    ├── 相机预览
+    ├── 参数配置面板
+    └── 控制按钮
+```
+
+### 3.2 后端 API
+
+| API | 方法 | 说明 |
+|-----|------|------|
+| `/api/robot/status` | GET | 检查机械臂连接状态 |
+| `/api/cameras` | GET | 获取已连接相机列表 |
+
+### 3.3 机械臂通信
+
+```
+前端 → backend/routes/robotRoutes.js → robot/robot_client.py → robot/fairino/Robot.py (RPC)
+```
+
+---
+
+## 四、安全保护机制
+
+### 4.1 机制说明
+
+在步骤 5 "开始采集" 之前，系统会检查两个关键设备的连接状态：
+1. **机械臂连接**：通过 `GET /api/robot/status` 检查
+2. **双目相机连接**：通过 `GET /api/cameras` 检查 RealSense 类型相机
+
+### 4.2 检查流程
+
+```
+用户点击"开始采集"
+       ↓
+检查1: poseList.length === 0 ?
+  → 是：提示"请先生成位姿"
+  → 否：继续
+       ↓
+检查2: 调用 GET /api/robot/status
+  → 失败/未连接：提示"机械臂未连接"
+  → 已连接：继续
+       ↓
+检查3: 调用 GET /api/cameras 检查 RealSense 相机
+  → 不存在：提示"双目相机未连接"
+  → 存在：继续
+       ↓
+执行 startCollection()
+```
+
+### 4.3 设备状态指示器 UI
+
+在步骤 5 界面顶部显示设备状态：
+
+```tsx
+<div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
+  <h4 className="text-slate-900 text-sm font-medium mb-3 flex items-center gap-2">
+    <ShieldCheck size={16} className="text-indigo-500" />
+    设备状态检查
+  </h4>
+  <div className="space-y-2">
+    {/* 机械臂状态 */}
+    <div className="flex items-center justify-between">
+      <span className="text-sm text-slate-500">机械臂</span>
+      <div className="flex items-center gap-1.5">
+        {robotStatus.checking ? (
+          <Loader2 size={14} className="text-slate-400 animate-spin" />
+        ) : robotStatus.connected ? (
+          <CheckCircle2 size={14} className="text-green-500" />
+        ) : (
+          <AlertCircle size={14} className="text-red-500" />
+        )}
+        <span className={`text-xs ${robotStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
+          {robotStatus.checking ? '检查中...' : robotStatus.connected ? '已连接' : '未连接'}
+        </span>
+      </div>
+    </div>
+    {/* 双目相机状态 */}
+    <div className="flex items-center justify-between">
+      <span className="text-sm text-slate-500">双目相机</span>
+      <div className="flex items-center gap-1.5">
+        {cameraStatus.checking ? (
+          <Loader2 size={14} className="text-slate-400 animate-spin" />
+        ) : cameraStatus.connected ? (
+          <CheckCircle2 size={14} className="text-green-500" />
+        ) : (
+          <AlertCircle size={14} className="text-red-500" />
+        )}
+        <span className={`text-xs ${cameraStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
+          {cameraStatus.checking ? '检查中...' : cameraStatus.connected ? '已连接' : '未连接'}
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+```
+
+### 4.4 按钮状态控制
+
+| 设备状态 | 按钮状态 | 按钮文字 |
+|---------|---------|---------|
+| 全部就绪 | 正常可点击 | 开始采集 |
+| 机械臂未连接 | 禁用 | 设备未就绪 |
+| 相机未连接 | 禁用 | 设备未就绪 |
+| 位姿未生成 | 禁用 | 请先生成位姿 |
+
+---
+
+## 五、关键代码说明
+
+### 5.1 状态定义（TemplateBuilder.tsx 第 140-148 行）
+
+```typescript
+// ==== 设备状态检查 ====
+const [robotStatus, setRobotStatus] = useState<{ connected: boolean; checking: boolean }>({
+  connected: false,
+  checking: false
+});
+const [cameraStatus, setCameraStatus] = useState<{ connected: boolean; checking: boolean }>({
+  connected: false,
+  checking: false
+});
+```
+
+### 5.2 设备检查函数（TemplateBuilder.tsx 第 186-207 行）
+
+```typescript
+const checkDeviceStatus = useCallback(async () => {
+  // 检查机械臂
+  setRobotStatus(prev => ({ ...prev, checking: true }));
+  try {
+    const robotRes = await fetch('/api/robot/status');
+    const robotData = await robotRes.json();
+    setRobotStatus({ connected: robotData.connected, checking: false });
+  } catch {
+    setRobotStatus({ connected: false, checking: false });
+  }
+
+  // 检查相机
+  setCameraStatus(prev => ({ ...prev, checking: true }));
+  try {
+    const camerasRes = await fetch('/api/cameras');
+    const camerasData = await camerasRes.json();
+    const hasLocalCamera = camerasData.cameras?.some((c: any) => c.type === 'realsense');
+    setCameraStatus({ connected: !!hasLocalCamera, checking: false });
+  } catch {
+    setCameraStatus({ connected: false, checking: false });
+  }
+}, []);
+```
+
+### 5.3 自动检查触发（TemplateBuilder.tsx 第 210-214 行）
+
+```typescript
+useEffect(() => {
+  if (currentStep === 'collect') {
+    checkDeviceStatus();
+  }
+}, [currentStep, checkDeviceStatus]);
+```
+
+### 5.4 按钮逻辑（TemplateBuilder.tsx 第 1465-1483 行）
+
+```typescript
+<button
+  onClick={startCollection}
+  disabled={poseList.length === 0 || !robotStatus.connected || !cameraStatus.connected}
+  className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-slate-200 disabled:text-slate-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+>
+  {poseList.length === 0 ? (
+    <><AlertCircle size={20} />请先生成位姿</>
+  ) : !robotStatus.connected || !cameraStatus.connected ? (
+    <><AlertCircle size={20} />设备未就绪</>
+  ) : (
+    <><Play size={20} />开始采集</>
+  )}
+</button>
+```
+
+---
+
+## 六、Robot.py 与 robot_client.py
+
+### 6.1 文件位置
+
+```
+robot/
+├── fairino/                    # 官方 SDK
+│   └── Robot.py               # 包含 RPC 类
+└── robot_client.py             # 客户端封装
+```
+
+### 6.2 重要提示
+
+**Robot.py 导入方式**：
+```python
+# 正确方式
+from Robot import RPC
+
+# 错误方式（用户常见错误）
+from fairino import Robot
+robot = Robot.RPC("192.168.58.4")  # ❌ 这是错误的
+```
+
+**robot_client.py 使用方式**：
+```python
+from robot_client import RobotClient
+
+robot = RobotClient(ip="192.168.58.4")
+success, msg = robot.connect()
+print(f"连接结果: {msg}")  # "成功连接到 192.168.58.4" 或 "无法连接到..."
+
+robot.is_connected()  # 返回 bool
+robot.get_status()    # 返回 dict
+robot.disconnect()    # 断开连接
+```
+
+### 6.3 连接状态检查
+
+```python
+# robot_client.py 内部逻辑
+self._robot = RPC(self.ip)  # 创建 RPC 实例
+time.sleep(0.5)
+self._is_connected = RPC.is_connect  # 检查类变量
+```
+
+---
+
+## 七、文件清单
+
+| 文件路径 | 说明 |
+|---------|------|
+| `components/TemplateBuilder.tsx` | 前端主组件，包含 6 步 UI 和安全检查逻辑 |
+| `backend/routes/robotRoutes.js` | 机械臂状态 API，调用 robot_client.py |
+| `backend/routes/cameraRoutes.js` | 相机列表 API |
+| `robot/robot_client.py` | 机械臂客户端封装，简化 RPC 使用 |
+| `robot/fairino/Robot.py` | 飞科林官方 SDK，包含 RPC 类和所有机器人控制方法 |
+
+---
+
+## 八、注意事项
+
+### 8.1 机械臂配置
+
+- **默认 IP**：`192.168.58.4`
+- **端口**：8080（RPC 初始化参数，但实际连接使用 20003/20004 端口）
+- **状态检查**：`RPC.is_connect` 类变量
+
+### 8.2 相机配置
+
+- **RealSense 检测**：通过 `GET /api/cameras` 返回的 `type === 'realsense'` 判断
+- **局部相机**：在 TemplateBuilder 中使用的相机是"局部相机"（双目相机）
+
+### 8.3 位姿生成
+
+- 位姿计算在步骤 3 调用 `generatePoses()` 函数
+- 使用球面坐标公式计算每个采样点的位置
+- 生成后 `poseList.length > 0`，才能进入步骤 5
+
+### 8.4 路径问题
+
+- **robot 目录**：独立于 `algorithm/template/`
+- **fairino SDK**：位于 `robot/fairino/`
+- **robot_client.py**：位于 `robot/robot_client.py`，导入时需指定 fairino 路径
+
+### 8.5 依赖项
+
+前端：
+- React 19
+- Framer Motion
+- @react-three/fiber
+- @react-three/drei
+- three
+
+后端：
+- Express
+- Python 3（用于 RPC 调用）
+
+---
+
+## 九、验证方式
+
+### 9.1 单元测试
+
+```bash
+# 测试 robot_client.py
+cd E:/robot/robot_system/robot
+python robot_client.py
+```
+
+### 9.2 API 测试
+
+```bash
+# 检查机械臂状态
+curl http://localhost:3000/api/robot/status
+
+# 检查相机列表
+curl http://localhost:3000/api/cameras
+```
+
+### 9.3 前端测试
+
+1. 启动前端 `npm run dev`
+2. 进入"模板库"页面
+3. 完成步骤 1-4，进入步骤 5
+4. 检查"设备状态检查"指示器是否显示正确状态
+5. 在设备未连接时，"开始采集"按钮应禁用并显示"设备未就绪"
+
+---
+
+## 十、常见问题
+
+### Q: 按钮显示"设备未就绪"但机械臂已连接？
+检查 `/api/robot/status` 返回的 `connected` 字段是否为 `true`。
+
+### Q: 相机状态一直显示"检查中..."？
+可能是 API 请求超时或相机服务未启动。
+
+### Q: 如何修改机械臂 IP？
+修改 `robot/robot_client.py` 第 96 行：
+```python
+robot = RobotClient(ip="192.168.58.4")  # 修改为实际 IP
+```
+
+同时修改 `backend/routes/robotRoutes.js` 第 16 行：
+```javascript
+robot = RobotClient(ip='192.168.58.4')  # 保持一致
+```

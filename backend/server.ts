@@ -13,6 +13,7 @@ import modelRoutes from './routes/modelRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
 import trainingRoutes from './routes/trainingRoutes.js';
 import cameraRoutes from './routes/cameraRoutes.js';
+import robotRoutes from './routes/robotRoutes.js';
 import * as userModel from './db/userModel.js';
 import * as logModel from './db/logModel.js';
 import * as modelModel from './db/modelModel.js';
@@ -111,6 +112,7 @@ async function startServer() {
   app.use('/api', taskRoutes);
   app.use('/api', trainingRoutes);
   app.use('/api', cameraRoutes);
+  app.use('/api', robotRoutes);
 
   // Health check
   app.get('/api/health', (req, res) => {
