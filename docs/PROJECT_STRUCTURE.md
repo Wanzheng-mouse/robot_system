@@ -58,6 +58,7 @@ robot_system/                    # 项目根目录
 │   │
 │   ├── routes/               # API 路由
 │   │   ├── userRoutes.js     # 用户认证路由
+│   │   ├── robotRoutes.js    # 机械臂控制路由（关节/TCP/轨迹）
 │   │   ├── detectionRoutes.js  # YOLO 检测路由
 │   │   ├── systemRoutes.js   # 系统指标/健康检查路由
 │   │   ├── logRoutes.js      # 日志查询路由

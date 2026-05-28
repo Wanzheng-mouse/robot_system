@@ -5,7 +5,7 @@ import {
   Clock, MoreHorizontal, Zap, ListChecks, Lock, AlertCircle,
   ChevronDown, Search, X, Loader2, Trash2, RefreshCw,
   ChevronLeft, ChevronRight, PauseCircle, XCircle, Filter,
-  Activity, TrendingUp, BarChart2, RotateCcw, SlidersHorizontal, Cpu
+  Activity, TrendingUp, BarChart2, RotateCcw, SlidersHorizontal, Cpu, Download
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RoleType, SystemMode } from '../types';
@@ -141,6 +141,45 @@ const TaskView: React.FC<TaskViewProps> = ({
   const handleClearSearch = () => {
     setKeywordInput('');
     setKeyword('');
+  };
+
+  const exportTasks = (format: 'json' | 'csv') => {
+    const dataToExport = tasks.map(task => ({
+      ID: task.id,
+      名称: task.name,
+      类型: task.type,
+      目标: task.target,
+      状态: task.status,
+      优先级: task.priority || 'normal',
+      描述: task.description || '',
+      创建时间: task.timestamp
+    }));
+
+    let content: string;
+    let filename: string;
+    let mimeType: string;
+
+    if (format === 'json') {
+      content = JSON.stringify(dataToExport, null, 2);
+      filename = `task_records_${Date.now()}.json`;
+      mimeType = 'application/json';
+    } else {
+      const headers = ['ID,名称,类型,目标,状态,优先级,描述,创建时间'];
+      const rows = dataToExport.map(row =>
+        `${row.ID},"${row.名称}","${row.类型}","${row.目标}","${row.状态}","${row.优先级}","${(row.描述 || '').replace(/"/g, '""')}","${row.创建时间}"`
+      );
+      content = [headers.join('\n'), ...rows].join('\n');
+      filename = `task_records_${Date.now()}.csv`;
+      mimeType = 'text/csv';
+    }
+
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const getTypeInfo = (type: TaskType) => TASK_TYPE_MAP[type] || TASK_TYPE_MAP.grasp;
@@ -389,6 +428,22 @@ const TaskView: React.FC<TaskViewProps> = ({
                 >
                   <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                 </button>
+                <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                  <button
+                    onClick={() => exportTasks('csv')}
+                    className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                    title="导出 CSV"
+                  >
+                    <Download size={11} />CSV
+                  </button>
+                  <button
+                    onClick={() => exportTasks('json')}
+                    className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-violet-600 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-lg transition-colors"
+                    title="导出 JSON"
+                  >
+                    <Download size={11} />JSON
+                  </button>
+                </div>
               </div>
             </div>
 

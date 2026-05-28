@@ -793,7 +793,19 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             </div>
           </div>
 
-          <button className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all">
+          <button
+            onClick={async () => {
+              if (!confirm('确定要执行紧急停止吗？')) return;
+              try {
+                const res = await fetch('/api/robot/emergency-stop', { method: 'POST' });
+                const data = await res.json();
+                alert(data.success ? '急停已触发' : `急停失败: ${data.message}`);
+              } catch {
+                alert('急停请求失败');
+              }
+            }}
+            className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all"
+          >
             <Square size={12} fill="currentColor" /> 紧急中止
           </button>
         </div>

@@ -215,17 +215,28 @@ export const useMonitorLogic = (username?: string) => {
   }, [historyResults, subModes, selectionMode]);
 
   const [joints, setJoints] = useState([
-    { label: 'J1', value: 12.45 }, { label: 'J2', value: 45.12 }, { label: 'J3', value: -10.88 },
-    { label: 'J4', value: 180.00 }, { label: 'J5', value: -92.34 }, { label: 'J6', value: 0.00 }
+    { label: 'J1', value: 0 }, { label: 'J2', value: 0 }, { label: 'J3', value: 0 },
+    { label: 'J4', value: 0 }, { label: 'J5', value: 0 }, { label: 'J6', value: 0 }
   ]);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setJoints(prev => prev.map(j => ({
-        ...j,
-        value: j.value + (Math.random() - 0.5) * 0.1
-      })));
-    }, 500);
+    const fetchJoints = async () => {
+      try {
+        const res = await fetch('/api/robot/joints');
+        const data = await res.json();
+        if (data.success && data.joints) {
+          setJoints(prev => prev.map((j, i) => ({
+            ...j,
+            value: data.joints[i] ?? j.value
+          })));
+        }
+      } catch (e) {
+        console.error('获取关节角度失败', e);
+      }
+    };
+
+    fetchJoints();
+    const interval = setInterval(fetchJoints, 3000);
     return () => clearInterval(interval);
   }, []);
 

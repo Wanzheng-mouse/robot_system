@@ -53,6 +53,12 @@ TemplateBuilder.tsx
 | API | 方法 | 说明 |
 |-----|------|------|
 | `/api/robot/status` | GET | 检查机械臂连接状态 |
+| `/api/robot/joints` | GET | 获取机械臂关节角度（J1~J6） |
+| `/api/robot/tcp` | GET | 获取 TCP 位姿（X/Y/Z/RX/RY/RZ） |
+| `/api/robot/move_joints` | POST | 关节运动控制 |
+| `/api/robot/move_tcp` | POST | TCP 直线运动控制 |
+| `/api/robot/waypoints` | GET/POST | 获取/保存路点 |
+| `/api/robot/execute_trajectory` | POST | 执行轨迹 |
 | `/api/cameras` | GET | 获取已连接相机列表 |
 
 ### 3.3 机械臂通信

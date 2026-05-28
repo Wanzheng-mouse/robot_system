@@ -90,6 +90,149 @@ class RobotClient:
                 time.sleep(1)
         return False, f"重连失败，已尝试 {max_retries} 次"
 
+    def emergency_stop(self) -> Tuple[bool, str]:
+        """立即停止机械臂所有运动"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            # 调用 Robot.py 的急停方法
+            self._robot.EmgcStop()
+            return True, "急停已触发"
+        except Exception as e:
+            return False, f"急停异常: {str(e)}"
+
+    def get_joint_positions(self) -> Tuple[bool, List[float], str]:
+        """获取当前关节角度"""
+        if not self._robot:
+            return False, [], "机械臂未连接"
+
+        try:
+            joints = self._robot.GetActualJointPosDegree()
+            return True, list(joints), "获取成功"
+        except Exception as e:
+            return False, [], f"获取关节角度失败: {str(e)}"
+
+    def move_joints(self, j1: float, j2: float, j3: float, j4: float, j5: float, j6: float, speed: float = 50) -> Tuple[bool, str]:
+        """移动机械臂关节到目标角度"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            # MoveJoints(j1, j2, j3, j4, j5, j6, speed, mode)
+            self._robot.MoveJoints(float(j1), float(j2), float(j3), float(j4), float(j5), float(j6), float(speed), 0)
+            return True, f"关节运动已启动: {j1:.1f}°, {j2:.1f}°, {j3:.1f}°, {j4:.1f}°, {j5:.1f}°, {j6:.1f}°"
+        except Exception as e:
+            return False, f"关节运动失败: {str(e)}"
+
+    def get_tcp_position(self) -> Tuple[bool, List[float], str]:
+        """获取当前TCP位置 [x, y, z, rx, ry, rz]"""
+        if not self._robot:
+            return False, [], "机械臂未连接"
+
+        try:
+            pose = self._robot.GetActualTcpPose()
+            return True, list(pose), "获取成功"
+        except Exception as e:
+            return False, [], f"获取TCP位置失败: {str(e)}"
+
+    def move_to_position(self, x: float, y: float, z: float, rx: float, ry: float, rz: float, speed: float = 50) -> Tuple[bool, str]:
+        """移动TCP到目标位置（直线运动）"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            # MoveLine(pose, speed, mode) - pose为[x,y,z,rx,ry,rz]
+            pose = [float(x), float(y), float(z), float(rx), float(ry), float(rz)]
+            self._robot.MoveLine(pose, float(speed), 0)
+            return True, f"直线运动已启动: ({x:.1f}, {y:.1f}, {z:.1f})"
+        except Exception as e:
+            return False, f"直线运动失败: {str(e)}"
+
+    def gripper_control(self, action: str, position: int = 0) -> Tuple[bool, str]:
+        """控制夹爪: 'open', 'close', 或 0-100 position"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            if action == 'open':
+                self._robot.DO(1, 0)  # 假设 DO1 控制夹爪
+                return True, "夹爪已打开"
+            elif action == 'close':
+                self._robot.DO(1, 1)
+                return True, "夹爪已关闭"
+            else:
+                # 位置控制
+                pos = max(0, min(100, int(position)))
+                self._robot.DO(1, pos / 100)
+                return True, f"夹爪位置: {pos}%"
+        except Exception as e:
+            return False, f"夹爪控制失败: {str(e)}"
+
+    def save_waypoint(self, name: str) -> Tuple[bool, str]:
+        """保存当前位姿为路点"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            pose = self._robot.GetActualTcpPose()
+            joints = self._robot.GetActualJointPosDegree()
+            timestamp = int(time.time())
+            waypoint_id = f"wp_{timestamp}"
+            # 保存到本地文件
+            with open(f"waypoints_{self.ip.replace('.', '_')}.dat", "a") as f:
+                f.write(f"{waypoint_id}|{name}|{','.join(map(str, pose))}|{','.join(map(str, joints))}\n")
+            return True, f"路点 '{name}' 已保存"
+        except Exception as e:
+            return False, f"保存路点失败: {str(e)}"
+
+    def load_waypoints(self) -> Tuple[bool, List[dict], str]:
+        """加载所有路点"""
+        import os
+        filename = f"waypoints_{self.ip.replace('.', '_')}.dat"
+        if not os.path.exists(filename):
+            return True, [], "无保存的路点"
+
+        try:
+            waypoints = []
+            with open(filename, "r") as f:
+                for line in f:
+                    parts = line.strip().split('|')
+                    if len(parts) >= 4:
+                        waypoints.append({
+                            "id": parts[0],
+                            "name": parts[1],
+                            "tcp": [float(x) for x in parts[2].split(',')],
+                            "joints": [float(x) for x in parts[3].split(',')]
+                        })
+            return True, waypoints, f"加载了 {len(waypoints)} 个路点"
+        except Exception as e:
+            return False, [], f"加载路点失败: {str(e)}"
+
+    def execute_trajectory(self, waypoint_ids: List[str], speed: float = 30) -> Tuple[bool, str]:
+        """按顺序执行多个路点的轨迹"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            success, waypoints, msg = self.load_waypoints()
+            if not success:
+                return False, msg
+
+            selected = [wp for wp in waypoints if wp["id"] in waypoint_ids]
+            if not selected:
+                return False, "未找到指定路点"
+
+            for i, wp in enumerate(selected):
+                print(f"正在移动到路点 {i+1}/{len(selected)}: {wp['name']}")
+                joints = wp["joints"]
+                self._robot.MoveJoints(*joints, float(speed), 0)
+                time.sleep(1)  # 等待运动完成
+
+            return True, f"轨迹执行完成，共 {len(selected)} 个路点"
+        except Exception as e:
+            return False, f"轨迹执行失败: {str(e)}"
+
 
 # ==================== 独立测试 ====================
 if __name__ == "__main__":

@@ -72,6 +72,42 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
     updateQuery({ level: 'all', category: 'all', keyword: '', startDate: '', endDate: '', page: 1 });
   };
 
+  const exportLogs = (format: 'json' | 'csv') => {
+    const dataToExport = logs.map(log => ({
+      时间: log.timestamp,
+      级别: log.level,
+      分类: log.category,
+      消息: log.message,
+      操作员: log.operator || ''
+    }));
+
+    let content: string;
+    let filename: string;
+    let mimeType: string;
+
+    if (format === 'json') {
+      content = JSON.stringify(dataToExport, null, 2);
+      filename = `diagnostic_logs_${Date.now()}.json`;
+      mimeType = 'application/json';
+    } else {
+      const headers = ['时间,级别,分类,消息,操作员'];
+      const rows = dataToExport.map(row =>
+        `"${row.时间}","${row.级别}","${row.分类}","${row.消息.replace(/"/g, '""')}","${row.操作员}"`
+      );
+      content = [headers.join('\n'), ...rows].join('\n');
+      filename = `diagnostic_logs_${Date.now()}.csv`;
+      mimeType = 'text/csv';
+    }
+
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const formatTimestamp = (ts: string) => {
     if (!ts) return '--';
     try {
@@ -379,6 +415,22 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">实时监听</span>
+            </div>
+            <div className="flex items-center gap-2 ml-4 border-l border-slate-700 pl-4">
+              <button
+                onClick={() => exportLogs('csv')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-lg transition-colors"
+                title="导出为 CSV"
+              >
+                <Download size={11} />CSV
+              </button>
+              <button
+                onClick={() => exportLogs('json')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-bold text-violet-400 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-lg transition-colors"
+                title="导出为 JSON"
+              >
+                <Download size={11} />JSON
+              </button>
             </div>
           </div>
         </div>

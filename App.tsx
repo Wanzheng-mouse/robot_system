@@ -18,6 +18,7 @@ import TaskView from './components/TaskView';
 import LogView from './components/LogView';
 import LoginView from './components/LoginView';
 import NoticeModal from './components/NoticeModal';
+import { ToastProvider } from './components/Toast';
 
 const tabLabelMap: Record<TabKey, string> = {
   monitor: '可视化监控',
@@ -106,10 +107,12 @@ const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [user]);
 
-  // 检测机械臂连接状态
+  // 检测机械臂连接状态 - 每30秒检测一次
   useEffect(() => {
     if (!user) return;
     checkRobotConnection();
+    const interval = setInterval(checkRobotConnection, 30000);
+    return () => clearInterval(interval);
   }, [user]);
 
   const handleCreateTask = (newTask: Task) => {
@@ -223,6 +226,7 @@ const App: React.FC = () => {
   const userInitial = user.displayName ? user.displayName.substring(0, 1) : user.username.substring(0, 1).toUpperCase();
 
   return (
+    <ToastProvider>
     <div className="flex h-screen bg-white overflow-hidden">
       <NoticeModal isOpen={showNotice} onClose={() => setShowNotice(false)} />
       <Sidebar activeTab={activeTab} onTabChange={setActiveTab} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} activeMonitorSub={activeMonitorSub} onMonitorSubChange={setActiveMonitorSub} userRole={user.role} />
@@ -377,6 +381,7 @@ const App: React.FC = () => {
         </div>
       </main>
     </div>
+    </ToastProvider>
   );
 };
 

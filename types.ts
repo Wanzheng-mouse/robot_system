@@ -1,7 +1,7 @@
 
 export type TabKey = 'monitor' | 'teach' | 'config' | 'task' | 'log';
 
-export type ConfigSubKey = 'param' | 'model' | 'algorithm' | 'template';
+export type ConfigSubKey = 'param' | 'model' | 'algorithm' | 'template' | 'user';
 
 export type MonitorSubKey = 'video' | 'algorithm';
 

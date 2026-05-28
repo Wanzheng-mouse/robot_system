@@ -44,6 +44,7 @@
 |------|------|
 | 🔬 **实时视觉处理** | 基于 YOLO + SAM 的目标检测与图像分割 |
 | 🎯 **智能目标选择** | 自动/手动双模式，支持灰度质心与异常值检测 |
+| 🔧 **机械臂控制** | 示教器连接真实机械臂，实时显示关节角度/TCP 位姿 |
 | 📡 **3D 机器人仿真** | Three.js 实时可视化机械臂运动状态 |
 | 🏋️ **算法训练流水线** | 完整的 YOLO 模型训练、验证与部署流程 |
 | 📋 **任务管理系统** | 任务创建、执行追踪、历史记录、完整闭环 |
@@ -111,12 +112,12 @@
 
 #### 右侧面板 - 3D 可视化
 
-| 功能 | 说明 |
-|------|------|
-| 🤖 **机械臂模型** | Three.js 渲染的 6 轴机械臂 |
-| 📐 **关节角度** | 实时显示 J1-J6 六个关节的当前角度 |
-| 📍 **末端位置** | 实时显示末端执行器的 X, Y, Z 坐标 |
-| 🌍 **坐标系指示器** | 左下角显示全局坐标轴方向 |
+| 功能 | 说明 | 数据来源 |
+|------|------|----------|
+| 🤖 **机械臂模型** | Three.js 渲染的 6 轴机械臂 | 根据真实关节角度渲染 |
+| 📐 **关节角度** | 实时显示 J1-J6 六个关节的当前角度 | 每 3 秒从机械臂读取 |
+| 📍 **末端位置** | 实时显示末端执行器的 X, Y, Z, RX, RY, RZ 坐标 | 每 3 秒从机械臂读取 |
+| 🌍 **坐标系指示器** | 左下角显示全局坐标轴方向 | 固定显示 |
 
 #### 底部系统指标
 
@@ -227,33 +228,36 @@
 
 ### 示教器控制 (TeachView)
 
-新任务编程、路径调试、手动操作的界面（仅 Admin/Engineer 可用）。
+示教器通过后端 API 与真实机械臂通信，实现完整的控制闭环。
 
-#### 功能区域
+#### 连接状态
 
-| 功能 | 说明 |
-|------|------|
-| 🎯 **当前位置显示** | 显示机械臂末端当前 X, Y, Z 坐标和姿态 |
-| 🔄 **关节角度显示** | 显示 6 个关节的当前角度值 |
-| 🎚️ **速度调节** | 5 档速度：极慢 / 慢速 / 中速 / 快速 / 极速 |
+| 状态 | 指示灯 | 说明 |
+|------|--------|------|
+| ✅ 已连接 | 绿色 | 示教器可正常控制机械臂 |
+| ❌ 未连接 | 红色 | 无法进行运动控制 |
+
+#### 实时数据
+
+| 数据 | 来源 | 更新频率 |
+|------|------|----------|
+| **关节角度** (J1~J6) | GET /api/robot/joints | 每 3 秒轮询 |
+| **TCP 位姿** (X/Y/Z/RX/RY/RZ) | GET /api/robot/tcp | 每 3 秒轮询 |
 
 #### 运动控制
 
-| 按钮 | 说明 |
-|------|------|
-| ➕ X+ / ➖ X- | 沿 X 轴前后移动 |
-| ➕ Y+ / ➖ Y- | 沿 Y 轴左右移动 |
-| ➕ Z+ / ➖ Z- | 沿 Z 轴上下移动 |
-| 📍 填充当前位置 | 将当前坐标填入输入框 |
-| 🏠 原点复位 | 回到机械原点位置 |
-| 🛡️ 安全位置 | 移动到预设安全位置 |
+| 控制方式 | API | 说明 |
+|----------|-----|------|
+| 关节运动 | POST /api/robot/move_joints | 6 轴角度控制 |
+| TCP 直线运动 | POST /api/robot/move_tcp | 笛卡尔空间运动 |
 
-#### 快捷操作
+#### 路点与轨迹
 
-| 按钮 | 说明 |
-|------|------|
-| ▶ 运行 | 按设定速度移动到目标位置 |
-| ⏹ 紧急停止 | 立即停止所有运动 |
+| 功能 | API | 说明 |
+|------|-----|------|
+| 保存路点 | POST /api/robot/waypoints | 保存当前位姿 |
+| 获取路点 | GET /api/robot/waypoints | 加载已保存路点 |
+| 执行轨迹 | POST /api/robot/execute_trajectory | 按顺序执行多个路点 |
 
 ---
 
@@ -650,30 +654,69 @@ npm start
 
 ---
 
+## 机械臂连接说明
+
+### IP 配置
+
+| 项目 | 默认值 |
+|------|--------|
+| **机械臂 IP** | 192.168.58.4 |
+| **RPC 端口** | 8080 |
+
+### 连接架构
+
+```
+示教器/MonitorView
+       ↓ HTTP 请求
+后端 robotRoutes.js
+       ↓ spawn Python
+robot_client.py (RobotClient 类)
+       ↓ RPC 调用
+robot/fairino/Robot.py (RPC 类)
+       ↓ TCP Socket
+真实机械臂 (192.168.58.4:8080)
+```
+
+### 轮询机制
+
+| 数据 | 轮询间隔 | 说明 |
+|------|----------|------|
+| 关节角度 | 3 秒 | 实时更新 3D 模型 |
+| TCP 位姿 | 3 秒 | 显示末端位置 |
+
+### 关键文件
+
+| 文件 | 路径 | 说明 |
+|------|------|------|
+| robot_client.py | robot/robot_client.py | 机械臂客户端封装，简化 RPC 调用 |
+| Robot.py | robot/fairino/Robot.py | 飞科林官方 SDK，包含 RPC 类 |
+| robotRoutes.js | backend/routes/robotRoutes.js | 机械臂控制 API 路由 |
+
+---
+
 ## 系统架构
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │                    🌐 React 前端 (浏览器)                      │
-│         LoginView │ MonitorView │ TaskView │ ConfigView      │
-│         TeachView │ LogView                            │
+│         LoginView │ MonitorView │ TaskView │ TeachView        │
+│         ConfigView │ LogView                            │
 └──────────────────────────────────────────────────────────────┘
                               │ HTTP / JSON + WebSocket
 ┌─────────────────────────────────────────────────────────────┐
 │              ⚙️ Express 后端服务器 (Node.js)                │
 │  路由层 (routes/) │ 数据访问层 (db/) │ 摄像头服务 (services/) │
 └─────────────────────────────────────────────────────────────┘
-                              │ spawn (每个请求启动一个 Python 进程)
-┌─────────────────────────────────────────────────────────────┐
-│              🐍 Python 算法模块                              │
-│  YOLODetector │ TargetSelection │ TargetSegment │ Camera   │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                    ┌─────────┴─────────┐
-                    │  SQLite 数据库集群 │
-                    │  users.db / models.db / tasks.db       │
-                    │  system_logs.db / training.db          │
-                    └───────────────────┘
+         │                              │
+         ▼                              ▼ spawn (Python)
+┌──────────────────────┐    ┌─────────────────────────────┐
+│   🐍 Python 算法层    │    │   🤖 机械臂控制层           │
+│   YOLO │ SAM │ Camera │    │   robot_client.py          │
+└──────────────────────┘    │         ↓                    │
+                            │   robot/fairino/Robot.py     │
+                            │         ↓                    │
+                            │   真实机械臂 (192.168.58.4) │
+                            └─────────────────────────────┘
 ```
 
 ---
@@ -697,7 +740,8 @@ robot_system/
 │   ├── package.json              # 后端依赖
 │   ├── routes/                    # API 路由
 │   │   ├── userRoutes.js         # 用户认证
-│   │   ├── detectionRoutes.js    # YOLO 检测
+│   │   ├── robotRoutes.js        # 机械臂控制（关节/TCP/轨迹）
+│   │   ├── detectionRoutes.js     # YOLO 检测
 │   │   ├── systemRoutes.js       # 系统指标/健康检查
 │   │   ├── logRoutes.js          # 日志查询
 │   │   ├── modelRoutes.js        # 模型管理
@@ -734,6 +778,11 @@ robot_system/
 │   ├── useTrainingLogic.ts     # 训练流水线逻辑
 │   └── useLogLogic.ts         # 日志获取与筛选
 │
+├── robot/                       # 🤖 机械臂控制模块
+│   ├── robot_client.py          # 机械臂客户端封装
+│   └── fairino/               # 飞科林官方 SDK
+│       └── Robot.py            # RPC 类（所有机器人控制方法）
+│
 ├── algorithm/                   # 🐍 Python 算法模块
 │   ├── detection/
 │   │   └── YOLODetector.py     # YOLO 目标检测
@@ -765,6 +814,20 @@ robot_system/
 ---
 
 ## API 接口文档
+
+### 🤖 机械臂控制
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/api/robot/status` | 检查机械臂连接状态 |
+| `GET` | `/api/robot/joints` | 获取关节角度 [J1~J6] |
+| `GET` | `/api/robot/tcp` | 获取 TCP 位姿 [X,Y,Z,RX,RY,RZ] |
+| `POST` | `/api/robot/move_joints` | 关节运动控制 |
+| `POST` | `/api/robot/move_tcp` | TCP 直线运动控制 |
+| `GET` | `/api/robot/waypoints` | 获取路点列表 |
+| `POST` | `/api/robot/waypoints` | 保存当前位姿为路点 |
+| `POST` | `/api/robot/execute_trajectory` | 执行轨迹 |
+| `POST` | `/api/robot/emergency-stop` | 紧急停止 |
 
 ### 🔍 检测相关
 
@@ -918,7 +981,7 @@ taskkill /F /PID 进程号
 
 <div align="center">
 
-**文档版本**：v1.1 · **最后更新**：2026-04-23
+**文档版本**：v1 · **最后更新**：2026-05-28
 
 Made with ❤️ by IPRIS Team
 

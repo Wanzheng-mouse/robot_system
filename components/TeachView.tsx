@@ -1,6 +1,6 @@
 
-import React, { useState, Suspense, useRef } from 'react';
-import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio } from 'lucide-react';
+import React, { useState, Suspense, useRef, useEffect, useCallback } from 'react';
+import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio, Loader2, Play, Pause } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Grid, PerspectiveCamera, ContactShadows, SpotLight, Environment } from '@react-three/drei';
@@ -10,6 +10,7 @@ interface Waypoint {
   id: string;
   name: string;
   joints: number[];
+  tcp?: number[];
 }
 
 interface TeachViewProps {
@@ -128,29 +129,122 @@ const roleInfo = {
 };
 
 const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
-  const [joints, setJoints] = useState([0, 25, -45, 0, 20, 0]);
-  const [waypoints, setWaypoints] = useState<Waypoint[]>([
-    { id: '1', name: 'Home姿态', joints: [0, 0, 0, 0, 0, 0] },
-    { id: '2', name: '预抓取位', joints: [15, 45, -30, 0, 10, 0] }
-  ]);
-
+  const [joints, setJoints] = useState<number[]>([0, 0, 0, 0, 0, 0]);
+  const [tcpPose, setTcpPose] = useState<number[]>([0, 0, 0, 0, 0, 0]);
+  const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
+  const [robotConnected, setRobotConnected] = useState(false);
+  const [isMoving, setIsMoving] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const jointMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isControlDisabled = userRole === 'engineer' && systemMode === 'PRODUCTION';
 
-  const updateJoint = (idx: number, val: number) => {
+  // 初始化时获取真实数据
+  useEffect(() => {
+    const checkConnection = async () => {
+      try {
+        const res = await fetch('/api/robot/status');
+        const data = await res.json();
+        setRobotConnected(data.connected);
+      } catch { setRobotConnected(false); }
+    };
+
+    const fetchJoints = async () => {
+      try {
+        const res = await fetch('/api/robot/joints');
+        const data = await res.json();
+        if (data.success) setJoints(data.joints);
+      } catch {}
+    };
+
+    const fetchTcp = async () => {
+      try {
+        const res = await fetch('/api/robot/tcp');
+        const data = await res.json();
+        if (data.success) setTcpPose(data.pose);
+      } catch {}
+    };
+
+    const fetchWaypoints = async () => {
+      try {
+        const res = await fetch('/api/robot/waypoints');
+        const data = await res.json();
+        if (data.success) setWaypoints(data.waypoints || []);
+      } catch {}
+    };
+
+    const init = async () => {
+      setIsLoading(true);
+      await checkConnection();
+      await fetchJoints();
+      await fetchTcp();
+      await fetchWaypoints();
+      setIsLoading(false);
+    };
+
+    init();
+
+    // 每3秒轮询更新状态
+    const interval = setInterval(() => {
+      if (robotConnected) {
+        fetchJoints();
+        fetchTcp();
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [robotConnected]);
+
+  const updateJoint = useCallback((idx: number, val: number) => {
     if (isControlDisabled) return;
     const newJoints = [...joints];
     newJoints[idx] = val;
     setJoints(newJoints);
-  };
 
-  const saveWaypoint = () => {
+    // 防抖：停止移动500ms后才发送指令
+    if (jointMoveTimer.current) clearTimeout(jointMoveTimer.current);
+    jointMoveTimer.current = setTimeout(async () => {
+      try {
+        await fetch('/api/robot/move_joints', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            j1: newJoints[0], j2: newJoints[1], j3: newJoints[2],
+            j4: newJoints[3], j5: newJoints[4], j6: newJoints[5]
+          })
+        });
+      } catch (e) { console.error('关节运动指令失败', e); }
+    }, 500);
+  }, [joints, isControlDisabled]);
+
+  const saveWaypoint = useCallback(async () => {
     if (isControlDisabled) return;
-    const newWP: Waypoint = {
-      id: Date.now().toString(),
-      name: `位姿_${waypoints.length + 1}`,
-      joints: [...joints]
-    };
-    setWaypoints([...waypoints, newWP]);
+    try {
+      const res = await fetch('/api/robot/waypoints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `路点_${Date.now()}`, joints, tcp: tcpPose })
+      });
+      const data = await res.json();
+      if (data.success) {
+        // 刷新路点列表
+        const wpRes = await fetch('/api/robot/waypoints');
+        const wpData = await wpRes.json();
+        if (wpData.success) setWaypoints(wpData.waypoints || []);
+      }
+    } catch (e) { console.error('保存路点失败', e); }
+  }, [joints, tcpPose, isControlDisabled]);
+
+  const executeTrajectory = async (ids: string[]) => {
+    if (isControlDisabled || ids.length === 0) return;
+    try {
+      setIsMoving(true);
+      await fetch('/api/robot/execute_trajectory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ waypointIds: ids })
+      });
+    } catch (e) { console.error('轨迹执行失败', e); }
+    finally { setIsMoving(false); }
   };
 
   const currentRole = roleInfo[userRole] || roleInfo.admin;
@@ -247,22 +341,27 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.2 }}
-              className="px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-emerald-100/80 text-[10px] text-emerald-700 font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-emerald-500/5"
+              className={`px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-emerald-500/5 ${
+                robotConnected
+                  ? 'border-emerald-100/80 text-emerald-700'
+                  : 'border-rose-100/80 text-rose-700'
+              }`}
             >
               <div className="relative">
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                <div className="absolute inset-0 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping opacity-30" />
+                <div className={`w-1.5 h-1.5 rounded-full ${robotConnected ? 'bg-emerald-500 animate-ping' : 'bg-rose-500'}`} />
               </div>
-              已连接
+              {isLoading ? '连接中...' : robotConnected ? '已连接' : '未连接'}
             </motion.div>
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className="px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-amber-100/80 text-[10px] text-amber-700 font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/5"
+              className={`px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-amber-100/80 text-[10px] font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/5 ${
+                isMoving ? 'text-amber-700' : 'text-emerald-700'
+              }`}
             >
-              <Zap size={12} className="text-amber-500" />
-              六轴已激活
+              {isMoving ? <Loader2 size={12} className="animate-spin text-amber-500" /> : <Zap size={12} className="text-amber-500" />}
+              {isMoving ? '运动中' : '六轴已激活'}
             </motion.div>
           </div>
 
@@ -272,10 +371,10 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                   <div key={axis} className="flex flex-col">
                     <span className="text-[10px] font-black text-indigo-400/80 uppercase tracking-widest mb-1">{axis}</span>
                     <motion.span
-                      key={joints[i]}
+                      key={tcpPose[i]}
                       className="text-xl font-black text-slate-800 mono"
                     >
-                      {(350.25 + joints[i] * 2.5).toFixed(2)}
+                      {tcpPose[i]?.toFixed(2) ?? '--'}
                     </motion.span>
                   </div>
                 ))}
@@ -357,13 +456,34 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
              </p>
              <div className="space-y-3">
                 <AnimatePresence>
-                  {waypoints.map((wp, idx) => (
+                  {waypoints.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400 text-xs">
+                      {robotConnected ? '暂无保存的路点' : '机械臂未连接'}
+                    </div>
+                  ) : (
+                    <>
+                    {waypoints.map((wp, idx) => (
                     <motion.button
                       key={wp.id}
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: -20 }}
-                      onClick={() => setJoints(wp.joints)}
+                      onClick={async () => {
+                        try {
+                          setIsMoving(true);
+                          const res = await fetch('/api/robot/move_joints', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              j1: wp.joints[0], j2: wp.joints[1], j3: wp.joints[2],
+                              j4: wp.joints[3], j5: wp.joints[4], j6: wp.joints[5]
+                            })
+                          });
+                          const data = await res.json();
+                          if (data.success) setJoints(wp.joints);
+                        } catch (e) { console.error('移动到路点失败', e); }
+                        finally { setIsMoving(false); }
+                      }}
                       className="w-full p-4 bg-white/80 hover:bg-indigo-50/80 border border-slate-200/80 hover:border-indigo-200 rounded-2xl flex items-center justify-between group transition-all shadow-sm hover:shadow-md hover:shadow-indigo-100/50"
                     >
                       <div className="flex items-center gap-3">
@@ -374,7 +494,9 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                       </div>
                       <ArrowRight size={14} className="text-slate-300 group-hover:text-indigo-400 group-hover:translate-x-1 transition-all" />
                     </motion.button>
-                  ))}
+                    ))}
+                    </>
+                  )}
                 </AnimatePresence>
              </div>
           </div>
