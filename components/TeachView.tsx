@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Grid, PerspectiveCamera, ContactShadows, SpotLight, Environment } from '@react-three/drei';
 import { RoleType, SystemMode } from '../types';
+import { useToast } from './Toast';
 
 interface Waypoint {
   id: string;
@@ -137,6 +138,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
   const [isLoading, setIsLoading] = useState(false);
   const jointMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isControlDisabled = userRole === 'engineer' && systemMode === 'PRODUCTION';
+  const toast = useToast();
 
   // 初始化时获取真实数据
   useEffect(() => {
@@ -212,7 +214,10 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
             j4: newJoints[3], j5: newJoints[4], j6: newJoints[5]
           })
         });
-      } catch (e) { console.error('关节运动指令失败', e); }
+      } catch (e) {
+        console.error('关节运动指令失败', e);
+        toast.error('关节运动指令发送失败');
+      }
     }, 500);
   }, [joints, isControlDisabled]);
 
@@ -231,20 +236,44 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
         const wpData = await wpRes.json();
         if (wpData.success) setWaypoints(wpData.waypoints || []);
       }
-    } catch (e) { console.error('保存路点失败', e); }
+    } catch (e) {
+      console.error('保存路点失败', e);
+      toast.error('保存路点失败，请检查机械臂连接');
+    }
   }, [joints, tcpPose, isControlDisabled]);
 
   const executeTrajectory = async (ids: string[]) => {
     if (isControlDisabled || ids.length === 0) return;
+    if (!robotConnected) {
+      toast.error('机械臂未连接，无法执行轨迹');
+      return;
+    }
     try {
       setIsMoving(true);
-      await fetch('/api/robot/execute_trajectory', {
+      const res = await fetch('/api/robot/execute_trajectory', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ waypointIds: ids })
       });
-    } catch (e) { console.error('轨迹执行失败', e); }
-    finally { setIsMoving(false); }
+      const data = await res.json();
+      if (!data.success) {
+        toast.error(data.message || '轨迹执行失败');
+      } else {
+        toast.success(data.message || '轨迹执行完成');
+      }
+    } catch (e) {
+      console.error('轨迹执行失败', e);
+      toast.error('轨迹执行失败，请检查机械臂状态');
+    } finally {
+      setIsMoving(false);
+    }
+    // 30秒超时保护
+    setTimeout(() => {
+      if (isMoving) {
+        setIsMoving(false);
+        toast.error('运动超时，请检查机械臂状态');
+      }
+    }, 30000);
   };
 
   const currentRole = roleInfo[userRole] || roleInfo.admin;
@@ -469,6 +498,10 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: -20 }}
                       onClick={async () => {
+                        if (!robotConnected) {
+                          toast.error('机械臂未连接');
+                          return;
+                        }
                         try {
                           setIsMoving(true);
                           const res = await fetch('/api/robot/move_joints', {
@@ -480,9 +513,16 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                             })
                           });
                           const data = await res.json();
-                          if (data.success) setJoints(wp.joints);
-                        } catch (e) { console.error('移动到路点失败', e); }
-                        finally { setIsMoving(false); }
+                          if (data.success) {
+                            setJoints(wp.joints);
+                            toast.success('已移动到路点');
+                          } else {
+                            toast.error(data.message || '移动失败');
+                          }
+                        } catch (e) {
+                          console.error('移动到路点失败', e);
+                          toast.error('移动到路点失败');
+                        } finally { setIsMoving(false); }
                       }}
                       className="w-full p-4 bg-white/80 hover:bg-indigo-50/80 border border-slate-200/80 hover:border-indigo-200 rounded-2xl flex items-center justify-between group transition-all shadow-sm hover:shadow-md hover:shadow-indigo-100/50"
                     >

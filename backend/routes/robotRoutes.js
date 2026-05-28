@@ -333,3 +333,61 @@ print(f'RESULT:{success}:{msg}')
     res.json({ success: false, message: error.message });
   }
 });
+
+// POST /api/robot/grasp - 移动到目标位置并抓取
+router.post('/robot/grasp', async (req, res) => {
+  try {
+    const { x, y, z, rx = 180, ry = 0, rz = 0, gripper_position = 50, speed = 30 } = req.body;
+    const { spawn } = await import('child_process');
+    const script = `
+import sys
+sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+from robot_client import RobotClient
+robot = RobotClient(ip='192.168.58.4')
+robot.connect()
+success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${gripper_position},${speed})
+print(f'RESULT:{success}:{msg}')
+`;
+    const result = await new Promise((resolve) => {
+      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 30000 });
+      let output = '';
+      proc.stdout.on('data', (data) => { output += data.toString(); });
+      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
+      proc.on('close', () => resolve(output.trim()));
+      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 30000);
+    });
+    const match = result.match(/RESULT:(True|False):(.+)/);
+    res.json({ success: match?.[1] === 'True', message: match?.[2] || '抓取失败' });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+});
+
+// POST /api/robot/place - 移动到目标位置并放置
+router.post('/robot/place', async (req, res) => {
+  try {
+    const { x, y, z, rx = 180, ry = 0, rz = 0, speed = 30 } = req.body;
+    const { spawn } = await import('child_process');
+    const script = `
+import sys
+sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+from robot_client import RobotClient
+robot = RobotClient(ip='192.168.58.4')
+robot.connect()
+success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed})
+print(f'RESULT:{success}:{msg}')
+`;
+    const result = await new Promise((resolve) => {
+      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 30000 });
+      let output = '';
+      proc.stdout.on('data', (data) => { output += data.toString(); });
+      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
+      proc.on('close', () => resolve(output.trim()));
+      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 30000);
+    });
+    const match = result.match(/RESULT:(True|False):(.+)/);
+    res.json({ success: match?.[1] === 'True', message: match?.[2] || '放置失败' });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+});

@@ -169,6 +169,51 @@ class RobotClient:
         except Exception as e:
             return False, f"夹爪控制失败: {str(e)}"
 
+    def grasp_at_position(self, x: float, y: float, z: float, rx: float, ry: float, rz: float, gripper_position: int = 50, speed: float = 30) -> Tuple[bool, str]:
+        """移动到目标位置并执行抓取"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            # 1. 移动到目标位置
+            pose = [float(x), float(y), float(z), float(rx), float(ry), float(rz)]
+            self._robot.MoveLine(pose, float(speed), 0)
+            time.sleep(1)  # 等待运动到目标位置
+
+            # 2. 等待运动完成
+            time.sleep(1)
+
+            # 3. 闭合夹爪执行抓取
+            gripper_pos = max(0, min(100, int(gripper_position)))
+            self._robot.DO(1, gripper_pos / 100)
+            time.sleep(0.5)
+
+            return True, f"抓取完成: ({x:.1f}, {y:.1f}, {z:.1f}), 夹爪位置: {gripper_pos}%"
+        except Exception as e:
+            return False, f"抓取失败: {str(e)}"
+
+    def place_at_position(self, x: float, y: float, z: float, rx: float, ry: float, rz: float, speed: float = 30) -> Tuple[bool, str]:
+        """移动到目标位置并释放物品"""
+        if not self._robot:
+            return False, "机械臂未连接"
+
+        try:
+            # 1. 移动到目标位置
+            pose = [float(x), float(y), float(z), float(rx), float(ry), float(rz)]
+            self._robot.MoveLine(pose, float(speed), 0)
+            time.sleep(1)  # 等待运动到目标位置
+
+            # 2. 等待运动完成
+            time.sleep(1)
+
+            # 3. 打开夹爪释放物品
+            self._robot.DO(1, 0)
+            time.sleep(0.5)
+
+            return True, f"放置完成: ({x:.1f}, {y:.1f}, {z:.1f})"
+        except Exception as e:
+            return False, f"放置失败: {str(e)}"
+
     def save_waypoint(self, name: str) -> Tuple[bool, str]:
         """保存当前位姿为路点"""
         if not self._robot:
