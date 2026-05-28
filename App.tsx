@@ -54,6 +54,20 @@ const App: React.FC = () => {
     gpu: 12
   });
 
+  // 机械臂连接状态
+  const [robotConnected, setRobotConnected] = useState<boolean | null>(null);
+
+  // 检测机械臂连接状态
+  const checkRobotConnection = async () => {
+    try {
+      const res = await fetch('/api/robot/status');
+      const data = await res.json();
+      setRobotConnected(data.connected);
+    } catch {
+      setRobotConnected(false);
+    }
+  };
+
   // 点击外部关闭用户菜单
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -68,7 +82,7 @@ const App: React.FC = () => {
   // 获取真实系统指标
   useEffect(() => {
     if (!user) return;
-    
+
     const fetchMetrics = async () => {
       try {
         const response = await fetch('/api/system/metrics');
@@ -90,6 +104,12 @@ const App: React.FC = () => {
     fetchMetrics(); // 初始获取
     const interval = setInterval(fetchMetrics, 3000);
     return () => clearInterval(interval);
+  }, [user]);
+
+  // 检测机械臂连接状态
+  useEffect(() => {
+    if (!user) return;
+    checkRobotConnection();
   }, [user]);
 
   const handleCreateTask = (newTask: Task) => {
@@ -216,10 +236,48 @@ const App: React.FC = () => {
                 {tabLabelMap[activeTab]}
               </h2>
             </div>
-            <div className="flex items-center gap-2 px-3 py-1 bg-green-50 rounded-full border border-green-100">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              <span className="text-xs font-semibold text-green-700 uppercase tracking-wider">系统在线</span>
-            </div>
+            <div className={`flex items-center gap-2 px-3 py-1 rounded-full border ${
+                robotConnected === null ? 'bg-slate-50 border-slate-100' :
+                robotConnected ? 'bg-green-50 border-green-100' : 'bg-red-50 border-red-100'
+              }`}>
+                <div className={`w-2 h-2 rounded-full ${
+                  robotConnected === null ? 'bg-slate-400' :
+                  robotConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
+                }`} />
+                <span className={`text-xs font-semibold uppercase tracking-wider ${
+                  robotConnected === null ? 'text-slate-500' :
+                  robotConnected ? 'text-green-700' : 'text-red-700'
+                }`}>
+                  {robotConnected === null ? '检测中...' : robotConnected ? '系统在线' : '系统离线'}
+                </span>
+              </div>
+
+              {/* 系统模式切换 */}
+              <div className="flex items-center gap-1.5 mr-4 pr-4 border-r border-slate-200">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">模式</span>
+                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+                  <button
+                    onClick={() => user?.role === 'admin' && setSystemMode('PRODUCTION')}
+                    className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
+                      systemMode === 'PRODUCTION'
+                        ? 'bg-emerald-500 text-white shadow'
+                        : 'text-slate-400 hover:text-slate-600'
+                    } ${user?.role !== 'admin' ? 'cursor-not-allowed opacity-50' : ''}`}
+                  >
+                    生产
+                  </button>
+                  <button
+                    onClick={() => user?.role === 'admin' && setSystemMode('MAINTENANCE')}
+                    className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
+                      systemMode === 'MAINTENANCE'
+                        ? 'bg-amber-500 text-white shadow'
+                        : 'text-slate-400 hover:text-slate-600'
+                    } ${user?.role !== 'admin' ? 'cursor-not-allowed opacity-50' : ''}`}
+                  >
+                    维护
+                  </button>
+                </div>
+              </div>
           </div>
 
           <div className="flex items-center gap-6">

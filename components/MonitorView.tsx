@@ -793,34 +793,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-6">
-             <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200">
-                <button
-                  onClick={() => userRole === 'admin' && onModeChange('PRODUCTION')}
-                  className={`px-4 py-2 rounded-xl text-[10px] font-black transition-all ${
-                    systemMode === 'PRODUCTION'
-                      ? 'bg-emerald-500 text-white shadow-lg'
-                      : 'text-slate-400 hover:text-slate-600'
-                  } ${userRole !== 'admin' ? 'cursor-not-allowed' : ''}`}
-                >
-                  生产模式
-                </button>
-                <button
-                  onClick={() => userRole === 'admin' && onModeChange('MAINTENANCE')}
-                  className={`px-4 py-2 rounded-xl text-[10px] font-black transition-all ${
-                    systemMode === 'MAINTENANCE'
-                      ? 'bg-amber-500 text-white shadow-lg'
-                      : 'text-slate-400 hover:text-slate-600'
-                  } ${userRole !== 'admin' ? 'cursor-not-allowed' : ''}`}
-                >
-                  维护模式
-                </button>
-             </div>
-
-             <button className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all">
-                <Square size={12} fill="currentColor" /> 紧急中止
-             </button>
-          </div>
+          <button className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all">
+            <Square size={12} fill="currentColor" /> 紧急中止
+          </button>
         </div>
       )}
 
