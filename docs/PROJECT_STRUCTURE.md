@@ -103,6 +103,7 @@ robot_system/                    # 项目根目录
 │   │
 │   ├── template/
 │   │   ├── Simple.py           # 简单模板
+│   │   ├── cluster.py          # 图像聚类模板
 │   │   └── fairino/            # 飞科林机器人模板
 │   │       ├── Robot.py        # Python SDK
 │   │       ├── Robot.c         # C 绑定

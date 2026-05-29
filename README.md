@@ -981,7 +981,7 @@ taskkill /F /PID 进程号
 
 <div align="center">
 
-**文档版本**：v1 · **最后更新**：2026-05-28
+**文档版本**：v1.2 · **最后更新**：2026-05-29
 
 Made with ❤️ by IPRIS Team
 
