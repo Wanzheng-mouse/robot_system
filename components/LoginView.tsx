@@ -151,41 +151,68 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
 
   return (
     <div className="fixed inset-0 bg-gradient-to-br from-slate-50 via-white to-slate-100 flex items-center justify-center overflow-hidden">
-      {/* 几何网格背景 */}
+      {/* 背景装饰层 */}
       <div className="absolute inset-0 pointer-events-none">
-        {/* 几何线条网格 */}
-        <svg className="absolute inset-0 w-full h-full opacity-[0.04]" xmlns="http://www.w3.org/2000/svg">
+        {/* 六边形网格背景 - 科技感元素 */}
+        <svg className="absolute inset-0 w-full h-full opacity-[0.015]" xmlns="http://www.w3.org/2000/svg">
           <defs>
-            <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
-              <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#64748b" strokeWidth="0.5"/>
+            <pattern id="hexgrid" width="50" height="43.4" patternUnits="userSpaceOnUse" patternContentUnits="userSpaceOnUse">
+              <polygon points="25,0 50,14.4 50,43.4 25,57.8 0,43.4 0,14.4" fill="none" stroke="#6366f1" strokeWidth="1"/>
             </pattern>
           </defs>
-          <rect width="100%" height="100%" fill="url(#grid)" />
+          <rect width="100%" height="100%" fill="url(#hexgrid)" />
         </svg>
 
-        {/* 动态扫描线 */}
-        <div className="absolute inset-0 overflow-hidden">
-          <motion.div
-            animate={{ y: ['-100%', '200%'] }}
-            transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
-            className="absolute left-0 right-0 h-[30%] bg-gradient-to-b from-transparent via-slate-300/10 to-transparent"
-          />
-        </div>
+        {/* 左上角电路板装饰 - 从角落以45度角发出 */}
+        <svg className="absolute left-0 top-0 w-80 h-80 opacity-[0.12]" viewBox="0 0 320 320">
+          <path d="M 0 0 L 45 45 L 100 45 L 130 85 L 200 85 L 230 125 L 300 125 L 320 165"
+                fill="none" stroke="#6366f1" strokeWidth="2"/>
+          <path d="M 45 45 L 45 100 L 105 100 L 105 80"
+                fill="none" stroke="#6366f1" strokeWidth="1.5"/>
+          <path d="M 130 85 L 130 145 L 190 145 L 190 105"
+                fill="none" stroke="#6366f1" strokeWidth="1.5"/>
+          <circle cx="0" cy="0" r="5" fill="#6366f1"/>
+          <circle cx="45" cy="45" r="6" fill="#6366f1"/>
+          <circle cx="200" cy="85" r="6" fill="#6366f1"/>
+          <circle cx="300" cy="125" r="7" fill="#6366f1"/>
+          <circle cx="105" cy="100" r="4" fill="#6366f1"/>
+          <circle cx="190" cy="145" r="4" fill="#6366f1"/>
+          <circle cx="100" cy="45" r="3" fill="#6366f1"/>
+          <circle cx="230" cy="125" r="3" fill="#6366f1"/>
+        </svg>
 
-        {/* 角落光晕效果 */}
+        {/* 右下角电路板装饰 - 从角落以45度角发出 */}
+        <svg className="absolute right-0 bottom-0 w-80 h-80 opacity-[0.12]" viewBox="0 0 320 320">
+          <path d="M 320 320 L 275 275 L 220 275 L 190 235 L 120 235 L 90 195 L 20 195"
+                fill="none" stroke="#10b981" strokeWidth="2"/>
+          <path d="M 275 275 L 275 220 L 215 220 L 215 240"
+                fill="none" stroke="#10b981" strokeWidth="1.5"/>
+          <path d="M 190 235 L 190 175 L 130 175 L 130 215"
+                fill="none" stroke="#10b981" strokeWidth="1.5"/>
+          <circle cx="320" cy="320" r="5" fill="#10b981"/>
+          <circle cx="275" cy="275" r="6" fill="#10b981"/>
+          <circle cx="120" cy="235" r="6" fill="#10b981"/>
+          <circle cx="20" cy="195" r="7" fill="#10b981"/>
+          <circle cx="215" cy="220" r="4" fill="#10b981"/>
+          <circle cx="130" cy="175" r="4" fill="#10b981"/>
+          <circle cx="220" cy="275" r="3" fill="#10b981"/>
+          <circle cx="90" cy="195" r="3" fill="#10b981"/>
+        </svg>
+
+        {/* 柔和光晕效果 */}
         <motion.div
-          animate={{ opacity: [0.15, 0.25, 0.15], scale: [1, 1.1, 1] }}
-          transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-          className={`absolute -top-40 -left-40 w-[600px] h-[600px] rounded-full blur-[120px] transition-colors duration-1000 ${
-            selectedRole === 'admin' ? 'bg-indigo-200' : selectedRole === 'operator' ? 'bg-emerald-200' : 'bg-amber-200'
+          animate={{ opacity: [0.12, 0.2, 0.12], scale: [1, 1.05, 1] }}
+          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
+          className={`absolute -top-32 -left-32 w-[500px] h-[500px] rounded-full blur-[120px] transition-colors duration-1000 ${
+            selectedRole === 'admin' ? 'bg-indigo-100' : selectedRole === 'operator' ? 'bg-emerald-100' : 'bg-amber-100'
           }`}
         />
 
         <motion.div
-          animate={{ opacity: [0.1, 0.2, 0.1], scale: [1.05, 1, 1.05] }}
-          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut", delay: 3 }}
-          className={`absolute -bottom-40 -right-40 w-[500px] h-[500px] rounded-full blur-[120px] transition-colors duration-1000 ${
-            selectedRole === 'admin' ? 'bg-violet-200' : selectedRole === 'operator' ? 'bg-teal-200' : 'bg-orange-200'
+          animate={{ opacity: [0.08, 0.15, 0.08], scale: [1.05, 1, 1.05] }}
+          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 4 }}
+          className={`absolute -bottom-32 -right-32 w-[450px] h-[450px] rounded-full blur-[120px] transition-colors duration-1000 ${
+            selectedRole === 'admin' ? 'bg-violet-100' : selectedRole === 'operator' ? 'bg-teal-100' : 'bg-orange-100'
           }`}
         />
 
@@ -193,95 +220,36 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-slate-300 to-transparent" />
 
         {/* 背景装饰 - 简约机器人轮廓 */}
-        <div className="absolute left-0 bottom-0 w-[400px] h-[400px] opacity-[0.08] pointer-events-none">
+        <div className="absolute left-0 bottom-0 w-96 h-96 opacity-[0.18] pointer-events-none">
           <motion.svg
-            width="400"
-            height="400"
+            width="320"
+            height="320"
             viewBox="0 0 400 400"
             className="absolute left-0 bottom-0"
-            animate={{ y: [0, -8, 0] }}
+            animate={{ y: [0, -6, 0] }}
             transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
           >
-            {/* 机器人头部 */}
             <motion.rect
               x="130" y="60" width="140" height="100" rx="20"
-              fill="none" stroke="#64748b" strokeWidth="2.5"
-              animate={{ stroke: [undefined, selectedRole === 'admin' ? '#6366f1' : selectedRole === 'operator' ? '#10b981' : '#f59e0b', '#64748b'] }}
+              fill="none" stroke="#475569" strokeWidth="4"
+              animate={{ stroke: [undefined, selectedRole === 'admin' ? '#6366f1' : selectedRole === 'operator' ? '#10b981' : '#f59e0b', '#475569'] }}
               transition={{ duration: 3, repeat: Infinity }}
             />
-            {/* 眼睛 */}
-            <motion.circle cx="170" cy="105" r="10" fill="#64748b" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 2, repeat: Infinity }} />
-            <motion.circle cx="230" cy="105" r="10" fill="#64748b" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 2, repeat: Infinity, delay: 0.4 }} />
-            {/* 天线 */}
-            <motion.line x1="200" y1="60" x2="200" y2="30" stroke="#64748b" strokeWidth="2.5" />
-            <motion.circle cx="200" cy="22" r="8" fill="none" stroke="#64748b" strokeWidth="2" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.5, repeat: Infinity }} />
-            {/* 颈部 */}
-            <motion.line x1="170" y1="160" x2="170" y2="185" stroke="#64748b" strokeWidth="2.5" />
-            <motion.line x1="230" y1="160" x2="230" y2="185" stroke="#64748b" strokeWidth="2.5" />
-            {/* 身体 */}
-            <motion.rect x="100" y="185" width="200" height="140" rx="25" fill="none" stroke="#64748b" strokeWidth="2.5" />
-            {/* 胸口显示屏 */}
-            <motion.rect x="130" y="210" width="140" height="70" rx="12" fill="none" stroke="#64748b" strokeWidth="2" animate={{ stroke: [undefined, selectedRole === 'admin' ? '#6366f1' : selectedRole === 'operator' ? '#10b981' : '#f59e0b', '#64748b'] }} transition={{ duration: 2.5, repeat: Infinity }} />
-            {/* 信号波形 */}
-            <motion.path d="M 155 245 Q 175 230 200 245 Q 225 260 245 245" fill="none" stroke="#64748b" strokeWidth="2" animate={{ opacity: [0.3, 0.8, 0.3] }} transition={{ duration: 1.8, repeat: Infinity }} />
-            {/* 手臂 */}
-            <motion.rect x="35" y="200" width="45" height="100" rx="15" fill="none" stroke="#64748b" strokeWidth="2.5" />
-            <motion.rect x="320" y="200" width="45" height="100" rx="15" fill="none" stroke="#64748b" strokeWidth="2.5" />
-            {/* 腿部 */}
-            <motion.rect x="135" y="325" width="45" height="55" rx="12" fill="none" stroke="#64748b" strokeWidth="2.5" />
-            <motion.rect x="220" y="325" width="45" height="55" rx="12" fill="none" stroke="#64748b" strokeWidth="2.5" />
-            {/* 底座线条 */}
-            <line x1="80" y1="380" x2="320" y2="380" stroke="#64748b" strokeWidth="2" opacity="0.5" />
+            <motion.circle cx="170" cy="105" r="12" fill="#64748b" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 2, repeat: Infinity }} />
+            <motion.circle cx="230" cy="105" r="12" fill="#64748b" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 2, repeat: Infinity, delay: 0.4 }} />
+            <motion.line x1="200" y1="60" x2="200" y2="30" stroke="#64748b" strokeWidth="4" />
+            <motion.circle cx="200" cy="22" r="10" fill="none" stroke="#64748b" strokeWidth="3" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.5, repeat: Infinity }} />
+            <motion.line x1="170" y1="160" x2="170" y2="185" stroke="#64748b" strokeWidth="4" />
+            <motion.line x1="230" y1="160" x2="230" y2="185" stroke="#64748b" strokeWidth="4" />
+            <motion.rect x="100" y="185" width="200" height="140" rx="25" fill="none" stroke="#64748b" strokeWidth="4" />
+            <motion.rect x="130" y="210" width="140" height="70" rx="12" fill="none" stroke="#64748b" strokeWidth="3" animate={{ stroke: [undefined, selectedRole === 'admin' ? '#6366f1' : selectedRole === 'operator' ? '#10b981' : '#f59e0b', '#64748b'] }} transition={{ duration: 2.5, repeat: Infinity }} />
+            <motion.path d="M 155 245 Q 175 230 200 245 Q 225 260 245 245" fill="none" stroke="#64748b" strokeWidth="3" animate={{ opacity: [0.4, 0.9, 0.4] }} transition={{ duration: 1.8, repeat: Infinity }} />
+            <motion.rect x="35" y="200" width="45" height="100" rx="15" fill="none" stroke="#64748b" strokeWidth="4" />
+            <motion.rect x="320" y="200" width="45" height="100" rx="15" fill="none" stroke="#64748b" strokeWidth="4" />
+            <motion.rect x="135" y="325" width="45" height="55" rx="12" fill="none" stroke="#64748b" strokeWidth="4" />
+            <motion.rect x="220" y="325" width="45" height="55" rx="12" fill="none" stroke="#64748b" strokeWidth="4" />
+            <line x1="80" y1="380" x2="320" y2="380" stroke="#64748b" strokeWidth="3" opacity="0.6" />
           </motion.svg>
-        </div>
-
-        {/* 漂浮的数据节点 - 左上 */}
-        <motion.div
-          className="absolute left-24 top-32 flex items-center gap-2 opacity-[0.15]"
-          animate={{ y: [0, -8, 0], opacity: [0.1, 0.2, 0.1] }}
-          transition={{ duration: 5, repeat: Infinity }}
-        >
-          <div className="w-2 h-2 rounded-full bg-slate-400" />
-          <div className="w-16 h-px bg-slate-300" />
-          <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        </motion.div>
-
-        {/* 漂浮的数据节点 - 右上 */}
-        <motion.div
-          className="absolute right-32 top-48 flex items-center gap-2 opacity-[0.12]"
-          animate={{ y: [0, 6, 0], opacity: [0.08, 0.15, 0.08] }}
-          transition={{ duration: 7, repeat: Infinity, delay: 1 }}
-        >
-          <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-          <div className="w-12 h-px bg-slate-300" />
-          <div className="w-2 h-2 rounded-full bg-slate-400" />
-        </motion.div>
-
-        {/* 漂浮的数据节点 - 左下 */}
-        <motion.div
-          className="absolute left-40 bottom-40 flex items-center gap-3 opacity-[0.1]"
-          animate={{ y: [0, -5, 0], opacity: [0.08, 0.12, 0.08] }}
-          transition={{ duration: 6, repeat: Infinity, delay: 2 }}
-        >
-          <div className="w-3 h-3 rounded-full border border-slate-400" />
-          <div className="w-20 h-px bg-slate-300" />
-          <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        </motion.div>
-
-        {/* 角落装饰 - 左上角 */}
-        <div className="absolute top-8 left-8 opacity-[0.08]">
-          <svg width="60" height="60" viewBox="0 0 60 60">
-            <path d="M 0 30 L 30 30 L 30 0" fill="none" stroke="#64748b" strokeWidth="1" />
-            <circle cx="30" cy="30" r="3" fill="#64748b" />
-          </svg>
-        </div>
-
-        {/* 角落装饰 - 右下角 */}
-        <div className="absolute bottom-8 right-8 opacity-[0.08]">
-          <svg width="60" height="60" viewBox="0 0 60 60">
-            <path d="M 60 30 L 30 30 L 30 60" fill="none" stroke="#64748b" strokeWidth="1" />
-            <circle cx="30" cy="30" r="3" fill="#64748b" />
-          </svg>
         </div>
       </div>
 
@@ -308,12 +276,12 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
               selectedRole === 'admin' ? 'text-indigo-600' : selectedRole === 'operator' ? 'text-emerald-600' : 'text-amber-600'
             }`} size={44} strokeWidth={1.5} />
           </motion.div>
-          <h1 className="text-6xl font-black text-slate-800 tracking-tighter italic leading-none">IPRIS</h1>
-          <p className="text-xs font-bold text-slate-400 uppercase tracking-[0.4em] mt-4">机械臂无序抓取系统</p>
+          <h1 className="text-5xl font-black text-slate-800 tracking-tight italic">IPRIS</h1>
+          <p className="text-xs font-medium text-slate-400 uppercase tracking-[0.3em] mt-4">机械臂无序抓取系统</p>
         </div>
 
         {/* 主卡片 */}
-        <div className={`bg-white/70 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_20px_80px_rgba(0,0,0,0.06)] border border-slate-200/60 relative overflow-hidden transition-colors duration-500`}>
+        <div className="bg-white/80 backdrop-blur-xl rounded-3xl p-8 shadow-[0_8px_40px_rgba(0,0,0,0,08)] border border-slate-200/60 relative overflow-hidden transition-colors duration-500">
           {/* 顶部装饰线 */}
           <div className={`absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent ${
             selectedRole === 'admin' ? 'via-indigo-400' : selectedRole === 'operator' ? 'via-emerald-400' : 'via-amber-400'
@@ -340,21 +308,21 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => { setSelectedRole(role); setError(null); }}
-                  className={`flex flex-col items-center gap-2 p-5 rounded-2xl border-2 transition-all duration-300 ${
+                  className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all duration-300 ${
                     isActive
                       ? `${roleColors.light} ${roleColors.border} ${roleColors.text} shadow-sm`
-                      : 'bg-slate-50/50 border-slate-100 text-slate-400 hover:border-slate-200 hover:bg-white'
+                      : 'bg-slate-50/80 border-slate-200 text-slate-400 hover:border-slate-300 hover:bg-white'
                   }`}
                 >
                   <motion.div
                     animate={isActive ? { scale: [1, 1.15, 1] } : {}}
                     transition={{ duration: 0.4 }}
                   >
-                    <Icon size={26} className={isActive ? roleColors.icon : ''} />
+                    <Icon size={24} className={isActive ? roleColors.icon : 'text-slate-400'} />
                   </motion.div>
                   <div className="text-center">
-                    <p className="text-sm font-bold tracking-tight leading-none">{config.label}</p>
-                    <p className="text-[7px] mt-1 font-bold uppercase tracking-tight opacity-50">{role}</p>
+                    <p className="text-xs font-semibold tracking-tight leading-none whitespace-nowrap">{config.label}</p>
+                    <p className="text-[9px] mt-0.5 font-medium text-slate-400 uppercase tracking-wider">{role}</p>
                   </div>
                 </motion.button>
               );
@@ -386,7 +354,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                   className={`w-full bg-white border-2 rounded-2xl pl-12 pr-5 py-3.5 text-sm text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
                     focusedField === 'username'
                       ? `${colors.border} ${colors.ring} ring-4 shadow-sm`
-                      : 'border-slate-100 hover:border-slate-200'
+                      : 'border-slate-200 hover:border-slate-300'
                   }`}
                   placeholder={currentConfig.placeholder}
                 />
@@ -406,31 +374,23 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                 <input
                   required
                   type={showPassword ? 'text' : 'password'}
-                  value={password}
                   onChange={e => setPassword(e.target.value)}
                   onFocus={() => setFocusedField('password')}
                   onBlur={() => setFocusedField(null)}
                   className={`w-full bg-white border-2 rounded-2xl pl-12 pr-14 py-3.5 text-sm text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
                     focusedField === 'password'
                       ? `${colors.border} ${colors.ring} ring-4 shadow-sm`
-                      : 'border-slate-100 hover:border-slate-200'
+                      : 'border-slate-200 hover:border-slate-300'
                   }`}
                   placeholder="请输入密码"
                 />
-                {focusedField === 'password' && (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className={`absolute bottom-0 left-6 right-6 h-0.5 bg-gradient-to-r from-transparent ${colors.border.replace('border', 'bg')}-400 to-transparent rounded-full`}
-                  />
-                )}
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className={`absolute right-4 top-1/2 -translate-y-1/2 p-1.5 rounded-xl transition-all duration-200 ${
                     showPassword
-                      ? `${colors.light} ${colors.icon}`
-                      : 'text-slate-300 hover:text-slate-500 hover:bg-slate-100'
+                      ? 'bg-slate-100 text-slate-600'
+                      : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'
                   }`}
                   tabIndex={-1}
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
@@ -480,7 +440,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                 <Database size={10} /> {dbStatus === 'online' ? '后端数据库已连接' : '正在搜寻核心数据库...'}
               </span>
             </div>
-            <span className="text-xs font-medium text-slate-300 uppercase tracking-tight">v1.0</span>
+            <span className="text-xs font-medium text-slate-300 uppercase tracking-tight">v1.2</span>
           </div>
         </div>
       </motion.div>
