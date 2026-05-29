@@ -32,8 +32,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     { key: 'param', label: '参数配置', icon: SlidersHorizontal },
     { key: 'model', label: '模型管理', icon: Layers },
     { key: 'algorithm', label: '模型训练', icon: Cpu },
-    { key: 'template', label: '模板库', icon: Target },
-    { key: 'user', label: '用户设置', icon: User }
+    { key: 'template', label: '模板库', icon: Target }
   ];
 
   const {
@@ -598,112 +597,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       {activeConfigSub === 'template' && (
         <div className="w-full">
           <TemplateBuilder username={userName} onNavigateToTrain={() => onConfigSubChange('algorithm')} />
-        </div>
-      )}
-
-      {/* 用户设置 */}
-      {activeConfigSub === 'user' && (
-        <div className="w-full max-w-2xl">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-indigo-100 flex items-center justify-center">
-                  <User size={18} className="text-indigo-600" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-800">用户设置</h3>
-                  <p className="text-xs text-slate-400">管理您的账户信息</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-6">
-              {/* 当前用户信息 */}
-              <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-xl">
-                <div className="w-14 h-14 rounded-full bg-indigo-600 flex items-center justify-center text-white text-lg font-bold">
-                  {userName.substring(0, 1).toUpperCase()}
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-700">{userName}</div>
-                  <div className="text-xs text-slate-400 capitalize">{userRole}</div>
-                </div>
-              </div>
-
-              {/* 通知设置 */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Bell size={16} className="text-slate-500" />
-                  <h4 className="text-sm font-bold text-slate-700">通知设置</h4>
-                </div>
-                <div className="space-y-2">
-                  <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-700">浏览器通知</div>
-                      <div className="text-xs text-slate-400">任务完成时接收浏览器通知</div>
-                    </div>
-                    <input type="checkbox" id="browserNotif" className="w-4 h-4 accent-indigo-600" />
-                  </label>
-                  <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-700">任务完成提示音</div>
-                      <div className="text-xs text-slate-400">任务完成时播放提示音</div>
-                    </div>
-                    <input type="checkbox" id="soundNotif" defaultChecked className="w-4 h-4 accent-indigo-600" />
-                  </label>
-                </div>
-              </div>
-
-              {/* 修改密码 */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Key size={16} className="text-slate-500" />
-                  <h4 className="text-sm font-bold text-slate-700">修改密码</h4>
-                </div>
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">当前密码</label>
-                    <input type="password" placeholder="请输入当前密码"
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">新密码</label>
-                    <input type="password" placeholder="请输入新密码"
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">确认新密码</label>
-                    <input type="password" placeholder="请再次输入新密码"
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
-                  </div>
-                  <button className="w-full py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 transition-colors">
-                    修改密码
-                  </button>
-                </div>
-              </div>
-
-              {/* 关于系统 */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Cog size={16} className="text-slate-500" />
-                  <h4 className="text-sm font-bold text-slate-700">关于系统</h4>
-                </div>
-                <div className="p-4 bg-slate-50 rounded-lg space-y-2">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-500">系统版本</span>
-                    <span className="text-slate-700 font-medium">v1.0.0</span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-500">构建时间</span>
-                    <span className="text-slate-700 font-medium">2026-05-28</span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-500"> IPRIS 实验室</span>
-                    <span className="text-slate-700 font-medium">济南大学</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 

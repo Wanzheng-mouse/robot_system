@@ -13,6 +13,10 @@ interface Toast {
 
 interface ToastContextType {
   showToast: (type: ToastType, title: string, message?: string) => void;
+  success: (message: string) => void;
+  error: (message: string) => void;
+  warning: (message: string) => void;
+  info: (message: string) => void;
 }
 
 const ToastContext = createContext<ToastContextType | null>(null);
@@ -46,8 +50,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
+  const success = useCallback((message: string) => showToast('success', message), [showToast]);
+  const error = useCallback((message: string) => showToast('error', message), [showToast]);
+  const warning = useCallback((message: string) => showToast('warning', message), [showToast]);
+  const info = useCallback((message: string) => showToast('info', message), [showToast]);
+
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={{ showToast, success, error, warning, info }}>
       {children}
       <div className="fixed top-4 right-4 z-[200] flex flex-col gap-2 pointer-events-none">
         <AnimatePresence>

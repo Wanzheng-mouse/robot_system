@@ -7,13 +7,15 @@ import {
   ChevronDown,
   Cpu,
   Box,
-  Thermometer
+  Thermometer,
+  Key
 } from 'lucide-react';
 import { TabKey, Task, User, SystemMode, ConfigSubKey, MonitorSubKey } from './types';
 import Sidebar from './components/Sidebar';
 import MonitorView from './components/MonitorView';
 import TeachView from './components/TeachView';
 import ConfigView from './components/ConfigView';
+import ChangePasswordModal from './components/ChangePasswordModal';
 import TaskView from './components/TaskView';
 import LogView from './components/LogView';
 import LoginView from './components/LoginView';
@@ -38,6 +40,7 @@ const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [showNotice, setShowNotice] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('monitor');
   const [activeConfigSub, setActiveConfigSub] = useState<ConfigSubKey>('param');
   const [activeMonitorSub, setActiveMonitorSub] = useState<MonitorSubKey>('video');
@@ -111,7 +114,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!user) return;
     checkRobotConnection();
-    const interval = setInterval(checkRobotConnection, 30000);
+    const interval = setInterval(checkRobotConnection, 5000);
     return () => clearInterval(interval);
   }, [user]);
 
@@ -181,10 +184,11 @@ const App: React.FC = () => {
             onTaskCancel={handleCancelTask}
             activeMonitorSub={activeMonitorSub}
             onMonitorSubChange={setActiveMonitorSub}
+            robotConnected={robotConnected}
           />
         );
       case 'teach':
-        return <TeachView userRole={user.role} systemMode={systemMode} />;
+        return <TeachView userRole={user.role} systemMode={systemMode} robotConnected={robotConnected} />;
       case 'config':
         return <ConfigView userRole={user.role} userName={user.username} systemMode={systemMode} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} />;
       case 'task':
@@ -229,6 +233,7 @@ const App: React.FC = () => {
     <ToastProvider>
     <div className="flex h-screen bg-white overflow-hidden">
       <NoticeModal isOpen={showNotice} onClose={() => setShowNotice(false)} />
+      <ChangePasswordModal open={showChangePassword} onClose={() => setShowChangePassword(false)} user={user} />
       <Sidebar activeTab={activeTab} onTabChange={setActiveTab} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} activeMonitorSub={activeMonitorSub} onMonitorSubChange={setActiveMonitorSub} userRole={user.role} />
       
       <main className="flex-1 flex flex-col min-w-0">
@@ -345,6 +350,19 @@ const App: React.FC = () => {
                       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
                       className="absolute right-0 top-full mt-1.5 w-full min-w-[160px] bg-white rounded-xl shadow-lg shadow-slate-200/50 border border-slate-100 overflow-hidden z-50"
                     >
+                      <button
+                        onClick={() => {
+                          setShowUserMenu(false);
+                          setShowChangePassword(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
+                      >
+                        <Key size={15} />
+                        <span>修改密码</span>
+                      </button>
+
+                      <div className="h-px bg-slate-100" />
+
                       <button
                         onClick={() => {
                           setShowUserMenu(false);

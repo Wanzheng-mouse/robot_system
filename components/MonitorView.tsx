@@ -60,6 +60,7 @@ interface MonitorViewProps {
   onTaskCancel: () => void;
   activeMonitorSub: 'video' | 'algorithm';
   onMonitorSubChange: (sub: 'video' | 'algorithm') => void;
+  robotConnected: boolean | null;
 }
 
 const targetDetectionModels = [
@@ -90,7 +91,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   onTaskResume,
   onTaskCancel,
   activeMonitorSub,
-  onMonitorSubChange
+  onMonitorSubChange,
+  robotConnected
 }) => {
   const {
     taskMode,
@@ -155,26 +157,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [stepProgress, setStepProgress] = useState(0);
   const [taskExecuting, setTaskExecuting] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
-
-  // 机械臂状态检查
-  const [robotStatus, setRobotStatus] = useState({ connected: false, checking: false });
-
-  const checkRobotStatus = useCallback(async () => {
-    setRobotStatus(prev => ({ ...prev, checking: true }));
-    try {
-      const res = await fetch('/api/robot/status');
-      const data = await res.json();
-      setRobotStatus({ connected: data.connected, checking: false });
-    } catch {
-      setRobotStatus({ connected: false, checking: false });
-    }
-  }, []);
-
-  useEffect(() => {
-    checkRobotStatus();
-    const interval = setInterval(checkRobotStatus, 5000);
-    return () => clearInterval(interval);
-  }, [checkRobotStatus]);
 
   // 任务执行 ref（用于 useEffect 依赖）
   const currentTaskRef = useRef(currentTask);
@@ -1120,20 +1102,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                        <Gamepad2 size={14} className="text-indigo-600" /> 示教器
                      </h3>
                      <div className="flex items-center gap-2">
-                       {robotStatus.checking ? (
+                       {robotConnected === null ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                            <span className="text-[8px] font-black text-amber-600 uppercase tracking-tighter">连接中...</span>
                          </>
-                       ) : robotStatus.connected ? (
+                       ) : robotConnected ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-                           <span className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">启动</span>
+                           <span className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">在线</span>
                          </>
                        ) : (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                           <span className="text-[8px] font-black text-slate-500 uppercase tracking-tighter">未连接</span>
+                           <span className="text-[8px] font-black text-slate-500 uppercase tracking-tighter">离线</span>
                          </>
                        )}
                      </div>

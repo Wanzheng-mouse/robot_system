@@ -17,6 +17,7 @@ interface Waypoint {
 interface TeachViewProps {
   userRole: RoleType;
   systemMode: SystemMode;
+  robotConnected: boolean | null;
 }
 
 /**
@@ -129,11 +130,10 @@ const roleInfo = {
   engineer: { icon: Code2, label: '技术工程师', color: 'var(--role-engineer)', bg: 'var(--role-engineer-bg)' }
 };
 
-const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
+const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnected }) => {
   const [joints, setJoints] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [tcpPose, setTcpPose] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
-  const [robotConnected, setRobotConnected] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const jointMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -142,13 +142,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
 
   // 初始化时获取真实数据
   useEffect(() => {
-    const checkConnection = async () => {
-      try {
-        const res = await fetch('/api/robot/status');
-        const data = await res.json();
-        setRobotConnected(data.connected);
-      } catch { setRobotConnected(false); }
-    };
+    if (!robotConnected) return;
 
     const fetchJoints = async () => {
       try {
@@ -176,7 +170,6 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
 
     const init = async () => {
       setIsLoading(true);
-      await checkConnection();
       await fetchJoints();
       await fetchTcp();
       await fetchWaypoints();
@@ -392,7 +385,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
               {!robotConnected ? (
                 <>
                   <AlertCircle size={12} className="text-slate-400" />
-                  六轴未连接
+                  离线
                 </>
               ) : isMoving ? (
                 <>
@@ -402,7 +395,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
               ) : (
                 <>
                   <Zap size={12} className="text-emerald-500" />
-                  六轴已激活
+                  在线
                 </>
               )}
             </motion.div>
