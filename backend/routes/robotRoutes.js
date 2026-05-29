@@ -391,3 +391,45 @@ print(f'RESULT:{success}:{msg}')
     res.json({ success: false, message: error.message });
   }
 });
+
+// POST /api/template/cluster - 图像聚类
+router.post('/template/cluster', async (req, res) => {
+  try {
+    const { folder, t1 = 0.6, t2 = 0.95, t3 = 0.90, t4 = 0.60 } = req.body;
+    const { spawn } = await import('child_process');
+
+    const script = `
+import sys
+sys.path.insert(0, r'E:/robot/robot_system/algorithm/template')
+from cluster import cluster_images
+cluster_images(r'${folder}', ${t1}, ${t2}, ${t3}, ${t4})
+print('CLUSTER_DONE')
+`;
+
+    const result = await new Promise((resolve) => {
+      const proc = spawn('python', ['-c', script], {
+        cwd: 'E:/robot/robot_system',
+        timeout: 120000
+      });
+      let output = '';
+      proc.stdout.on('data', (data) => { output += data.toString(); });
+      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
+      proc.on('close', () => resolve(output.trim()));
+      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 120000);
+    });
+
+    if (result.includes('CLUSTER_DONE') || result.includes('聚类任务圆满完成')) {
+      const fs = await import('fs');
+      const centerDir = `${folder}/center`;
+      const simDir = `${folder}/sim`;
+      const centerCount = fs.existsSync(centerDir) ? fs.readdirSync(centerDir).length : 0;
+      const simGroups = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter(f => fs.statSync(`${simDir}/${f}`).isDirectory()).length : 0;
+
+      res.json({ success: true, message: '聚类完成', centerCount, simGroups });
+    } else {
+      res.json({ success: false, message: '聚类失败' });
+    }
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+});

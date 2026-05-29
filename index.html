@@ -6,14 +6,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IPRIS机械臂抓取系统平台</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     * { cursor: default; }
+    :root {
+      --font-heading: 'Plus Jakarta Sans', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+    }
     body {
-      font-family: 'Inter', sans-serif;
+      font-family: var(--font-body);
       user-select: none;
-      background: #ffffff;
+      background: var(--color-bg, #ffffff);
       margin: 0;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      font-family: var(--font-heading);
     }
     button, a, [role="button"], input[type="range"], .cursor-pointer {
       cursor: pointer !important;
@@ -22,7 +30,7 @@
       cursor: text !important;
       user-select: text;
     }
-    .mono { font-family: 'JetBrains Mono', monospace; }
+    .mono, code, pre { font-family: var(--font-mono); }
     .scrollbar-hide::-webkit-scrollbar { display: none; }
     canvas { touch-action: none; }
   </style>

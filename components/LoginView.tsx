@@ -308,12 +308,12 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
               selectedRole === 'admin' ? 'text-indigo-600' : selectedRole === 'operator' ? 'text-emerald-600' : 'text-amber-600'
             }`} size={44} strokeWidth={1.5} />
           </motion.div>
-          <h1 className="text-5xl font-black text-slate-800 tracking-tighter italic leading-none">IPRIS</h1>
-          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-[0.4em] mt-4">机械臂无序抓取系统</p>
+          <h1 className="text-6xl font-black text-slate-800 tracking-tighter italic leading-none">IPRIS</h1>
+          <p className="text-xs font-bold text-slate-400 uppercase tracking-[0.4em] mt-4">机械臂无序抓取系统</p>
         </div>
 
         {/* 主卡片 */}
-        <div className={`bg-white/90 backdrop-blur-xl rounded-[2.5rem] p-10 shadow-[0_20px_80px_rgba(0,0,0,0.06)] border border-slate-200/60 relative overflow-hidden transition-colors duration-500`}>
+        <div className={`bg-white/70 backdrop-blur-2xl rounded-3xl p-8 shadow-[0_20px_80px_rgba(0,0,0,0.06)] border border-slate-200/60 relative overflow-hidden transition-colors duration-500`}>
           {/* 顶部装饰线 */}
           <div className={`absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent ${
             selectedRole === 'admin' ? 'via-indigo-400' : selectedRole === 'operator' ? 'via-emerald-400' : 'via-amber-400'
@@ -328,7 +328,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
           }`} />
 
           {/* 角色选择 */}
-          <div className="grid grid-cols-3 gap-4 mb-10">
+          <div className="grid grid-cols-3 gap-5 mb-8">
             {(Object.keys(roleConfigs) as RoleType[]).map((role) => {
               const config = roleConfigs[role];
               const isActive = selectedRole === role;
@@ -353,7 +353,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                     <Icon size={26} className={isActive ? roleColors.icon : ''} />
                   </motion.div>
                   <div className="text-center">
-                    <p className="text-[10px] font-black tracking-tight leading-none">{config.label}</p>
+                    <p className="text-sm font-bold tracking-tight leading-none">{config.label}</p>
                     <p className="text-[7px] mt-1 font-bold uppercase tracking-tight opacity-50">{role}</p>
                   </div>
                 </motion.button>
@@ -371,9 +371,9 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
           </AnimatePresence>
 
           {/* 表单 */}
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2.5">
-              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">{currentConfig.label}账号</label>
+              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider ml-1">{currentConfig.label}账号</label>
               <div className="relative group">
                 <UserIcon className={`absolute left-5 top-1/2 -translate-y-1/2 transition-colors duration-200 ${focusedField === 'username' ? colors.icon : 'text-slate-300'}`} size={18} />
                 <input
@@ -383,7 +383,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                   onChange={e => setUsername(e.target.value)}
                   onFocus={() => setFocusedField('username')}
                   onBlur={() => setFocusedField(null)}
-                  className={`w-full bg-white border-2 rounded-2xl pl-14 pr-6 py-4 font-bold text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
+                  className={`w-full bg-white border-2 rounded-2xl pl-12 pr-5 py-3.5 text-sm text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
                     focusedField === 'username'
                       ? `${colors.border} ${colors.ring} ring-4 shadow-sm`
                       : 'border-slate-100 hover:border-slate-200'
@@ -400,7 +400,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
               </div>
             </div>
             <div className="space-y-2.5">
-              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">授权凭证密钥</label>
+              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider ml-1">授权凭证密钥</label>
               <div className="relative group">
                 <Lock className={`absolute left-5 top-1/2 -translate-y-1/2 transition-colors duration-200 ${focusedField === 'password' ? colors.icon : 'text-slate-300'}`} size={18} />
                 <input
@@ -410,7 +410,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                   onChange={e => setPassword(e.target.value)}
                   onFocus={() => setFocusedField('password')}
                   onBlur={() => setFocusedField(null)}
-                  className={`w-full bg-white border-2 rounded-2xl pl-14 pr-14 py-4 font-bold text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
+                  className={`w-full bg-white border-2 rounded-2xl pl-12 pr-14 py-3.5 text-sm text-slate-700 outline-none transition-all duration-200 placeholder:text-slate-300 placeholder:font-medium ${
                     focusedField === 'password'
                       ? `${colors.border} ${colors.ring} ring-4 shadow-sm`
                       : 'border-slate-100 hover:border-slate-200'
@@ -453,15 +453,15 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
             <motion.button
               type="submit"
               disabled={loading || dbStatus !== 'online'}
-              whileHover={{ scale: loading || dbStatus !== 'online' ? 1 : 1.01 }}
+              whileHover={{ scale: loading || dbStatus !== 'online' ? 1 : 1.01, y: loading || dbStatus !== 'online' ? 0 : -2 }}
               whileTap={{ scale: loading || dbStatus !== 'online' ? 1 : 0.98 }}
-              className={`w-full py-5 text-white rounded-[1.5rem] font-black flex items-center justify-center gap-3 transition-all duration-300 shadow-lg group disabled:bg-slate-200 disabled:shadow-none disabled:cursor-not-allowed bg-gradient-to-r ${colors.gradient} ${colors.shadow} hover:shadow-xl`}
+              className={`w-full h-14 text-white rounded-2xl font-bold flex items-center justify-center gap-3 transition-all duration-300 shadow-lg group disabled:bg-slate-200 disabled:shadow-none disabled:cursor-not-allowed bg-gradient-to-r ${colors.gradient} ${colors.shadow} hover:shadow-xl`}
             >
               {loading ? (
                 <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  <span className="tracking-widest uppercase text-xs">以 {currentConfig.label} 身份授权</span>
+                  <span className="tracking-wide text-sm font-semibold">以 {currentConfig.label} 身份授权</span>
                   <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
                 </>
               )}
@@ -476,11 +476,11 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
                 transition={{ duration: 1.5, repeat: Infinity }}
                 className={`w-2 h-2 rounded-full ${dbStatus === 'online' ? 'bg-emerald-400' : dbStatus === 'checking' ? 'bg-amber-400' : 'bg-slate-300'}`}
               />
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tight flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-400 uppercase tracking-tight flex items-center gap-1.5">
                 <Database size={10} /> {dbStatus === 'online' ? '后端数据库已连接' : '正在搜寻核心数据库...'}
               </span>
             </div>
-            <span className="text-[9px] font-bold text-slate-300 uppercase tracking-tight">v1.0</span>
+            <span className="text-xs font-medium text-slate-300 uppercase tracking-tight">v1.0</span>
           </div>
         </div>
       </motion.div>

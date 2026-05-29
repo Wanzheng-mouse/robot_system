@@ -16,11 +16,11 @@ interface LogViewProps {
 }
 
 const levelOptions = [
-  { value: 'all', label: '全部级别', color: 'text-slate-500' },
-  { value: 'info', label: '信息', color: 'text-blue-500' },
-  { value: 'success', label: '成功', color: 'text-emerald-500' },
-  { value: 'warn', label: '警告', color: 'text-amber-500' },
-  { value: 'error', label: '错误', color: 'text-rose-500' }
+  { value: 'all', label: '全部级别', color: 'var(--text-muted)' },
+  { value: 'info', label: '信息', color: 'var(--accent)' },
+  { value: 'success', label: '成功', color: 'var(--success)' },
+  { value: 'warn', label: '警告', color: 'var(--warning)' },
+  { value: 'error', label: '错误', color: 'var(--danger)' }
 ];
 
 const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
@@ -126,10 +126,10 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
 
   const getLevelStyle = (level: string) => {
     switch(level) {
-      case 'error': return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-      case 'warn': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-      case 'success': return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-      default: return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+      case 'error': return 'text-rose-400 border-rose-500/20';
+      case 'warn': return 'text-amber-400 border-amber-500/20';
+      case 'success': return 'text-emerald-400 border-emerald-500/20';
+      default: return 'text-blue-400 border-blue-500/20';
     }
   };
 
@@ -200,7 +200,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
           >
             <Filter size={16} /> 筛选
             {activeFilterCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-indigo-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+              <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-indigo-600 text-white text-xs font-semibold rounded-full flex items-center justify-center">
                 {activeFilterCount}
               </span>
             )}
@@ -226,7 +226,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
               <div className="mt-5 pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* 日志级别 */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <Activity size={12} /> 日志级别
                   </label>
                   <select 
@@ -242,7 +242,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
 
                 {/* 操作类型 */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <Tag size={12} /> 操作类型
                   </label>
                   <select 
@@ -259,7 +259,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
 
                 {/* 开始日期 */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <Calendar size={12} /> 开始日期
                   </label>
                   <input 
@@ -272,7 +272,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
 
                 {/* 结束日期 */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <Calendar size={12} /> 结束日期
                   </label>
                   <input 
@@ -305,14 +305,14 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
       {/* 统计卡片 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: '总日志数', value: stats?.total || 0, color: 'text-slate-800', bg: 'bg-slate-50', border: 'border-slate-200' },
-          { label: '错误', value: stats?.errorCount || 0, color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-100' },
-          { label: '警告', value: stats?.warnCount || 0, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
-          { label: '成功', value: stats?.successCount || 0, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' }
+          { label: '总日志数', value: stats?.total || 0, color: 'var(--text)', bg: 'var(--surface)', border: 'var(--border)' },
+          { label: '错误', value: stats?.errorCount || 0, color: 'var(--danger)', bg: 'var(--danger-bg)', border: 'var(--danger-border)' },
+          { label: '警告', value: stats?.warnCount || 0, color: 'var(--warning)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+          { label: '成功', value: stats?.successCount || 0, color: 'var(--success)', bg: 'var(--success-bg)', border: 'var(--success-border)' }
         ].map((stat, i) => (
-          <div key={i} className={`${stat.bg} rounded-2xl p-5 border ${stat.border}`}>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{stat.label}</p>
-            <p className={`text-2xl font-bold ${stat.color}`}>{stat.value}</p>
+          <div key={i} className="rounded-2xl p-5 border" style={{ background: stat.bg, borderColor: stat.border }}>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">{stat.label}</p>
+            <p className="text-2xl font-bold" style={{ color: stat.color }}>{stat.value}</p>
           </div>
         ))}
       </div>
@@ -324,7 +324,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
             <div className="flex items-center gap-3">
               <Activity size={18} className="text-indigo-500" />
               <h3 className="font-bold text-slate-700">每日日志统计曲线</h3>
-              <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
+              <span className="text-xs font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
                 近 7 天 · 实时更新
               </span>
             </div>
@@ -407,26 +407,26 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
           <div className="flex items-center gap-3">
              <Terminal size={20} className="text-emerald-500" />
              <h3 className="font-bold text-slate-200">系统诊断日志</h3>
-             <span className="text-[10px] font-bold text-slate-500 bg-slate-700/50 px-2 py-0.5 rounded-full">
+             <span className="text-xs font-semibold text-slate-500 bg-slate-700/50 px-2 py-0.5 rounded-full">
                {total} 条记录
              </span>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">实时监听</span>
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">实时监听</span>
             </div>
             <div className="flex items-center gap-2 ml-4 border-l border-slate-700 pl-4">
               <button
                 onClick={() => exportLogs('csv')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-lg transition-colors"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-lg transition-colors"
                 title="导出为 CSV"
               >
                 <Download size={11} />CSV
               </button>
               <button
                 onClick={() => exportLogs('json')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-bold text-violet-400 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-lg transition-colors"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-violet-400 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-lg transition-colors"
                 title="导出为 JSON"
               >
                 <Download size={11} />JSON
@@ -450,17 +450,17 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
           ) : (
             logs.map((log) => (
               <div key={log.id} className="group flex items-start gap-3 p-3 rounded-xl hover:bg-slate-800/50 transition-colors border border-transparent">
-                <span className="text-[10px] font-bold text-slate-600 mono pt-1 shrink-0 min-w-[120px]">
+                <span className="text-xs font-semibold text-slate-600 mono pt-1 shrink-0 min-w-[120px]">
                   [{formatTimestamp(log.timestamp)}]
                 </span>
-                <div className={`px-2 py-0.5 rounded border text-[9px] font-black uppercase tracking-wider shrink-0 flex items-center gap-1.5 ${getLevelStyle(log.level)}`}>
+                <div className={`px-2 py-0.5 rounded border text-xs font-semibold uppercase tracking-wider shrink-0 flex items-center gap-1.5 ${getLevelStyle(log.level)}`}>
                   {getLevelIcon(log.level)} {getLevelText(log.level)}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <span className="text-[10px] font-bold text-indigo-500/60 uppercase tracking-widest mr-2">[{log.category}]</span>
+                  <span className="text-xs font-semibold text-indigo-500/60 uppercase tracking-wider mr-2">[{log.category}]</span>
                   <span className="text-sm text-slate-300 font-medium leading-relaxed">{log.message}</span>
                   {log.operator && (
-                    <span className="text-[10px] text-slate-600 ml-2">— {log.operator}</span>
+                    <span className="text-xs text-slate-600 ml-2">— {log.operator}</span>
                   )}
                 </div>
               </div>
@@ -483,7 +483,7 @@ const LogView: React.FC<LogViewProps> = ({ userRole, systemMode }) => {
                   >
                     <ChevronLeft size={14} />
                   </button>
-                  <span className="text-[10px] font-bold text-slate-500 mono">
+                  <span className="text-xs font-semibold text-slate-500 mono">
                     {queryParams.page} / {totalPages}
                   </span>
                   <button 

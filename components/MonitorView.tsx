@@ -156,6 +156,26 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [taskExecuting, setTaskExecuting] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
 
+  // 机械臂状态检查
+  const [robotStatus, setRobotStatus] = useState({ connected: false, checking: false });
+
+  const checkRobotStatus = useCallback(async () => {
+    setRobotStatus(prev => ({ ...prev, checking: true }));
+    try {
+      const res = await fetch('/api/robot/status');
+      const data = await res.json();
+      setRobotStatus({ connected: data.connected, checking: false });
+    } catch {
+      setRobotStatus({ connected: false, checking: false });
+    }
+  }, []);
+
+  useEffect(() => {
+    checkRobotStatus();
+    const interval = setInterval(checkRobotStatus, 5000);
+    return () => clearInterval(interval);
+  }, [checkRobotStatus]);
+
   // 任务执行 ref（用于 useEffect 依赖）
   const currentTaskRef = useRef(currentTask);
   currentTaskRef.current = currentTask;
@@ -481,9 +501,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [imageRenderRect, setImageRenderRect] = useState({ x: 0, y: 0, width: 0, height: 0, scale: 1 });
 
   const roleInfo = {
-    admin: { icon: ShieldCheck, label: '系统管理员', color: 'text-indigo-600', bg: 'bg-indigo-50' },
-    operator: { icon: UserCircle, label: '现场操作员', color: 'text-emerald-600', bg: 'bg-emerald-50' },
-    engineer: { icon: Code2, label: '技术工程师', color: 'text-amber-600', bg: 'bg-amber-50' }
+    admin: { icon: ShieldCheck, label: '系统管理员', color: 'var(--role-admin)', bg: 'var(--role-admin-bg)' },
+    operator: { icon: UserCircle, label: '现场操作员', color: 'var(--role-operator)', bg: 'var(--role-operator-bg)' },
+    engineer: { icon: Code2, label: '技术工程师', color: 'var(--role-engineer)', bg: 'var(--role-engineer-bg)' }
   };
 
   const currentRole = roleInfo[userRole];
@@ -858,7 +878,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 选择器栏 */}
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-global)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
@@ -937,12 +957,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </div>
 
                     {/* 视频容器 */}
-                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-emerald-500/5">
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(16, 185, 129, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-emerald-400/70 rounded-tl-3xl z-[5]" />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-emerald-400/70 rounded-tr-3xl z-[5]" />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-emerald-400/70 rounded-bl-3xl z-[5]" />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-emerald-400/70 rounded-br-3xl z-[5]" />
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -956,10 +976,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       </div>
                       <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
-                          <Camera size={12} className="text-emerald-400" />
+                          <Camera size={12} style={{ color: 'var(--camera-global)' }} />
                           <span>全局相机</span>
                         </div>
-                        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-lg shadow-emerald-500/50" />
+                        <div className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: 'var(--camera-global)', boxShadow: '0 0 8px var(--camera-global)' }} />
                       </div>
                     </div>
                   </div>
@@ -969,7 +989,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 选择器栏 */}
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-local)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
@@ -1050,12 +1070,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </div>
 
                     {/* 视频容器 */}
-                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg shadow-violet-500/5">
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(124, 58, 237, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-violet-400/70 rounded-tl-3xl z-[5]" />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-violet-400/70 rounded-tr-3xl z-[5]" />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-violet-400/70 rounded-bl-3xl z-[5]" />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-violet-400/70 rounded-br-3xl z-[5]" />
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -1069,10 +1089,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       </div>
                       <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
-                          <Camera size={12} className="text-indigo-400" />
+                          <Camera size={12} style={{ color: 'var(--camera-local)' }} />
                           <span>局部相机</span>
                         </div>
-                        <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-lg shadow-indigo-500/50" />
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--camera-local)', boxShadow: '0 0 8px var(--camera-local)' }} />
                       </div>
                     </div>
                   </div>
@@ -1100,8 +1120,22 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                        <Gamepad2 size={14} className="text-indigo-600" /> 示教器
                      </h3>
                      <div className="flex items-center gap-2">
-                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-                        <span className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">启动</span>
+                       {robotStatus.checking ? (
+                         <>
+                           <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                           <span className="text-[8px] font-black text-amber-600 uppercase tracking-tighter">连接中...</span>
+                         </>
+                       ) : robotStatus.connected ? (
+                         <>
+                           <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
+                           <span className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">启动</span>
+                         </>
+                       ) : (
+                         <>
+                           <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                           <span className="text-[8px] font-black text-slate-500 uppercase tracking-tighter">未连接</span>
+                         </>
+                       )}
                      </div>
                    </div>
 

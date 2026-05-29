@@ -1,6 +1,6 @@
 
 import React, { useState, Suspense, useRef, useEffect, useCallback } from 'react';
-import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio, Loader2, Play, Pause } from 'lucide-react';
+import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio, Loader2, Play, Pause, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Grid, PerspectiveCamera, ContactShadows, SpotLight, Environment } from '@react-three/drei';
@@ -124,9 +124,9 @@ const RobotModel = ({ joints }: { joints: number[] }) => {
 };
 
 const roleInfo = {
-  admin: { icon: ShieldCheck, label: '系统管理员', color: 'text-indigo-500', bg: 'bg-indigo-50/80' },
-  operator: { icon: UserCircle, label: '现场操作员', color: 'text-emerald-500', bg: 'bg-emerald-50/80' },
-  engineer: { icon: Code2, label: '技术工程师', color: 'text-amber-500', bg: 'bg-amber-50/80' }
+  admin: { icon: ShieldCheck, label: '系统管理员', color: 'var(--role-admin)', bg: 'var(--role-admin-bg)' },
+  operator: { icon: UserCircle, label: '现场操作员', color: 'var(--role-operator)', bg: 'var(--role-operator-bg)' },
+  engineer: { icon: Code2, label: '技术工程师', color: 'var(--role-engineer)', bg: 'var(--role-engineer-bg)' }
 };
 
 const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
@@ -345,7 +345,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
             <motion.div
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="px-5 py-2.5 bg-white/70 backdrop-blur-xl rounded-2xl border border-indigo-100/80 text-[10px] text-slate-800 font-black tracking-[0.2em] flex items-center gap-3 shadow-lg shadow-indigo-500/5"
+              className="px-5 py-2.5 bg-white/70 backdrop-blur-xl rounded-2xl border border-indigo-100/80 text-xs text-slate-800 font-semibold tracking-[0.2em] flex items-center gap-3 shadow-lg shadow-indigo-500/5"
             >
               <div className="relative">
                 <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
@@ -385,12 +385,26 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className={`px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-amber-100/80 text-[10px] font-bold tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/5 ${
-                isMoving ? 'text-amber-700' : 'text-emerald-700'
+              className={`px-4 py-2 bg-white/70 backdrop-blur-xl rounded-xl border border-amber-100/80 text-xs font-semibold tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/5 ${
+                !robotConnected ? 'text-slate-500' : isMoving ? 'text-amber-700' : 'text-emerald-700'
               }`}
             >
-              {isMoving ? <Loader2 size={12} className="animate-spin text-amber-500" /> : <Zap size={12} className="text-amber-500" />}
-              {isMoving ? '运动中' : '六轴已激活'}
+              {!robotConnected ? (
+                <>
+                  <AlertCircle size={12} className="text-slate-400" />
+                  六轴未连接
+                </>
+              ) : isMoving ? (
+                <>
+                  <Loader2 size={12} className="animate-spin text-amber-500" />
+                  运动中
+                </>
+              ) : (
+                <>
+                  <Zap size={12} className="text-emerald-500" />
+                  六轴已激活
+                </>
+              )}
             </motion.div>
           </div>
 
@@ -398,7 +412,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
              <div className="bg-white/70 backdrop-blur-2xl rounded-[2rem] px-8 py-5 border border-indigo-100/60 flex items-center gap-12 shadow-2xl shadow-indigo-500/5 pointer-events-auto">
                 {['TCP_X', 'TCP_Y', 'TCP_Z'].map((axis, i) => (
                   <div key={axis} className="flex flex-col">
-                    <span className="text-[10px] font-black text-indigo-400/80 uppercase tracking-widest mb-1">{axis}</span>
+                    <span className="text-xs font-semibold text-indigo-400/80 uppercase tracking-widest mb-1">{axis}</span>
                     <motion.span
                       key={tcpPose[i]}
                       className="text-xl font-black text-slate-800 mono"
@@ -414,7 +428,8 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                whileTap={isControlDisabled ? {} : { scale: 0.95 }}
                onClick={saveWaypoint}
                disabled={isControlDisabled}
-               className={`px-10 py-5 bg-gradient-to-r from-indigo-600 to-indigo-500 text-white rounded-[1.5rem] font-black flex items-center gap-4 hover:from-indigo-500 hover:to-indigo-400 transition-all shadow-[0_20px_50px_rgba(79,70,229,0.25)] hover:shadow-[0_25px_60px_rgba(79,70,229,0.35)] pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+               className={`px-10 py-5 text-white rounded-[1.5rem] font-black flex items-center gap-4 transition-all pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+               style={{ background: 'var(--primary)' }}
              >
                <Save size={20} /> {isControlDisabled ? '生产模式禁止保存' : '保存当前路点'}
              </motion.button>
@@ -430,12 +445,12 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
             
             <div className="flex items-center justify-between mb-10">
               <h3 className="font-black text-slate-800 text-lg flex items-center gap-3 tracking-tight uppercase">
-                <div className="w-8 h-8 rounded-xl bg-indigo-100 flex items-center justify-center">
-                  <Target size={18} className="text-indigo-600" />
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'var(--primary-bg)' }}>
+                  <Target size={18} style={{ color: 'var(--primary)' }} />
                 </div>
                 关节精密参数
               </h3>
-              <span className="text-[10px] font-black bg-indigo-100/80 text-indigo-600 px-3 py-1 rounded-full shadow-sm shadow-indigo-200/50">度</span>
+              <span className="text-xs font-semibold px-3 py-1 rounded-full" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>度</span>
             </div>
             
             <div className="space-y-10">
@@ -443,8 +458,8 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                 <div key={i} className="group">
                   <div className="flex justify-between items-end mb-4">
                     <div className="flex flex-col">
-                      <label className="text-[10px] font-black text-indigo-400/70 uppercase tracking-widest">轴 J{i+1}</label>
-                      <span className="text-[10px] text-slate-300 font-bold uppercase">关节控制系统</span>
+                      <label className="text-xs font-semibold text-indigo-400/70 uppercase tracking-wider">轴 J{i+1}</label>
+                      <span className="text-xs text-slate-300 font-medium uppercase">关节控制系统</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <input
@@ -467,7 +482,8 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
                       value={val}
                       onChange={(e) => updateJoint(i, Number(e.target.value))}
                       disabled={isControlDisabled}
-                      className={`w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600 group-hover:accent-indigo-500 transition-all relative z-10 ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer transition-all relative z-10 ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      style={{ accentColor: 'var(--primary)' }}
                     />
                   </div>
                 </div>
@@ -479,7 +495,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode }) => {
           <div className="bg-gradient-to-b from-slate-50 to-indigo-50/20 rounded-[2.5rem] p-6 border border-indigo-100/30 shadow-lg shadow-indigo-500/5 relative overflow-hidden">
             {/* 底部光晕 */}
             <div className="absolute bottom-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-200/40 to-transparent" />
-             <p className="text-[10px] font-black text-indigo-400/70 uppercase tracking-widest mb-4 ml-2 flex items-center gap-2">
+             <p className="text-xs font-semibold text-indigo-400/70 uppercase tracking-wider mb-4 ml-2 flex items-center gap-2">
                <Radio size={10} className="text-indigo-400" />
                路点序列记录
              </p>

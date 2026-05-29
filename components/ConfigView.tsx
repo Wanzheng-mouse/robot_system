@@ -208,10 +208,10 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           <div className="flex items-center gap-2">
             <p className="text-sm font-bold text-slate-700 truncate">{model.name}</p>
             {isActive && (
-              <span className="text-[9px] font-bold bg-indigo-600 text-white px-1.5 py-0.5 rounded-full shrink-0">使用中</span>
+              <span className="text-xs font-semibold bg-indigo-600 text-white px-1.5 py-0.5 rounded-full shrink-0">使用中</span>
             )}
           </div>
-          <p className="text-[10px] text-slate-400 truncate">
+          <p className="text-xs text-slate-400 truncate">
             {model.file_path ? (
               <span title={model.file_path}>{model.file_path.split('/').pop()}</span>
             ) : '无路径文件'} {model.file_size ? `· ${formatFileSize(model.file_size)}` : ''}
@@ -263,19 +263,19 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     accentColor: 'indigo' | 'emerald'
   ) => {
     const color = accentColor === 'indigo' ? {
-      border: 'border-indigo-200',
-      bg: 'bg-indigo-50',
-      text: 'text-indigo-600',
-      progress: 'bg-indigo-500',
-      iconBg: 'bg-indigo-100',
-      badge: 'bg-indigo-100 text-indigo-700'
+      border: 'var(--primary-border)',
+      bg: 'var(--primary-bg)',
+      text: 'var(--primary)',
+      progress: 'var(--primary)',
+      iconBg: 'var(--primary-bg)',
+      badge: 'var(--primary-bg)'
     } : {
-      border: 'border-emerald-200',
-      bg: 'bg-emerald-50',
-      text: 'text-emerald-600',
-      progress: 'bg-emerald-500',
-      iconBg: 'bg-emerald-100',
-      badge: 'bg-emerald-100 text-emerald-700'
+      border: 'var(--success-border)',
+      bg: 'var(--success-bg)',
+      text: 'var(--success)',
+      progress: 'var(--success)',
+      iconBg: 'var(--success-bg)',
+      badge: 'var(--success-bg)'
     };
     const isUploading = uploadingType === type;
 
@@ -300,7 +300,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
         {/* 当前激活 */}
         {activeModel && (
           <div className="space-y-1.5">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">当前使用</p>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">当前使用</p>
             {renderModelItem(activeModel, true)}
           </div>
         )}
@@ -309,7 +309,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
         {models.length > 0 && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                 {isAdmin ? '所有模型' : '其他模型'}
               </p>
               <button
@@ -335,7 +335,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             onChange={onFileChange}
             className="hidden"
           />
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+          <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <Upload size={13} /> 上传新权重
           </label>
 
@@ -368,7 +368,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                 <Upload size={18} className={color.text} />
               </div>
               <p className="text-xs font-bold text-slate-500">点击上传权重文件</p>
-              <span className={`text-[9px] font-bold ${color.badge} px-2 py-0.5 rounded-full`}>支持 .pt .pth .onnx .engine .bin</span>
+              <span className={`text-xs font-medium ${color.badge} px-2 py-0.5 rounded-full`}>支持 .pt .pth .onnx .engine .bin</span>
             </motion.button>
           )}
         </div>
@@ -398,19 +398,19 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       </div>
 
       {uploadError && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-3">
-          <AlertCircle size={15} className="text-rose-500 shrink-0" />
-          <p className="text-sm text-rose-600">{uploadError}</p>
-          <button onClick={() => setUploadError(null)} className="ml-auto p-1 hover:bg-rose-100 rounded">
-            <X size={13} className="text-rose-400" />
+        <div className="p-4 rounded-xl flex items-center gap-3" style={{ background: 'var(--danger-bg)', borderColor: 'var(--danger-border)' }}>
+          <AlertCircle size={15} className="shrink-0" style={{ color: 'var(--danger)' }} />
+          <p className="text-sm" style={{ color: 'var(--danger)' }}>{uploadError}</p>
+          <button onClick={() => setUploadError(null)} className="ml-auto p-1 rounded" style={{ background: 'var(--danger-bg)' }}>
+            <X size={13} style={{ color: 'var(--danger)' }} />
           </button>
         </div>
       )}
 
       {uploadSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3">
-          <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
-          <p className="text-sm text-emerald-600">{uploadSuccess}</p>
+        <div className="p-4 rounded-xl flex items-center gap-3" style={{ background: 'var(--success-bg)', borderColor: 'var(--success-border)' }}>
+          <CheckCircle2 size={15} className="shrink-0" style={{ color: 'var(--success)' }} />
+          <p className="text-sm" style={{ color: 'var(--success)' }}>{uploadSuccess}</p>
         </div>
       )}
 
@@ -440,7 +440,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                     <option value={2}>高性能模式 (1.2 m/s)</option>
                     <option value={3}>极速模式 (2.0 m/s)</option>
                   </select>
-                  <p className="text-[10px] text-slate-400 font-medium">更高的速度会增加机械磨损和功耗。</p>
+                  <p className="text-xs text-slate-400 font-medium">更高的速度会增加机械磨损和功耗。</p>
                 </div>
 
                 <div className="space-y-3">
@@ -458,7 +458,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                     />
                     <span className="text-sm font-bold text-indigo-600 mono min-w-[3ch]">{gripForce}N</span>
                   </div>
-                  <p className="text-[10px] text-slate-400 font-medium">建议范围 20N ~ 80N，过高可能损坏工件。</p>
+                  <p className="text-xs text-slate-400 font-medium">建议范围 20N ~ 80N，过高可能损坏工件。</p>
                 </div>
               </div>
 
@@ -534,10 +534,10 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
               )}
             </div>
 
-            <div className="mt-5 p-4 bg-amber-50/80 border border-amber-200/80 rounded-xl flex items-start gap-3">
-              <AlertCircle size={15} className="text-amber-500 mt-0.5 shrink-0" />
-              <div className="text-xs text-amber-700/80 leading-relaxed">
-                <span className="font-bold text-amber-800">上传须知：</span>
+            <div className="mt-5 p-4 rounded-xl flex items-start gap-3" style={{ background: 'var(--warning-bg)', borderColor: 'var(--warning-border)' }}>
+              <AlertCircle size={15} className="mt-0.5 shrink-0" style={{ color: 'var(--warning)' }} />
+              <div className="text-xs leading-relaxed" style={{ color: 'var(--warning)' }}>
+                <span className="font-bold">上传须知：</span>
                 仅支持 <span className="font-mono font-bold">.pt</span>、<span className="font-mono font-bold">.pth</span>、<span className="font-mono font-bold">.onnx</span>、<span className="font-mono font-bold">.engine</span>、<span className="font-mono font-bold">.bin</span> 格式。上传后自动保存到模型数据库，激活后将在检测/分割任务中生效。
               </div>
             </div>
@@ -639,14 +639,14 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                   <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
                     <div>
                       <div className="text-xs font-semibold text-slate-700">浏览器通知</div>
-                      <div className="text-[10px] text-slate-400">任务完成时接收浏览器通知</div>
+                      <div className="text-xs text-slate-400">任务完成时接收浏览器通知</div>
                     </div>
                     <input type="checkbox" id="browserNotif" className="w-4 h-4 accent-indigo-600" />
                   </label>
                   <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
                     <div>
                       <div className="text-xs font-semibold text-slate-700">任务完成提示音</div>
-                      <div className="text-[10px] text-slate-400">任务完成时播放提示音</div>
+                      <div className="text-xs text-slate-400">任务完成时播放提示音</div>
                     </div>
                     <input type="checkbox" id="soundNotif" defaultChecked className="w-4 h-4 accent-indigo-600" />
                   </label>
@@ -661,17 +661,17 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                 </div>
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">当前密码</label>
+                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">当前密码</label>
                     <input type="password" placeholder="请输入当前密码"
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">新密码</label>
+                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">新密码</label>
                     <input type="password" placeholder="请输入新密码"
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">确认新密码</label>
+                    <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">确认新密码</label>
                     <input type="password" placeholder="请再次输入新密码"
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400" />
                   </div>

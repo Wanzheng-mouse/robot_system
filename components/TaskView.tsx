@@ -24,18 +24,18 @@ interface TaskViewProps {
 }
 
 const TASK_TYPE_MAP: Record<TaskType, { label: string; icon: any; color: string; bg: string }> = {
-  grasp:   { label: '抓取', icon: Package,   color: 'text-indigo-600', bg: 'bg-indigo-50' },
-  place:   { label: '堆叠', icon: Layers,   color: 'text-violet-600', bg: 'bg-violet-50' },
-  inspect: { label: '扫描', icon: Target,  color: 'text-cyan-600',   bg: 'bg-cyan-50' },
-  teach:   { label: '循环', icon: Clock,    color: 'text-amber-600',  bg: 'bg-amber-50' }
+  grasp:   { label: '抓取', icon: Package,   color: 'var(--primary)', bg: 'var(--primary-bg)' },
+  place:   { label: '堆叠', icon: Layers,   color: 'var(--camera-local)', bg: 'var(--camera-local-bg)' },
+  inspect: { label: '扫描', icon: Target,  color: 'var(--accent)',   bg: 'var(--accent-bg)' },
+  teach:   { label: '循环', icon: Clock,    color: 'var(--warning)',  bg: 'var(--warning-bg)' }
 };
 
 const STATUS_MAP: Record<TaskStatus, { label: string; color: string; bg: string; dot: string }> = {
-  pending:   { label: '待执行', color: 'text-slate-600',  bg: 'bg-slate-100 text-slate-600',  dot: 'bg-slate-400' },
-  running:   { label: '执行中', color: 'text-indigo-600',  bg: 'bg-indigo-100 text-indigo-600', dot: 'bg-indigo-500 animate-pulse' },
-  completed: { label: '已完成', color: 'text-emerald-600', bg: 'bg-emerald-100 text-emerald-600', dot: 'bg-emerald-500' },
-  failed:    { label: '已失败', color: 'text-rose-600',   bg: 'bg-rose-100 text-rose-600',    dot: 'bg-rose-500' },
-  paused:    { label: '已暂停', color: 'text-amber-600',  bg: 'bg-amber-100 text-amber-600',  dot: 'bg-amber-500' }
+  pending:   { label: '待执行', color: 'var(--text-muted)',  bg: 'var(--surface)', dot: 'var(--text-muted)' },
+  running:   { label: '执行中', color: 'var(--primary)',  bg: 'var(--primary-bg)', dot: 'var(--primary)' },
+  completed: { label: '已完成', color: 'var(--success)', bg: 'var(--success-bg)', dot: 'var(--success)' },
+  failed:    { label: '已失败', color: 'var(--danger)',   bg: 'var(--danger-bg)',    dot: 'var(--danger)' },
+  paused:    { label: '已暂停', color: 'var(--warning)',  bg: 'var(--warning-bg)',  dot: 'var(--warning)' }
 };
 
 const PRIORITY_MAP: Record<TaskPriority, { label: string; color: string }> = {
@@ -187,11 +187,11 @@ const TaskView: React.FC<TaskViewProps> = ({
 
   // 统计数字
   const statCards = [
-    { label: '总任务', value: stats.total, icon: BarChart2, color: 'text-slate-700', bg: 'bg-slate-50', border: 'border-slate-200' },
-    { label: '待执行', value: stats.pending, icon: Clock, color: 'text-slate-500', bg: 'bg-slate-50', border: 'border-slate-200' },
-    { label: '执行中', value: stats.running, icon: Activity, color: 'text-indigo-600', bg: 'bg-indigo-50', border: 'border-indigo-100' },
-    { label: '已完成', value: stats.completed, icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' },
-    { label: '失败', value: stats.failed, icon: XCircle, color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-100' }
+    { label: '总任务', value: stats.total, icon: BarChart2, color: 'var(--text)', bg: 'var(--surface)', border: 'var(--border)' },
+    { label: '待执行', value: stats.pending, icon: Clock, color: 'var(--text-muted)', bg: 'var(--surface)', border: 'var(--border)' },
+    { label: '执行中', value: stats.running, icon: Activity, color: 'var(--primary)', bg: 'var(--primary-bg)', border: 'var(--primary-border)' },
+    { label: '已完成', value: stats.completed, icon: CheckCircle2, color: 'var(--success)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
+    { label: '失败', value: stats.failed, icon: XCircle, color: 'var(--danger)', bg: 'var(--danger-bg)', border: 'var(--danger-border)' }
   ];
 
   return (
@@ -208,7 +208,7 @@ const TaskView: React.FC<TaskViewProps> = ({
           >
             <div className="flex items-center gap-2 mb-1.5">
               <card.icon size={13} className={card.color} />
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{card.label}</span>
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{card.label}</span>
             </div>
             <p className={`text-2xl font-black ${card.color}`}>{card.value}</p>
           </motion.div>
@@ -227,13 +227,13 @@ const TaskView: React.FC<TaskViewProps> = ({
                 </div>
                 <div>
                   <p className="font-bold text-slate-700 text-sm">发布新任务</p>
-                  <p className="text-[10px] text-slate-400">仅管理员可操作</p>
+                  <p className="text-xs text-slate-400">仅管理员可操作</p>
                 </div>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="p-4 space-y-3">
                 <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-                  <PlusCircle size={14} className="text-indigo-500" />
+                  <PlusCircle size={14} style={{ color: 'var(--primary)' }} />
                   创建新任务
                 </h3>
 
@@ -261,7 +261,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                         }`}
                       >
                         <Icon size={14} />
-                        <span className="text-[10px] font-semibold">{info.label}</span>
+                        <span className="text-xs font-medium">{info.label}</span>
                       </button>
                     );
                   })}
@@ -292,7 +292,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                 <button
                   type="submit"
                   disabled={submitting || isMaintenance}
-                  className="w-full py-2 bg-indigo-600 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ background: 'var(--primary)', color: 'white' }}
                 >
                   {submitting ? <Loader2 size={14} className="animate-spin" /> : <PlusCircle size={14} />}
                   {submitting ? '创建中...' : '创建任务'}
@@ -306,7 +307,7 @@ const TaskView: React.FC<TaskViewProps> = ({
             <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">操作说明</h4>
             <div className="space-y-3">
               {[
-                { icon: PlayCircle, label: '启动任务', desc: '将任务投入执行队列，开始处理', color: 'text-indigo-500' },
+                { icon: PlayCircle, label: '启动任务', desc: '将任务投入执行队列，开始处理', color: 'var(--primary)' },
                 { icon: CheckCircle2, label: '确认完成', desc: '任务执行成功后标记为已完成', color: 'text-emerald-500' },
                 { icon: PauseCircle, label: '暂停任务', desc: '暂停当前运行中的任务', color: 'text-amber-500' },
                 { icon: XCircle, label: '终止任务', desc: '强制终止并标记为失败状态', color: 'text-rose-500' },
@@ -316,7 +317,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                   <op.icon size={14} className={op.color} />
                   <div>
                     <span className="text-xs font-bold text-slate-700">{op.label}</span>
-                    <span className="text-[10px] text-slate-400 ml-2">{op.desc}</span>
+                    <span className="text-xs text-slate-400 ml-2">{op.desc}</span>
                   </div>
                 </div>
               ))}
@@ -342,8 +343,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                   <div className="flex items-start justify-between mb-5">
                     <div>
                       <div className="flex items-center gap-2 mb-2">
-                        <div className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
-                        <span className="text-[10px] font-bold text-indigo-200 uppercase tracking-widest">活动任务</span>
+                        <div className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: 'var(--primary)' }} />
+                        <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--primary-light)' }}>活动任务</span>
                       </div>
                       <h3 className="text-2xl font-black tracking-tight">{currentTask.name}</h3>
                       <div className="flex items-center gap-3 mt-2 text-indigo-200/70 text-xs">
@@ -356,11 +357,11 @@ const TaskView: React.FC<TaskViewProps> = ({
                     </div>
                     <div className="text-right">
                       <div className="text-4xl font-black tabular-nums">{currentTask.progress || 0}%</div>
-                      <div className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest mt-1">执行进度</div>
-                      <div className="w-32 h-1.5 bg-white/10 rounded-full mt-2 overflow-hidden">
+                      <div className="text-xs font-semibold uppercase tracking-wider mt-1" style={{ color: 'var(--primary-light)' }}>执行进度</div>
+                      <div className="w-32 h-1.5 rounded-full mt-2 overflow-hidden" style={{ backgroundColor: 'rgba(255,255,255,0.1)' }}>
                         <div
-                          className="h-full bg-indigo-400 rounded-full transition-all duration-700"
-                          style={{ width: `${currentTask.progress || 0}%` }}
+                          className="h-full rounded-full transition-all duration-700"
+                          style={{ width: `${currentTask.progress || 0}%`, backgroundColor: 'var(--primary-light)' }}
                         />
                       </div>
                     </div>
@@ -370,7 +371,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                     <button
                       onClick={() => handleComplete(currentTask.id)}
                       disabled={isMaintenance}
-                      className="px-6 py-2.5 bg-white text-indigo-900 rounded-xl font-bold hover:bg-indigo-50 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-6 py-2.5 rounded-xl font-bold transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ background: 'white', color: 'var(--primary)' }}
                     >
                       <CheckCircle2 size={16} />
                       {isMaintenance ? '维护中' : '确认完成'}
@@ -378,7 +380,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                     <button
                       onClick={() => handleFail(currentTask.id)}
                       disabled={isMaintenance}
-                      className="px-6 py-2.5 bg-rose-500/80 text-white rounded-xl font-bold hover:bg-rose-600 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-6 py-2.5 rounded-xl font-bold transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ background: 'var(--danger)', color: 'white' }}
                     >
                       <XCircle size={16} />
                       终止
@@ -394,9 +397,9 @@ const TaskView: React.FC<TaskViewProps> = ({
             {/* 列表头部 */}
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2">
-                <ListChecks size={16} className="text-indigo-500" />
+                <ListChecks size={16} style={{ color: 'var(--primary)' }} />
                 <h3 className="font-bold text-slate-700 text-sm">作业队列</h3>
-                <span className="text-[10px] text-slate-400 bg-slate-50 px-2 py-0.5 rounded-full">{total} 条</span>
+                <span className="text-xs text-slate-400 bg-slate-50 px-2 py-0.5 rounded-full">{total} 条</span>
               </div>
               <div className="flex items-center gap-2">
                 {/* 搜索 */}
@@ -418,7 +421,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                 </div>
                 <button
                   onClick={() => setShowFilters(!showFilters)}
-                  className={`p-2 rounded-xl border transition-all ${showFilters ? 'bg-indigo-50 border-indigo-200 text-indigo-600' : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'}`}
+                  className="p-2 rounded-xl border transition-all"
+                  style={showFilters ? { background: 'var(--primary-bg)', borderColor: 'var(--primary-border)', color: 'var(--primary)' } : { background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
                 >
                   <Filter size={14} />
                 </button>
@@ -431,14 +435,14 @@ const TaskView: React.FC<TaskViewProps> = ({
                 <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
                   <button
                     onClick={() => exportTasks('csv')}
-                    className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                    className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
                     title="导出 CSV"
                   >
                     <Download size={11} />CSV
                   </button>
                   <button
                     onClick={() => exportTasks('json')}
-                    className="flex items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-violet-600 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-lg transition-colors"
+                    className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-violet-600 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-lg transition-colors"
                     title="导出 JSON"
                   >
                     <Download size={11} />JSON
@@ -461,7 +465,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                 >
                   {{ all: '全部', pending: '待执行', running: '执行中', completed: '已完成' }[t]}
                   {t !== 'all' && (
-                    <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full ${
+                    <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full ${
                       t === 'pending' ? 'bg-slate-100 text-slate-500' :
                       t === 'running' ? 'bg-indigo-100 text-indigo-600' :
                       'bg-emerald-100 text-emerald-600'
@@ -492,7 +496,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                   {isAdmin && tab === 'all' && (
                     <button
                       onClick={() => setShowCreateForm(true)}
-                      className="mt-4 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-lg text-xs font-semibold hover:bg-indigo-100 transition-colors"
+                      className="mt-4 px-4 py-2 rounded-lg text-xs font-semibold transition-colors"
+                      style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}
                     >
                       创建一个任务
                     </button>
@@ -520,14 +525,14 @@ const TaskView: React.FC<TaskViewProps> = ({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <h4 className="font-bold text-slate-800 truncate">{task.name}</h4>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${statusInfo.bg}`}>
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${statusInfo.bg}`}>
                               {statusInfo.label}
                             </span>
                             {task.priority === 'high' && (
-                              <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 rounded text-[9px] font-black">高优先</span>
+                              <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 rounded text-xs font-semibold">高优先</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-400 font-medium">
+                          <div className="flex items-center gap-3 mt-1 text-xs text-slate-400 font-medium">
                             <span>{typeInfo.label}</span>
                             <div className="w-1 h-1 rounded-full bg-slate-200" />
                             <span>{task.target}</span>
@@ -541,7 +546,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                             )}
                           </div>
                           {task.error_msg && (
-                            <p className="text-[10px] text-rose-500 mt-1 flex items-center gap-1">
+                            <p className="text-xs text-rose-500 mt-1 flex items-center gap-1">
                               <AlertCircle size={10} /> {task.error_msg}
                             </p>
                           )}
@@ -550,13 +555,13 @@ const TaskView: React.FC<TaskViewProps> = ({
                         {/* 进度条（运行中） */}
                         {isRunning && (
                           <div className="w-24 shrink-0">
-                            <div className="flex justify-between text-[9px] text-slate-400 mb-1">
-                              <span>进度</span><span className="font-black text-indigo-600">{task.progress}%</span>
+                            <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
+                              <span>进度</span><span className="font-black" style={{ color: 'var(--primary)' }}>{task.progress}%</span>
                             </div>
-                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border)' }}>
                               <div
-                                className="h-full bg-indigo-500 rounded-full transition-all duration-500"
-                                style={{ width: `${task.progress}%` }}
+                                className="h-full rounded-full transition-all duration-500"
+                                style={{ width: `${task.progress}%`, backgroundColor: 'var(--primary)' }}
                               />
                             </div>
                           </div>
@@ -570,14 +575,18 @@ const TaskView: React.FC<TaskViewProps> = ({
                                 onClick={() => handleStart(task.id)}
                                 disabled={isMaintenance}
                                 title="启动"
-                                className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                                className="p-1.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                                style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}
                               >
                                 <PlayCircle size={14} />
                               </button>
                               <button
                                 onClick={() => setDeleteConfirm(task.id)}
                                 title="删除"
-                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all"
+                                className="p-1.5 rounded-lg transition-all"
+                                style={{ color: 'var(--text-muted)' }}
+                                onMouseEnter={e => { e.currentTarget.style.background = 'var(--danger-bg)'; e.currentTarget.style.color = 'var(--danger)'; }}
+                                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                               >
                                 <Trash2 size={14} />
                               </button>
@@ -589,7 +598,8 @@ const TaskView: React.FC<TaskViewProps> = ({
                                 onClick={() => handleComplete(task.id)}
                                 disabled={isMaintenance}
                                 title="确认完成"
-                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-all disabled:opacity-40"
+                                className="p-1.5 rounded-lg transition-all disabled:opacity-40"
+                                style={{ background: 'var(--success-bg)', color: 'var(--success)' }}
                               >
                                 <CheckCircle2 size={14} />
                               </button>
@@ -597,7 +607,10 @@ const TaskView: React.FC<TaskViewProps> = ({
                                 onClick={() => handleFail(task.id)}
                                 disabled={isMaintenance}
                                 title="终止"
-                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all"
+                                className="p-1.5 rounded-lg transition-all"
+                                style={{ color: 'var(--text-muted)' }}
+                                onMouseEnter={e => { e.currentTarget.style.background = 'var(--danger-bg)'; e.currentTarget.style.color = 'var(--danger)'; }}
+                                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                               >
                                 <XCircle size={14} />
                               </button>
@@ -607,7 +620,10 @@ const TaskView: React.FC<TaskViewProps> = ({
                             <button
                               onClick={() => setDeleteConfirm(task.id)}
                               title="删除"
-                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all"
+                              className="p-1.5 rounded-lg transition-all"
+                              style={{ color: 'var(--text-muted)' }}
+                              onMouseEnter={e => { e.currentTarget.style.background = 'var(--danger-bg)'; e.currentTarget.style.color = 'var(--danger)'; }}
+                              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                             >
                               <Trash2 size={14} />
                             </button>

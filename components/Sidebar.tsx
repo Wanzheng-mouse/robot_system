@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -75,40 +74,86 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
   };
 
   return (
-    <aside className="w-56 bg-gradient-to-b from-slate-900 to-slate-950 text-slate-300 flex flex-col shrink-0 border-r border-slate-800/50">
+    <aside
+      className="w-56 flex flex-col shrink-0 border-r"
+      style={{
+        background: 'linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-end) 100%)',
+        borderColor: 'var(--sidebar-border)'
+      }}
+    >
       {/* 标志部分 */}
-      <div className="px-5 py-6 border-b border-slate-800/60">
+      <div className="px-5 py-6 border-b" style={{ borderColor: 'var(--sidebar-border)' }}>
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-500/25">
+          <div
+            className="w-12 h-12 rounded-xl flex items-center justify-center"
+            style={{
+              background: 'linear-gradient(135deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
+              boxShadow: '0 0 20px var(--sidebar-glow)'
+            }}
+          >
             <Hexagon className="text-white" size={24} />
           </div>
           <div>
-            <h1 className="text-white text-[28px] font-black tracking-tight leading-none italic">IPRIS</h1>
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest mt-0.5">机械臂抓取系统</p>
+            <h1
+              className="text-white text-[28px] font-black tracking-tight leading-none italic"
+              style={{ fontFamily: 'var(--font-heading)' }}
+            >
+              IPRIS
+            </h1>
+            <p
+              className="text-[11px] font-semibold uppercase tracking-widest mt-0.5"
+              style={{ color: 'var(--sidebar-text)' }}
+            >
+              机械臂抓取系统
+            </p>
           </div>
         </div>
       </div>
 
       {/* 导航菜单 */}
       <nav className="flex-1 px-3 py-5 space-y-1">
-        <p className="text-[9px] font-bold text-slate-600 uppercase tracking-widest px-4 mb-3">导航菜单</p>
+        <p
+          className="text-[9px] font-bold uppercase tracking-widest px-4 mb-3"
+          style={{ color: 'rgba(255,255,255,0.25)' }}
+        >
+          导航菜单
+        </p>
         {filteredItems.map((item) => {
           const isActive = activeTab === item.key;
 
-          // 系统配置菜单（保持原有逻辑）
+          // 系统配置菜单
           if (item.key === 'config') {
             return (
               <div key={item.key} className="space-y-0.5">
                 <button
                   onClick={handleConfigClick}
-                  className={`w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative ${
-                    isActive
-                      ? 'bg-gradient-to-r from-indigo-600/80 to-indigo-700/80 text-white shadow-md shadow-indigo-900/30'
-                      : 'hover:bg-slate-800/50 text-slate-400 hover:text-slate-100'
-                  }`}
+                  className="w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative"
+                  style={isActive ? {
+                    background: 'linear-gradient(90deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
+                    boxShadow: '0 0 16px var(--sidebar-glow)',
+                    color: 'white'
+                  } : {
+                    background: 'transparent',
+                    color: 'var(--sidebar-text)'
+                  }}
+                  onMouseEnter={e => {
+                    if (!isActive) {
+                      e.currentTarget.style.background = 'rgba(124, 58, 237, 0.1)';
+                      e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+                    }
+                  }}
+                  onMouseLeave={e => {
+                    if (!isActive) {
+                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.color = 'var(--sidebar-text)';
+                    }
+                  }}
                 >
                   {isActive && (
-                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-indigo-400 rounded-full shadow-lg shadow-indigo-400/50" />
+                    <div
+                      className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 rounded-full"
+                      style={{ background: 'var(--sidebar-accent)', boxShadow: '0 0 8px var(--sidebar-accent)' }}
+                    />
                   )}
                   <item.icon
                     size={20}
@@ -117,24 +162,40 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
                   <span className="text-[15px] font-medium tracking-wide flex-1 text-left">{item.label}</span>
                   <ChevronDown
                     size={14}
-                    className={`text-slate-500 group-hover:text-slate-300 transition-transform duration-200 ${isConfigExpanded ? 'rotate-180' : ''}`}
+                    className="text-slate-500 group-hover:text-slate-300 transition-transform duration-200"
+                    style={{ transform: isConfigExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                   />
                 </button>
 
                 {/* 二级菜单 */}
                 {isConfigExpanded && (
-                  <div className="ml-4 pl-3 border-l border-slate-800 space-y-0.5 overflow-hidden">
+                  <div className="ml-4 pl-3 border-l space-y-0.5 overflow-hidden" style={{ borderColor: 'rgba(124,58,237,0.12)' }}>
                     {configSubItems.map((sub) => {
                       const isSubActive = isActive && activeConfigSub === sub.key;
                       return (
                         <button
                           key={sub.key}
                           onClick={() => handleConfigSubClick(sub.key)}
-                          className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg transition-all duration-150 group ${
-                            isSubActive
-                              ? 'bg-indigo-600/30 text-indigo-300'
-                              : 'text-slate-500 hover:bg-slate-800/40 hover:text-slate-200'
-                          }`}
+                          className="w-full flex items-center gap-2 px-4 py-3 rounded-lg transition-all duration-150 group"
+                          style={isSubActive ? {
+                            background: 'rgba(124,58,237,0.25)',
+                            color: '#A78BFA'
+                          } : {
+                            background: 'transparent',
+                            color: 'var(--sidebar-text)'
+                          }}
+                          onMouseEnter={e => {
+                            if (!isSubActive) {
+                              e.currentTarget.style.background = 'rgba(124,58,237,0.1)';
+                              e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+                            }
+                          }}
+                          onMouseLeave={e => {
+                            if (!isSubActive) {
+                              e.currentTarget.style.background = 'transparent';
+                              e.currentTarget.style.color = 'var(--sidebar-text)';
+                            }
+                          }}
                         >
                           <sub.icon
                             size={16}
@@ -150,20 +211,39 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
             );
           }
 
-          // 可视化监控菜单（视频监控/算法监控子菜单）
+          // 可视化监控菜单
           if (item.key === 'monitor') {
             return (
               <div key={item.key} className="space-y-0.5">
                 <button
                   onClick={handleMonitorClick}
-                  className={`w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative ${
-                    isActive
-                      ? 'bg-gradient-to-r from-indigo-600/80 to-indigo-700/80 text-white shadow-md shadow-indigo-900/30'
-                      : 'hover:bg-slate-800/50 text-slate-400 hover:text-slate-100'
-                  }`}
+                  className="w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative"
+                  style={isActive ? {
+                    background: 'linear-gradient(90deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
+                    boxShadow: '0 0 16px var(--sidebar-glow)',
+                    color: 'white'
+                  } : {
+                    background: 'transparent',
+                    color: 'var(--sidebar-text)'
+                  }}
+                  onMouseEnter={e => {
+                    if (!isActive) {
+                      e.currentTarget.style.background = 'rgba(124, 58, 237, 0.1)';
+                      e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+                    }
+                  }}
+                  onMouseLeave={e => {
+                    if (!isActive) {
+                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.color = 'var(--sidebar-text)';
+                    }
+                  }}
                 >
                   {isActive && (
-                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-indigo-400 rounded-full shadow-lg shadow-indigo-400/50" />
+                    <div
+                      className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 rounded-full"
+                      style={{ background: 'var(--sidebar-accent)', boxShadow: '0 0 8px var(--sidebar-accent)' }}
+                    />
                   )}
                   <item.icon
                     size={20}
@@ -172,24 +252,40 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
                   <span className="text-[15px] font-medium tracking-wide flex-1 text-left">{item.label}</span>
                   <ChevronDown
                     size={14}
-                    className={`text-slate-500 group-hover:text-slate-300 transition-transform duration-200 ${isMonitorExpanded ? 'rotate-180' : ''}`}
+                    className="text-slate-500 group-hover:text-slate-300 transition-transform duration-200"
+                    style={{ transform: isMonitorExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                   />
                 </button>
 
                 {/* 二级菜单 */}
                 {isMonitorExpanded && (
-                  <div className="ml-4 pl-3 border-l border-slate-800 space-y-0.5 overflow-hidden">
+                  <div className="ml-4 pl-3 border-l space-y-0.5 overflow-hidden" style={{ borderColor: 'rgba(124,58,237,0.12)' }}>
                     {monitorSubItems.map((sub) => {
                       const isSubActive = isActive && activeMonitorSub === sub.key;
                       return (
                         <button
                           key={sub.key}
                           onClick={() => handleMonitorSubClick(sub.key)}
-                          className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg transition-all duration-150 group ${
-                            isSubActive
-                              ? 'bg-indigo-600/30 text-indigo-300'
-                              : 'text-slate-500 hover:bg-slate-800/40 hover:text-slate-200'
-                          }`}
+                          className="w-full flex items-center gap-2 px-4 py-3 rounded-lg transition-all duration-150 group"
+                          style={isSubActive ? {
+                            background: 'rgba(124,58,237,0.25)',
+                            color: '#A78BFA'
+                          } : {
+                            background: 'transparent',
+                            color: 'var(--sidebar-text)'
+                          }}
+                          onMouseEnter={e => {
+                            if (!isSubActive) {
+                              e.currentTarget.style.background = 'rgba(124,58,237,0.1)';
+                              e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+                            }
+                          }}
+                          onMouseLeave={e => {
+                            if (!isSubActive) {
+                              e.currentTarget.style.background = 'transparent';
+                              e.currentTarget.style.color = 'var(--sidebar-text)';
+                            }
+                          }}
                         >
                           <sub.icon
                             size={16}
@@ -205,18 +301,38 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
             );
           }
 
+          // 普通菜单项
           return (
             <button
               key={item.key}
               onClick={() => onTabChange(item.key as TabKey)}
-              className={`w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative ${
-                isActive
-                  ? 'bg-gradient-to-r from-indigo-600/80 to-indigo-700/80 text-white shadow-md shadow-indigo-900/30'
-                  : 'hover:bg-slate-800/50 text-slate-400 hover:text-slate-100'
-              }`}
+              className="w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative"
+              style={isActive ? {
+                background: 'linear-gradient(90deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
+                boxShadow: '0 0 16px var(--sidebar-glow)',
+                color: 'white'
+              } : {
+                background: 'transparent',
+                color: 'var(--sidebar-text)'
+              }}
+              onMouseEnter={e => {
+                if (!isActive) {
+                  e.currentTarget.style.background = 'rgba(124, 58, 237, 0.1)';
+                  e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+                }
+              }}
+              onMouseLeave={e => {
+                if (!isActive) {
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.color = 'var(--sidebar-text)';
+                }
+              }}
             >
               {isActive && (
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-indigo-400 rounded-full shadow-lg shadow-indigo-400/50" />
+                <div
+                  className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 rounded-full"
+                  style={{ background: 'var(--sidebar-accent)', boxShadow: '0 0 8px var(--sidebar-accent)' }}
+                />
               )}
               <item.icon
                 size={20}
@@ -227,7 +343,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
           );
         })}
       </nav>
-
     </aside>
   );
 };

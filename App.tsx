@@ -285,32 +285,32 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-6">
-            <button className="p-2 text-slate-400 hover:text-indigo-600 transition-colors relative">
+            <button className="p-2 transition-colors relative" style={{ color: 'var(--text-muted)' }} onMouseEnter={e => (e.currentTarget.style.color = 'var(--primary)')} onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>
               <Bell size={20} />
               <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-white" />
             </button>
 
             {/* 系统指标 - 全局显示 */}
-            <div className="flex items-center gap-3 mr-4 pr-4 border-r border-slate-200">
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-lg border border-indigo-200">
-                <Activity size={12} className="text-indigo-500" />
-                <span className="text-[8px] font-bold text-indigo-600 leading-none">CPU</span>
-                <span className="text-[10px] font-black text-indigo-700 leading-none">{systemStatus.cpu}%</span>
+            <div className="flex items-center gap-3 mr-4 pr-4 border-r" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border" style={{ background: 'var(--metric-cpu-bg)', borderColor: 'var(--metric-cpu)', borderWidth: 1, borderStyle: 'solid' }}>
+                <Activity size={12} style={{ color: 'var(--metric-cpu)' }} />
+                <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color: 'var(--metric-cpu)' }}>CPU</span>
+                <span className="text-[10px] font-black leading-none" style={{ color: 'var(--metric-cpu)' }}>{systemStatus.cpu}%</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-violet-50 to-violet-100 rounded-lg border border-violet-200">
-                <Cpu size={12} className="text-violet-500" />
-                <span className="text-[8px] font-bold text-violet-600 leading-none">内存</span>
-                <span className="text-[10px] font-black text-violet-700 leading-none">{systemStatus.memory}%</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border" style={{ background: 'var(--metric-memory-bg)', borderColor: 'var(--metric-memory)', borderWidth: 1, borderStyle: 'solid' }}>
+                <Cpu size={12} style={{ color: 'var(--metric-memory)' }} />
+                <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color: 'var(--metric-memory)' }}>内存</span>
+                <span className="text-[10px] font-black leading-none" style={{ color: 'var(--metric-memory)' }}>{systemStatus.memory}%</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-emerald-50 to-emerald-100 rounded-lg border border-emerald-200">
-                <Box size={12} className="text-emerald-500" />
-                <span className="text-[8px] font-bold text-emerald-600 leading-none">GPU</span>
-                <span className="text-[10px] font-black text-emerald-700 leading-none">{systemStatus.gpu}%</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border" style={{ background: 'var(--metric-gpu-bg)', borderColor: 'var(--metric-gpu)', borderWidth: 1, borderStyle: 'solid' }}>
+                <Box size={12} style={{ color: 'var(--metric-gpu)' }} />
+                <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color: 'var(--metric-gpu)' }}>GPU</span>
+                <span className="text-[10px] font-black leading-none" style={{ color: 'var(--metric-gpu)' }}>{systemStatus.gpu}%</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-rose-50 to-rose-100 rounded-lg border border-rose-200">
-                <Thermometer size={12} className="text-rose-500" />
-                <span className="text-[8px] font-bold text-rose-600 leading-none">温度</span>
-                <span className="text-[10px] font-black text-rose-700 leading-none">{systemStatus.temp}°C</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border" style={{ background: 'var(--metric-temp-bg)', borderColor: 'var(--metric-temp)', borderWidth: 1, borderStyle: 'solid' }}>
+                <Thermometer size={12} style={{ color: 'var(--metric-temp)' }} />
+                <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color: 'var(--metric-temp)' }}>温度</span>
+                <span className="text-[10px] font-black leading-none" style={{ color: 'var(--metric-temp)' }}>{systemStatus.temp}°C</span>
               </div>
             </div>
 
@@ -323,11 +323,9 @@ const App: React.FC = () => {
                       : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80'
                   }`}
                 >
-                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold ${
-                    user.role === 'admin' ? 'bg-indigo-600' :
-                    user.role === 'operator' ? 'bg-emerald-600' :
-                    'bg-amber-600'
-                  }`}>
+                  <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                    style={{ background: user.role === 'admin' ? 'var(--role-admin)' : user.role === 'operator' ? 'var(--role-operator)' : 'var(--role-engineer)' }}
+                  >
                     {userInitial}
                   </div>
                   <div className="flex flex-col items-start leading-none">

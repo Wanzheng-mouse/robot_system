@@ -25,6 +25,7 @@ const STEPS = [
   { key: 'generate', label: '生成位姿', icon: Zap, desc: '自动计算采集位姿' },
   { key: 'preview', label: '预览位姿', icon: Eye, desc: '确认位姿分布' },
   { key: 'collect', label: '开始采集', icon: Camera, desc: '执行数据采集' },
+  { key: 'cluster', label: '图像聚类', icon: Grid3X3, desc: '相似图像分组' },
   { key: 'annotate', label: '自动标注', icon: Wand2, desc: 'SAM自动标注' },
 ];
 
@@ -124,6 +125,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     outputPath?: string;
   }[]>([]);
   const [isAnnotating, setIsAnnotating] = useState(false);
+  const [isClustering, setIsClustering] = useState(false);
+  const [clusterProgress, setClusterProgress] = useState(0);
+  const [clusterResult, setClusterResult] = useState<{centerCount: number, simGroups: number} | null>(null);
+  const [clusterParams, setClusterParams] = useState({
+    t1: 0.6,
+    t2: 0.95,
+    t3: 0.90,
+    t4: 0.60
+  });
   const [annotationProgress, setAnnotationProgress] = useState(0);
   const [annotationMethod, setAnnotationMethod] = useState<'SAM' | 'GrabCut'>('SAM');
   const [annotationFormat, setAnnotationFormat] = useState<'OBB' | 'HBB'>('OBB');
@@ -360,6 +370,44 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: '用户停止' }
         : s
     ));
+  };
+
+  // 开始聚类
+  const startClustering = async () => {
+    if (!sessions.some(s => s.status === 'completed')) return;
+
+    setIsClustering(true);
+    setClusterProgress(0);
+    setClusterResult(null);
+
+    const progressInterval = setInterval(() => {
+      setClusterProgress(prev => Math.min(prev + 10, 90));
+    }, 500);
+
+    try {
+      const res = await fetch('/api/template/cluster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folder: `E:/robot/robot_system/datasets/${templateName}/raw`,
+          ...clusterParams
+        })
+      });
+      const data = await res.json();
+
+      clearInterval(progressInterval);
+
+      if (data.success) {
+        setClusterProgress(100);
+        setClusterResult({ centerCount: data.centerCount, simGroups: data.simGroups });
+      } else {
+        console.error('聚类失败:', data.message);
+      }
+    } catch (e) {
+      console.error('聚类请求失败', e);
+    } finally {
+      setIsClustering(false);
+    }
   };
 
   // 自动标注：调用后端 SAM 自动标注接口
@@ -1536,20 +1584,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               </div>
             </div>
 
-            {/* 前往自动标注 */}
-            {sessions.some(s => s.status === 'completed') && (
-              <button
-                onClick={() => {
-                  detectAnnotationDataset();
-                  setCurrentStep('annotate');
-                }}
-                className="w-full py-3 bg-violet-500 text-white hover:bg-violet-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
-              >
-                <Wand2 size={18} />
-                前往自动标注
-                <ChevronRight size={18} />
-              </button>
-            )}
+            {/* 前往聚类（开发阶段直接显示） */}
+            <button
+              onClick={() => setCurrentStep('cluster')}
+              className="w-full py-3 bg-violet-500 text-white hover:bg-violet-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+            >
+              <Grid3X3 size={18} />
+              前往聚类
+              <ChevronRight size={18} />
+            </button>
 
             {/* 引导提示 */}
             <div className="bg-indigo-50/60 border border-indigo-200/50 rounded-xl p-4">
@@ -1577,7 +1620,139 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         </div>
       )}
 
-      {/* 步骤6：自动标注 */}
+      {/* 步骤6：图像聚类 */}
+      {currentStep === 'cluster' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* 左侧：聚类说明 */}
+          <div className="lg:col-span-2 bg-white/95 rounded-2xl border border-slate-300/50 p-6">
+            <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <Grid3X3 size={20} className="text-violet-500" />
+              图像聚类
+            </h3>
+            <p className="text-slate-600 text-sm mb-4">
+              对采集的图像进行相似性聚类，自动将相似图像分组，便于后续标注处理。
+            </p>
+
+            {/* 聚类参数（可修改） */}
+            <div className="bg-slate-50 rounded-xl p-4 mb-4">
+              <h4 className="text-sm font-medium text-slate-700 mb-3">聚类参数</h4>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-500 shrink-0">t1 粗类心:</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={clusterParams.t1}
+                    onChange={(e) => setClusterParams(p => ({...p, t1: parseFloat(e.target.value) || 0}))}
+                    className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-violet-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-500 shrink-0">t2 灰度:</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={clusterParams.t2}
+                    onChange={(e) => setClusterParams(p => ({...p, t2: parseFloat(e.target.value) || 0}))}
+                    className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-violet-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-500 shrink-0">t3 曲线:</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={clusterParams.t3}
+                    onChange={(e) => setClusterParams(p => ({...p, t3: parseFloat(e.target.value) || 0}))}
+                    className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-violet-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-500 shrink-0">t4 精类心:</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={clusterParams.t4}
+                    onChange={(e) => setClusterParams(p => ({...p, t4: parseFloat(e.target.value) || 0}))}
+                    className="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-violet-400"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-2">参数范围: 0 ~ 1，数值越大聚类越严格</p>
+            </div>
+
+            {/* 聚类结果预览 */}
+            {clusterResult && (
+              <div className="bg-emerald-50 rounded-xl p-4">
+                <h4 className="text-sm font-medium text-emerald-700 mb-2">聚类结果</h4>
+                <div className="text-xs text-emerald-600">
+                  <p>类心数量: {clusterResult.centerCount}</p>
+                  <p>分组数量: {clusterResult.simGroups}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 右侧：控制面板 */}
+          <div className="space-y-4">
+            {/* 开始聚类按钮 */}
+            <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
+              <h4 className="text-sm font-medium text-slate-700 mb-3">聚类控制</h4>
+              <button
+                onClick={startClustering}
+                disabled={isClustering}
+                className="w-full py-3 bg-violet-600 text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+              >
+                {isClustering ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    聚类中... {clusterProgress}%
+                  </>
+                ) : (
+                  <>
+                    <Grid3X3 size={18} />
+                    开始聚类
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* 前往自动标注按钮 */}
+            {clusterResult && (
+              <button
+                onClick={() => {
+                  detectAnnotationDataset();
+                  setCurrentStep('annotate');
+                }}
+                className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+              >
+                <Wand2 size={18} />
+                前往自动标注
+                <ChevronRight size={18} />
+              </button>
+            )}
+
+            {/* 返回按钮 */}
+            <button
+              onClick={() => setCurrentStep('collect')}
+              className="w-full py-2.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
+            >
+              <ChevronLeft size={16} />
+              返回采集
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 步骤7：自动标注 */}
       {currentStep === 'annotate' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-4">
