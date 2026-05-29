@@ -10,7 +10,7 @@ router.get('/robot/status', async (req, res) => {
 
     const checkScript = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 
 robot = RobotClient(ip='192.168.58.4')
@@ -61,7 +61,7 @@ router.post('/robot/emergency-stop', async (req, res) => {
 
     const stopScript = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 
 robot = RobotClient(ip='192.168.58.4')
@@ -116,7 +116,7 @@ router.get('/robot/joints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -149,7 +149,7 @@ router.get('/robot/tcp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -183,7 +183,7 @@ router.post('/robot/move_joints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -212,7 +212,7 @@ router.post('/robot/move_tcp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -240,7 +240,7 @@ router.get('/robot/waypoints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 import json
 robot = RobotClient(ip='192.168.58.4')
@@ -277,7 +277,7 @@ router.post('/robot/waypoints', async (req, res) => {
     const tcpStr = tcp ? tcp.join(',') : '0,0,0,0,0,0';
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -311,7 +311,7 @@ router.post('/robot/execute_trajectory', async (req, res) => {
     const idsStr = JSON.stringify(waypointIds || []);
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 import json
 robot = RobotClient(ip='192.168.58.4')
@@ -341,7 +341,7 @@ router.post('/robot/grasp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -370,7 +370,7 @@ router.post('/robot/place', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot/fairino')
+sys.path.insert(0, r'E:/robot/robot_system/robot')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
