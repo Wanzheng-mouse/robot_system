@@ -56,7 +56,7 @@ pip install ultralytics opencv-python torch
 
 ```bash
 cd backend
-npm run dev
+npm run start
 ```
 
 后端服务运行在 http://localhost:3000
@@ -101,7 +101,7 @@ git push origin main
 | **后端代码** | Express 路由、数据库模型、服务 |
 | **算法代码** | YOLO 检测、目标选择、图像分割（不含 ultralytics 包） |
 | **配置文件** | package.json、tsconfig.json、Vite 配置等 |
-| **文档** | README.md、USER_MANUAL.md |
+| **文档** | README.md、user-manual.md |
 
 ### ❌ 不上传的内容（本地安装）
 

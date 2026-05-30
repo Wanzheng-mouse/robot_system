@@ -47,8 +47,8 @@ robot_system/                    # 项目根目录
 │   └── useLogLogic.ts        # 日志获取与筛选
 │
 ├── docs/                       # ✅ 文档目录
-│   ├── USER_MANUAL.md         # 用户使用手册
-│   └── GIT_GUIDE.md           # Git 协作指南
+│   ├── user-manual.md         # 用户使用手册
+│   └── git-guide.md           # Git 协作指南
 │
 ├── backend/                   # ✅ Express.js 后端服务
 │   ├── server.ts              # Express 主入口（中间件 + 路由）
@@ -269,12 +269,12 @@ pip install ultralytics opencv-python torch
 
 | 文档 | 路径 | 说明 |
 |------|------|------|
-| 用户手册 | `docs/USER_MANUAL.md` | 详细功能操作指南 |
-| Git 协作指南 | `docs/GIT_GUIDE.md` | 多电脑同步操作说明 |
+| 用户手册 | `docs/user-manual.md` | 详细功能操作指南 |
+| Git 协作指南 | `docs/git-guide.md` | 多电脑同步操作说明 |
 | 相机视频流 | `docs/camera-streaming.md` | 视频流架构与实现详解 |
 | 分割算法 | `docs/segmentation-algorithm.md` | SAM/GrabCut 分割算法说明 |
-| 模板库模块 | `docs/TEMPLATE_BUILDER.md` | TemplateBuilder 技术文档 |
-| 自动标注方案 | `docs/AUTO_ANNOTATION.md` | 基于 SAM 的 YOLO 数据集标注 |
+| 模板库模块 | `docs/template-builder.md` | TemplateBuilder 技术文档 |
+| 自动标注方案 | `docs/auto-annotation.md` | 基于 SAM 的 YOLO 数据集标注 |
 | README | `README.md` | 项目概览和技术栈 |
 | 组件文档 | `docs/components/` | 各页面组件详细技术文档 |
 

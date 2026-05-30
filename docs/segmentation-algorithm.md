@@ -227,3 +227,12 @@ algorithm/weights/SAM/sam3.pt
 | 复杂形状 | 优秀 | 一般 |
 | 实时性 | 较差 | 良好 |
 | 批量处理 | 支持 | 支持 |
+
+---
+
+## 九、相关文档
+
+| 文档 | 路径 | 说明 |
+|------|------|------|
+| 自动标注方案 | `docs/auto-annotation.md` | 基于 SAM 的 YOLO 数据集自动化标注 |
+| 模板库模块 | `docs/template-builder.md` | TemplateBuilder 技术文档 |

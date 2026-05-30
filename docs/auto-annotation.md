@@ -80,3 +80,12 @@ $$\text{Class\_ID} \quad x_c \quad y_c \quad w \quad h$$
     9. 应用 YOLO 归一化公式生成 (xc, yc, w, h)
     10. 写入 dataset_labels/image_name.txt: "0 xc yc w h"
 11. 标注完成，进入 YOLO 训练阶段
+
+---
+
+## 五、相关文档
+
+| 文档 | 路径 | 说明 |
+|------|------|------|
+| 目标分割算法 | `docs/segmentation-algorithm.md` | SAM/GrabCut 分割算法说明 |
+| 模板库模块 | `docs/template-builder.md` | TemplateBuilder 技术文档 |
