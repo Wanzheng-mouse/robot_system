@@ -8,7 +8,8 @@ from typing import Optional, Tuple, List
 
 # 导入 Robot.py 中的 RPC 类
 try:
-    sys.path.insert(0, r"E:/robot/robot_system/robot/fairino")
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'fairino'))
     from Robot import RPC, RobotStatePkg
 except ImportError as e:
     print(f"导入 Robot.py 失败: {e}")

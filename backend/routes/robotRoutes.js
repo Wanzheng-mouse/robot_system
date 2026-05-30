@@ -1,6 +1,20 @@
 import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// 获取当前文件的目录 (backend/routes/)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// 获取项目根目录 (robot_system/)
+const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
 const router = express.Router();
+
+// 获取 robot 模块路径
+const getRobotPath = () => path.join(PROJECT_ROOT, 'robot');
+// 获取 algorithm/template 模块路径
+const getTemplatePath = () => path.join(PROJECT_ROOT, 'algorithm', 'template');
 
 // GET /api/robot/status
 router.get('/robot/status', async (req, res) => {
@@ -10,7 +24,7 @@ router.get('/robot/status', async (req, res) => {
 
     const checkScript = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 
 robot = RobotClient(ip='192.168.58.4')
@@ -20,7 +34,7 @@ print('CONNECTED' if success else 'DISCONNECTED')
 
     const result = await new Promise((resolve) => {
       const proc = spawn('python', ['-c', checkScript], {
-        cwd: 'E:/robot/robot_system',
+        cwd: PROJECT_ROOT,
         timeout: 5000
       });
 
@@ -61,7 +75,7 @@ router.post('/robot/emergency-stop', async (req, res) => {
 
     const stopScript = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 
 robot = RobotClient(ip='192.168.58.4')
@@ -72,7 +86,7 @@ print(f'RESULT:{success}:{message}')
 
     const result = await new Promise((resolve) => {
       const proc = spawn('python', ['-c', stopScript], {
-        cwd: 'E:/robot/robot_system',
+        cwd: PROJECT_ROOT,
         timeout: 5000
       });
 
@@ -116,7 +130,7 @@ router.get('/robot/joints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -124,7 +138,7 @@ success, joints, msg = robot.get_joint_positions()
 print(f'RESULT:{success}:{joints}:{msg}' if success else f'ERROR:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 5000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -149,7 +163,7 @@ router.get('/robot/tcp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -157,7 +171,7 @@ success, pose, msg = robot.get_tcp_position()
 print(f'RESULT:{success}:{pose}:{msg}' if success else f'ERROR:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 5000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -183,7 +197,7 @@ router.post('/robot/move_joints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -191,7 +205,7 @@ success, msg = robot.move_joints(${j1},${j2},${j3},${j4},${j5},${j6},${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 5000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -212,7 +226,7 @@ router.post('/robot/move_tcp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -220,7 +234,7 @@ success, msg = robot.move_to_position(${x},${y},${z},${rx},${ry},${rz},${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 5000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -240,7 +254,7 @@ router.get('/robot/waypoints', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 import json
 robot = RobotClient(ip='192.168.58.4')
@@ -249,7 +263,7 @@ success, waypoints, msg = robot.load_waypoints()
 print(f'RESULT:{success}:{json.dumps(waypoints)}:{msg}' if success else f'ERROR:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 5000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -277,7 +291,7 @@ router.post('/robot/waypoints', async (req, res) => {
     const tcpStr = tcp ? tcp.join(',') : '0,0,0,0,0,0';
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -289,7 +303,7 @@ success, msg = robot.save_waypoint('${name}')
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 10000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 10000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -311,7 +325,7 @@ router.post('/robot/execute_trajectory', async (req, res) => {
     const idsStr = JSON.stringify(waypointIds || []);
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 import json
 robot = RobotClient(ip='192.168.58.4')
@@ -320,7 +334,7 @@ success, msg = robot.execute_trajectory(${idsStr}, ${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 60000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 60000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -341,7 +355,7 @@ router.post('/robot/grasp', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -349,7 +363,7 @@ success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${grippe
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 30000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -370,7 +384,7 @@ router.post('/robot/place', async (req, res) => {
     const { spawn } = await import('child_process');
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/robot')
+sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='192.168.58.4')
 robot.connect()
@@ -378,7 +392,7 @@ success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed}
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: 'E:/robot/robot_system', timeout: 30000 });
+      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -400,7 +414,7 @@ router.post('/template/cluster', async (req, res) => {
 
     const script = `
 import sys
-sys.path.insert(0, r'E:/robot/robot_system/algorithm/template')
+sys.path.insert(0, r'${getTemplatePath()}')
 from cluster import cluster_images
 cluster_images(r'${folder}', ${t1}, ${t2}, ${t3}, ${t4})
 print('CLUSTER_DONE')
@@ -408,7 +422,7 @@ print('CLUSTER_DONE')
 
     const result = await new Promise((resolve) => {
       const proc = spawn('python', ['-c', script], {
-        cwd: 'E:/robot/robot_system',
+        cwd: PROJECT_ROOT,
         timeout: 120000
       });
       let output = '';

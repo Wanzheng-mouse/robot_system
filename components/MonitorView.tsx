@@ -838,8 +838,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <Video size={18} className="text-white" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-black text-slate-800">视频监控</h3>
-                      <p className="text-[9px] text-slate-400 font-medium">实时画面预览</p>
+                      <h3 className="text-base font-black text-slate-800">视频监控</h3>
+                      <p className="text-xs text-slate-500 font-medium">实时画面预览</p>
                     </div>
                   </div>
                 </div>
@@ -864,14 +864,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
-                          <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">全局相机</span>
-                          <p className="text-[9px] text-slate-400">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
+                          <span className="text-xs font-black text-slate-600 uppercase tracking-wider">全局相机</span>
+                          <p className="text-xs text-slate-400">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition-all text-[10px] font-bold border border-slate-200"
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition-all text-xs font-bold border border-slate-200"
                         >
                           <Webcam size={12} />
                           {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
@@ -886,14 +886,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             >
                               <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
                                 <div className="flex items-center justify-between mb-2">
-                                  <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-emerald-500" />
                                     检测到 {availableCameras.length} 个
                                   </div>
                                   <button
                                     onClick={detectCameras}
                                     disabled={isDetectingCameras}
-                                    className="text-[8px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                                    className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
                                   >
                                     {isDetectingCameras ? '...' : '刷新'}
                                   </button>
@@ -920,15 +920,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                               : 'bg-white hover:bg-emerald-50 text-slate-600 border border-slate-200'
                                         }`}
                                       >
-                                        <Webcam size={10} className={selectedGlobalCamera === camera.index ? 'text-emerald-200' : 'text-slate-400'} />
-                                        <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
-                                        {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
-                                        {camera.type === 'realsense' && <span className="text-[7px] text-violet-500">RealSense</span>}
+                                        <Webcam size={12} className={selectedGlobalCamera === camera.index ? 'text-emerald-200' : 'text-slate-400'} />
+                                        <span className="text-xs font-bold truncate flex-1">{camera.label}</span>
+                                        {isDisabled && <span className="text-xs text-amber-500">被占用</span>}
+                                        {camera.type === 'realsense' && <span className="text-xs text-violet-500">RealSense</span>}
                                       </button>
                                     );
                                   })}
                                   {availableCameras.length === 0 && !isDetectingCameras && (
-                                    <div className="text-center py-3 text-[9px] text-slate-400 font-bold">未检测到相机</div>
+                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">未检测到相机</div>
                                   )}
                                 </div>
                               </div>
@@ -957,7 +957,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         />
                       </div>
                       <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
-                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
+                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-global)' }} />
                           <span>全局相机</span>
                         </div>
@@ -975,14 +975,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
-                          <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">局部相机</span>
-                          <p className="text-[9px] text-slate-400">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
+                          <span className="text-xs font-black text-slate-600 uppercase tracking-wider">局部相机</span>
+                          <p className="text-xs text-slate-400">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 transition-all text-[10px] font-bold border border-slate-200"
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 transition-all text-xs font-bold border border-slate-200"
                         >
                           <Webcam size={12} />
                           {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
@@ -997,14 +997,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             >
                               <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
                                 <div className="flex items-center justify-between mb-2">
-                                  <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-indigo-500" />
                                     检测到 {availableCameras.length} 个
                                   </div>
                                   <button
                                     onClick={detectCameras}
                                     disabled={isDetectingCameras}
-                                    className="text-[8px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
+                                    className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
                                   >
                                     {isDetectingCameras ? '...' : '刷新'}
                                   </button>
@@ -1033,15 +1033,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                               : 'bg-white hover:bg-indigo-50 text-slate-600 border border-slate-200'
                                         }`}
                                       >
-                                        <Webcam size={10} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
-                                        <span className="text-[10px] font-bold truncate flex-1">{camera.label}</span>
-                                        {isDisabled && <span className="text-[7px] text-amber-500">被占用</span>}
-                                        {camera.type === 'realsense' && <span className="text-[7px] text-violet-500">RealSense</span>}
+                                        <Webcam size={12} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
+                                        <span className="text-xs font-bold truncate flex-1">{camera.label}</span>
+                                        {isDisabled && <span className="text-xs text-amber-500">被占用</span>}
+                                        {camera.type === 'realsense' && <span className="text-xs text-violet-500">RealSense</span>}
                                       </button>
                                     );
                                   })}
                                   {availableCameras.length === 0 && !isDetectingCameras && (
-                                    <div className="text-center py-3 text-[9px] text-slate-400 font-bold">未检测到相机</div>
+                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">未检测到相机</div>
                                   )}
                                 </div>
                               </div>
@@ -1070,7 +1070,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         />
                       </div>
                       <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
-                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
+                        <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-local)' }} />
                           <span>局部相机</span>
                         </div>
@@ -1098,24 +1098,24 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-16 -mt-16" />
 
                    <div className="flex items-center justify-between relative z-10">
-                     <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-3">
+                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-3">
                        <Gamepad2 size={14} className="text-indigo-600" /> 示教器
                      </h3>
                      <div className="flex items-center gap-2">
                        {robotConnected === null ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                           <span className="text-[8px] font-black text-amber-600 uppercase tracking-tighter">连接中...</span>
+                           <span className="text-xs font-black text-amber-600 uppercase tracking-tighter">连接中...</span>
                          </>
                        ) : robotConnected ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-                           <span className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">在线</span>
+                           <span className="text-xs font-black text-emerald-600 uppercase tracking-tighter">在线</span>
                          </>
                        ) : (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                           <span className="text-[8px] font-black text-slate-500 uppercase tracking-tighter">离线</span>
+                           <span className="text-xs font-black text-slate-500 uppercase tracking-tighter">离线</span>
                          </>
                        )}
                      </div>
@@ -1130,14 +1130,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
                 <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4">
                   <div className="flex items-center justify-between px-2">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                    <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                       <Activity size={14} className="text-indigo-600" /> 全局相机
                     </h3>
                     <div className="flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                       <button
                         onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-[9px] font-bold uppercase tracking-wider"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-xs font-bold uppercase tracking-wider"
                       >
                         <Webcam size={11} />
                         {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
@@ -1148,14 +1148,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   {showGlobalCameraSelector && (
                     <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-200 shadow-lg">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                        <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                           <Webcam size={12} className="text-indigo-500" />
                           检测到 {availableCameras.length} 个相机
                         </div>
                         <button
                           onClick={detectCameras}
                           disabled={isDetectingCameras}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-[9px] font-bold uppercase tracking-wider transition-all"
+                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
                         >
                           <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
                           {isDetectingCameras ? '检测中...' : '重新检测'}
@@ -1187,13 +1187,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             >
                               <Webcam size={14} className={isUsedByGlobal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
                               <div className="flex-1 min-w-0">
-                                <div className={`text-[11px] font-black truncate flex items-center gap-2 ${isUsedByGlobal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                                <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByGlobal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
                                   {camera.label}
                                   {isDisabled && (
-                                    <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被局部占用</span>
+                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被局部占用</span>
                                   )}
                                 </div>
-                                <div className={`text-[8px] font-bold uppercase tracking-wider ${isUsedByGlobal ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByGlobal ? 'text-indigo-200' : 'text-slate-400'}`}>
                                   {camera.id.slice(0, 8)}
                                 </div>
                               </div>
@@ -1202,7 +1202,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           );
                         })}
                         {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-4 text-[10px] text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
+                          <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
                         )}
                       </div>
                     </div>
@@ -1220,14 +1220,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
                 <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4">
                   <div className="flex items-center justify-between px-2">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                    <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                       <Activity size={14} className="text-indigo-600" /> 局部相机
                     </h3>
                     <div className="flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-indigo-500" />
                       <button
                         onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-[9px] font-bold uppercase tracking-wider"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-xs font-bold uppercase tracking-wider"
                       >
                         <Webcam size={11} />
                         {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
@@ -1238,14 +1238,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   {showLocalCameraSelector && (
                     <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-200 shadow-lg">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                        <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                           <Webcam size={12} className="text-indigo-500" />
                           检测到 {availableCameras.length} 个相机
                         </div>
                         <button
                           onClick={detectCameras}
                           disabled={isDetectingCameras}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-[9px] font-bold uppercase tracking-wider transition-all"
+                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
                         >
                           <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
                           {isDetectingCameras ? '检测中...' : '重新检测'}
@@ -1279,13 +1279,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             >
                               <Webcam size={14} className={isUsedByLocal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
                               <div className="flex-1 min-w-0">
-                                <div className={`text-[11px] font-black truncate flex items-center gap-2 ${isUsedByLocal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                                <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByLocal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
                                   {camera.label}
                                   {isDisabled && (
-                                    <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被全局占用</span>
+                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被全局占用</span>
                                   )}
                                 </div>
-                                <div className={`text-[8px] font-bold uppercase tracking-wider ${isUsedByLocal ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByLocal ? 'text-indigo-200' : 'text-slate-400'}`}>
                                   {camera.id.slice(0, 8)}
                                 </div>
                               </div>
@@ -1294,7 +1294,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           );
                         })}
                         {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-4 text-[10px] text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
+                          <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
                         )}
                       </div>
                     </div>
@@ -1321,11 +1321,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div>
                   <h2 className="text-xl font-black text-slate-800 tracking-tighter uppercase italic leading-none mb-2">算法执行模块结果</h2>
                   <div className="flex items-center gap-4">
-                     <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                     <div className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                         <Boxes size={14} className="text-indigo-400" /> Modular_Sequence
                      </div>
                      <div className="w-1 h-1 rounded-full bg-slate-200" />
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                      <div className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                         <Clock size={14} /> Sync: {(() => {
                           const now = new Date();
                           const utc = now.getTime() + now.getTimezoneOffset() * 60000;
@@ -1342,16 +1342,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
              <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-[50]">
                 <div className="flex flex-col items-start mr-2">
-                   <span className="text-[7px] font-black text-slate-300 uppercase leading-none mb-1.5 tracking-[0.2em]">History</span>
-                   <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
+                   <span className="text-xs font-black text-slate-300 uppercase leading-none mb-1.5 tracking-[0.2em]">History</span>
+                   <span className="text-xs font-black text-slate-600 uppercase">溯源记录</span>
                 </div>
                 
                 <div className="flex items-center gap-3 relative">
                   <div className="relative inline-block">
-                    <span className="text-[7px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
+                    <span className="text-xs font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
                     <button
                       onClick={() => setIsHistoryPanelOpen(!isHistoryPanelOpen)}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[9px] font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100"
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100"
                     >
                       <Calendar size={11} />
                       <span>{selectedDate.split('-').slice(1).join('/')}</span>
@@ -1371,7 +1371,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
                             {activeDates.length === 0 ? (
-                              <div className="px-3 py-4 text-center text-[9px] text-slate-300 font-bold">暂无历史日期</div>
+                              <div className="px-3 py-4 text-center text-xs text-slate-300 font-bold">暂无历史日期</div>
                             ) : (
                               activeDates.map(date => (
                                 <button
@@ -1380,7 +1380,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     setSelectedDate(date);
                                     setIsHistoryPanelOpen(false);
                                   }}
-                                  className={`w-full text-left px-3 py-2 text-[9px] font-black transition-all flex items-center justify-between ${
+                                  className={`w-full text-left px-3 py-2 text-xs font-black transition-all flex items-center justify-between ${
                                     selectedDate === date
                                       ? 'bg-rose-600 text-white'
                                       : 'text-slate-600 hover:bg-rose-50 hover:text-rose-600'
@@ -1403,7 +1403,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className={`bg-slate-50 text-[10px] font-black outline-none px-4 py-2 rounded-xl border cursor-pointer transition-all ${
+                    className={`bg-slate-50 text-xs font-black outline-none px-4 py-2 rounded-xl border cursor-pointer transition-all ${
                       activeDates.includes(selectedDate)
                         ? 'text-rose-600 border-rose-200 bg-rose-50/50'
                         : 'text-indigo-600 border-slate-100 hover:bg-indigo-50'
@@ -1437,10 +1437,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         alt={res.mode}
                       />
                       <div className="absolute top-4 sm:top-6 left-4 sm:left-6 w-10 sm:w-12 h-10 sm:h-12 rounded-2xl bg-black/40 backdrop-blur-3xl border border-white/20 flex flex-col items-center justify-center text-white shadow-2xl">
-                         <span className="text-[6px] sm:text-[8px] font-black opacity-40 leading-none mb-0.5 sm:mb-1">NODE</span>
+                         <span className="text-xs sm:text-sm font-black opacity-40 leading-none mb-0.5 sm:mb-1">NODE</span>
                          <span className="text-sm sm:text-base font-black italic">{idx + 1 < 10 ? `0${idx + 1}` : idx + 1}</span>
                       </div>
-                      <div className={`absolute bottom-4 sm:bottom-6 left-4 sm:left-6 px-3 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-[8px] sm:text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] border backdrop-blur-3xl shadow-xl transition-all ${
+                      <div className={`absolute bottom-4 sm:bottom-6 left-4 sm:left-6 px-3 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] border backdrop-blur-3xl shadow-xl transition-all ${
                         res.status === 'completed' ? 'bg-emerald-500 text-white border-emerald-400' :
                         res.status === 'failed' ? 'bg-red-500 text-white border-red-400' :
                         'bg-slate-800/80 text-slate-500 border-white/5'
@@ -1453,14 +1453,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <div>
                         <div className="flex justify-between items-start mb-3 sm:mb-4">
                            <div>
-                              <h4 className="text-sm sm:text-base md:text-lg font-black text-slate-800 tracking-tighter leading-none mb-1 sm:mb-2 uppercase italic">{res.mode}</h4>
-                              <p className="text-[7px] sm:text-[8px] md:text-[10px] font-black text-indigo-400 uppercase tracking-[0.15em] sm:tracking-[0.2em] md:tracking-[0.3em]">Algorithm_Node</p>
+                              <h4 className="text-base sm:text-lg md:text-xl font-black text-slate-800 tracking-tighter leading-none mb-1 sm:mb-2 uppercase italic">{res.mode}</h4>
+                              <p className="text-xs sm:text-sm md:text-base font-black text-indigo-400 uppercase tracking-[0.15em] sm:tracking-[0.2em] md:tracking-[0.3em]">Algorithm_Node</p>
                            </div>
                            <div className="flex flex-col items-end">
-                              <span className="text-[7px] sm:text-[8px] md:text-[10px] font-black text-slate-400 bg-slate-50 px-1.5 sm:px-2 md:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl border border-slate-100 flex items-center gap-1">
-                                <Clock size={7} className="sm:w-[8px] md:w-[10px]" /> {res.time}
+                              <span className="text-xs sm:text-sm md:text-base font-black text-slate-400 bg-slate-50 px-1.5 sm:px-2 md:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl border border-slate-100 flex items-center gap-1">
+                                <Clock size={10} className="sm:w-[12px] md:w-[14px]" /> {res.time}
                               </span>
-                              <span className="text-[5px] sm:text-[6px] md:text-[8px] font-black text-slate-300 uppercase tracking-tighter mt-0.5 sm:mt-1">Beijing_Time</span>
+                              <span className="text-xs sm:text-xs md:text-sm font-black text-slate-300 uppercase tracking-tighter mt-0.5 sm:mt-1">Beijing_Time</span>
                            </div>
                         </div>
 
@@ -1469,12 +1469,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             ? 'bg-slate-100/50 border-slate-200 text-slate-300'
                             : 'bg-gradient-to-br from-slate-50 to-indigo-50/30 border-indigo-100/80 text-indigo-900 shadow-sm'
                         }`}>
-                           <p className="text-[7px] sm:text-[8px] md:text-[9px] font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] md:tracking-[0.2em] mb-2 sm:mb-3 opacity-40 flex items-center gap-1 sm:gap-1.5">
+                           <p className="text-xs sm:text-sm md:text-base font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] md:tracking-[0.2em] mb-2 sm:mb-3 opacity-40 flex items-center gap-1 sm:gap-1.5">
                              <div className="w-1 h-1 rounded-full bg-current animate-pulse shadow-[0_0_6px_currentColor]" />
                              Metrics
                            </p>
                            {res.status === 'pending' ? (
-                             <p className="text-[8px] sm:text-[9px] md:text-[11px] font-bold italic opacity-50">{res.metric}</p>
+                             <p className="text-sm sm:text-base md:text-lg font-bold italic opacity-50">{res.metric}</p>
                            ) : (
                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 sm:gap-x-4 gap-y-2 sm:gap-y-3">
                                {res.metric.split('|').map((item: string, mIdx: number) => {
@@ -1514,12 +1514,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                  return (
                                   <div key={mIdx} className="flex flex-col gap-1 sm:gap-1.5">
                                     <div className="flex items-center gap-1 sm:gap-1.5">
-                                      <span className="text-[7px] sm:text-[9px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0">
+                                      <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0">
                                         <span className={`w-0.5 sm:w-1 h-0.5 sm:h-1 rounded-full ${dotColor}`} />
                                         {key}
                                       </span>
-                                      <span className="text-[7px] sm:text-[9px] text-slate-300">:</span>
-                                      <span className="text-[8px] sm:text-[10px] font-black text-slate-700 tracking-tight truncate">{value}</span>
+                                      <span className="text-xs sm:text-sm text-slate-300">:</span>
+                                      <span className="text-sm sm:text-base font-black text-slate-700 tracking-tight truncate">{value}</span>
                                     </div>
                                      {isPercent && hasNumber && (
                                        <div className="w-full h-0.5 sm:h-1 bg-slate-100 rounded-full overflow-hidden">
@@ -1540,8 +1540,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       {res.status === 'completed' && (
                         <div className="flex items-center justify-between pt-3 sm:pt-4 md:pt-6 border-t border-slate-50 mt-3 sm:mt-4">
                            <div className="flex items-center gap-2 sm:gap-3 text-emerald-600">
-                              <CheckCircle2 size={14} className="sm:w-[18px]" />
-                              <span className="text-[8px] sm:text-[10px] font-black uppercase tracking-widest">已保存</span>
+                              <CheckCircle2 size={16} className="sm:w-[20px]" />
+                              <span className="text-xs sm:text-sm font-black uppercase tracking-widest">已保存</span>
                            </div>
                            <Maximize2
                              size={16}
