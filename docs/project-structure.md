@@ -271,7 +271,12 @@ pip install ultralytics opencv-python torch
 |------|------|------|
 | 用户手册 | `docs/USER_MANUAL.md` | 详细功能操作指南 |
 | Git 协作指南 | `docs/GIT_GUIDE.md` | 多电脑同步操作说明 |
+| 相机视频流 | `docs/camera-streaming.md` | 视频流架构与实现详解 |
+| 分割算法 | `docs/segmentation-algorithm.md` | SAM/GrabCut 分割算法说明 |
+| 模板库模块 | `docs/TEMPLATE_BUILDER.md` | TemplateBuilder 技术文档 |
+| 自动标注方案 | `docs/AUTO_ANNOTATION.md` | 基于 SAM 的 YOLO 数据集标注 |
 | README | `README.md` | 项目概览和技术栈 |
+| 组件文档 | `docs/components/` | 各页面组件详细技术文档 |
 
 ---
 
