@@ -609,13 +609,11 @@ robot_system/
 
 ### Python 路径配置
 
-**重要**：不同电脑的 Python 环境路径可能不同，需要根据实际情况配置。
-
 #### 涉及的配置文件
 
-| 文件 | 配置项 | 默认路径 |
-|------|--------|----------|
-| `backend/routes/cameraRoutes.js` | `pythonCmd` | `D:\Anaconda\envs\sam\python.exe` |
+| 文件 | 配置项 | 说明 |
+|------|--------|------|
+| `backend/routes/cameraRoutes.js` | `pythonCmd` | 已统一使用 `'python'`（依赖系统 PATH） |
 | `backend/services/cameraService.ts` | `pythonCmd` | 同上 |
 
 #### 如何确认 Python 路径
@@ -625,38 +623,32 @@ robot_system/
 ```bash
 # Windows
 where python
-# 或
-D:\Anaconda\envs\sam\python.exe --version
+python --version
 
 # macOS / Linux
 which python3
 python3 --version
 ```
 
-#### 修改步骤
+#### 推荐的配置方式
 
-1. 打开 `backend/routes/cameraRoutes.js`
-2. 修改第 18 行：
-```javascript
-const pythonCmd = process.platform === 'win32' ? '你的Python路径' : 'python3';
-```
-
-3. 同样修改 `backend/services/cameraService.ts` 中的 `pythonCmd`
-
-#### 推荐：使用环境变量
-
-为避免多电脑协作时路径冲突，建议使用环境变量：
+代码已统一使用 `'python'` 或 `'python3'`，依赖系统 PATH 环境变量：
 
 ```javascript
-const pythonCmd = process.platform === 'win32'
-  ? (process.env.PYTHON_PATH || 'D:\\Anaconda\\envs\\sam\\python.exe')
-  : 'python3';
+const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
 ```
 
-然后在 `.env.local` 或系统环境变量中设置：
+确保你的 Python 路径已在系统 PATH 中，或使用 conda 环境时激活对应环境。
+
+#### 可选：使用环境变量覆盖
+
+如需指定特定 Python 环境，可在 `.env.local` 中设置：
+
 ```
 PYTHON_PATH=D:\Your\Actual\Python\Path\python.exe
 ```
+
+并在代码中读取环境变量（可选）。
 
 ---
 
@@ -664,7 +656,7 @@ PYTHON_PATH=D:\Your\Actual\Python\Path\python.exe
 
 | 症状 | 可能原因 | 解决方案 |
 |------|----------|----------|
-| `/api/cameras` 超时或 ENOENT | Python 路径错误 | 确认 Python 路径正确，检查文件是否存在 |
+| `/api/cameras` 超时或 ENOENT | Python 未安装或不在 PATH | 确认 `python` 命令可用 |
 | 相机列表为空 | OpenCV 未安装 | `pip install opencv-python` |
 | RealSense 未检测到 | pyrealsense2 未安装 | `pip install pyrealsense2` |
 | WebSocket 连接失败 | 后端未启动 | 运行 `npm run server` |

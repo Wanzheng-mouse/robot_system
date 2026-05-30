@@ -698,10 +698,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] font-black text-indigo-200 uppercase tracking-widest">
+                  <span className="text-xs font-black text-indigo-200 uppercase tracking-widest">
                     {taskExecutionMode === 'executing' ? '执行中' : '已暂停'}
                   </span>
-                  <span className="px-2 py-0.5 bg-white/20 rounded text-[9px] font-bold">
+                  <span className="px-2 py-0.5 bg-white/20 rounded text-xs font-bold">
                     {currentTask.type === 'grasp' ? '🔧 抓取任务' :
                      currentTask.type === 'place' ? '📦 堆叠任务' :
                      currentTask.type === 'inspect' ? '🔍 扫描任务' : '⏱️ 循环任务'}
@@ -719,7 +719,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 const isPast = ['detect', 'select', 'segment', 'execute'].indexOf(currentStep) > i;
                 return (
                   <div key={step} className="flex items-center gap-2">
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
                       isActive ? 'bg-white text-indigo-600' :
                       isPast ? 'bg-emerald-400 text-white' :
                       'bg-white/30 text-white/70'
@@ -787,7 +787,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
             <div className="w-px h-8 bg-slate-100" />
             <div className="flex flex-col">
-              <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
+              <span className="text-xs font-black text-slate-300 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
               <div className="flex items-center gap-2">
                 {taskMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
                 <span className="text-xs font-black text-slate-800 uppercase tracking-tight italic leading-none">{taskMode}</span>
@@ -1556,7 +1556,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               </AnimatePresence>
               <div className="w-64 shrink-0 flex flex-col items-center justify-center gap-10 opacity-5">
                  <div className="w-1.5 h-80 bg-indigo-500 rounded-full" />
-                 <span className="text-[14px] font-black text-indigo-600 uppercase tracking-[0.8em] [writing-mode:vertical-lr] italic">End_Of_Flow</span>
+                 <span className="text-sm font-black text-indigo-600 uppercase tracking-[0.8em] [writing-mode:vertical-lr] italic">End_Of_Flow</span>
               </div>
             </div>
           </div>
@@ -1576,7 +1576,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               className="absolute top-1/2 -translate-y-1/2 right-0 w-12 h-56 bg-[#0F172A] text-white rounded-l-[3rem] flex flex-col items-center justify-center border-l-4 border-indigo-500 shadow-2xl pointer-events-auto hover:w-16 transition-all group"
             >
               <ChevronLeft size={24} className="mb-4 group-hover:-translate-x-1 transition-transform" />
-              <span className="[writing-mode:vertical-lr] text-[11px] font-black uppercase tracking-[0.6em] opacity-40">算法模块</span>
+              <span className="[writing-mode:vertical-lr] text-xs font-black uppercase tracking-[0.6em] opacity-40">算法模块</span>
             </motion.button>
           ) : null}
         </AnimatePresence>
@@ -1600,7 +1600,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="flex items-center justify-between mb-16">
                    <div>
                      <h4 className="text-white font-black text-2xl tracking-tighter uppercase italic leading-none mb-3">推理节点序列配置</h4>
-                     <p className="text-slate-500 font-bold text-[11px] uppercase tracking-[0.3em]">Modular_Execution_Config</p>
+                     <p className="text-slate-500 font-bold text-xs uppercase tracking-[0.3em]">Modular_Execution_Config</p>
                    </div>
                    <button 
                      onClick={() => setIsDrawerOpen(false)}
@@ -1627,10 +1627,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       </div>
                       <div className="text-left">
                          <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>全流程自动推理模式</span>
-                         <span className={`text-[12px] font-bold uppercase tracking-[0.2em] ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
+                         <span className={`text-xs font-bold uppercase tracking-[0.2em] ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
                       </div>
                     </div>
-                    <p className={`text-left text-[14px] font-medium leading-relaxed relative z-10 ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
+                    <p className={`text-left text-sm font-medium leading-relaxed relative z-10 ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
                        启动全智能协同调度，自动化串联 12 个算法节点，完成从视觉感知到机械执行的全流程抓取任务。
                     </p>
                   </button>
@@ -1658,9 +1658,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
-                                    <span className="text-[11px] font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
+                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标检测' && (
@@ -1737,9 +1737,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
-                                    <span className="text-[11px] font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
+                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标选择' && (
@@ -1816,9 +1816,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
-                                    <span className="text-[11px] font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
+                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标分割' && (
@@ -1940,9 +1940,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                  {mode.id}
                                </span>
                                <div className="flex items-center gap-3">
-                                  <span className="text-[11px] font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
+                                  <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                   <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                  <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
                                </div>
                             </div>
                             {taskMode === mode.id && <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />}
@@ -2066,14 +2066,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <div className="text-[10px] font-black text-slate-400 uppercase mb-1">检测到的目标数据:</div>
-                        <pre className="text-[10px] text-amber-300 font-mono whitespace-pre-wrap break-all">
+                        <div className="text-xs font-black text-slate-400 uppercase mb-1">检测到的目标数据:</div>
+                        <pre className="text-xs text-amber-300 font-mono whitespace-pre-wrap break-all">
                           {JSON.stringify(debugInfo.sentData, null, 2)}
                         </pre>
                       </div>
                       <div>
-                        <div className="text-[10px] font-black text-slate-400 uppercase mb-1">后端返回数据:</div>
-                        <pre className="text-[10px] text-cyan-300 font-mono whitespace-pre-wrap break-all">
+                        <div className="text-xs font-black text-slate-400 uppercase mb-1">后端返回数据:</div>
+                        <pre className="text-xs text-cyan-300 font-mono whitespace-pre-wrap break-all">
                           {JSON.stringify(debugInfo.receivedData, null, 2)}
                         </pre>
                       </div>
@@ -2172,7 +2172,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 {/* 右侧目标列表 */}
                 <div className="w-[280px] shrink-0 flex flex-col gap-3 overflow-y-auto custom-scrollbar-dark">
                   <div className="px-2 mb-2">
-                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <span className="text-xs font-black text-slate-400 uppercase tracking-widest">
                       检测到的目标 ({manualDetections.length})
                     </span>
                   </div>
@@ -2205,7 +2205,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           }`}>
                             {det.label || `目标 #${idx + 1}`}
                           </span>
-                          <span className="text-[10px] text-slate-500 block mt-0.5">
+                          <span className="text-xs text-slate-500 block mt-0.5">
                             置信度: {det.confidence ? `${(det.confidence * 100).toFixed(1)}%` : 'N/A'}
                           </span>
                         </div>

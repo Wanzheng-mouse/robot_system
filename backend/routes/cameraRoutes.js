@@ -15,7 +15,7 @@ const router = Router();
  */
 router.get('/cameras', async (req, res) => {
   const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
-  const pythonCmd = process.platform === 'win32' ? 'E:\\Users\\26678\\anaconda3\\envs\\mc11\\python.exe' : 'python3';
+  const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
 
   try {
     const output = await new Promise((resolve, reject) => {
