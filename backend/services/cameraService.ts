@@ -66,7 +66,7 @@ class CameraService {
 
   private startCameraStream(key: string, cameraIndex: string, cameraType: string, serial?: string, streamType?: string): CameraStream {
     const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
-    const pythonCmd = process.platform === 'win32' ? 'D:\\Anaconda3\\envs\\roboter_arm\\python.exe' : 'python3';
+    const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
     console.log('[CameraService] Starting camera process:', pythonCmd, pythonScriptPath, 'key:', key);
 
     const stream: CameraStream = {

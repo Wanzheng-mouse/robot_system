@@ -1342,20 +1342,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
              <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-[50]">
                 <div className="flex flex-col items-start mr-2">
-                   <span className="text-xs font-black text-slate-300 uppercase leading-none mb-1.5 tracking-[0.2em]">History</span>
-                   <span className="text-xs font-black text-slate-600 uppercase">溯源记录</span>
+                   <span className="text-[10px] font-black text-slate-300 uppercase leading-none mb-1 tracking-[0.2em]">History</span>
+                   <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
                 </div>
                 
                 <div className="flex items-center gap-3 relative">
                   <div className="relative inline-block">
-                    <span className="text-xs font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
+                    <span className="text-[10px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
                     <button
                       onClick={() => setIsHistoryPanelOpen(!isHistoryPanelOpen)}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100"
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100"
                     >
-                      <Calendar size={11} />
+                      <Calendar size={9} />
                       <span>{selectedDate.split('-').slice(1).join('/')}</span>
-                      <ChevronDown size={10} className={`transition-transform duration-200 ${isHistoryPanelOpen ? 'rotate-180' : ''}`} />
+                      <ChevronDown size={8} className={`transition-transform duration-200 ${isHistoryPanelOpen ? 'rotate-180' : ''}`} />
                     </button>
 
                     {/* 日期下拉列表 - 与Active_Days按钮左边缘对齐 */}
@@ -1366,12 +1366,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.15 }}
-                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-[9999] overflow-hidden"
-                          style={{ width: 'inherit' }}
+                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-[9999] overflow-hidden min-w-[86px]"
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
                             {activeDates.length === 0 ? (
-                              <div className="px-3 py-4 text-center text-xs text-slate-300 font-bold">暂无历史日期</div>
+                              <div className="px-2 py-3 text-center text-[10px] text-slate-300 font-bold">暂无历史日期</div>
                             ) : (
                               activeDates.map(date => (
                                 <button
@@ -1380,14 +1379,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     setSelectedDate(date);
                                     setIsHistoryPanelOpen(false);
                                   }}
-                                  className={`w-full text-left px-3 py-2 text-xs font-black transition-all flex items-center justify-between ${
+                                  className={`w-full text-left px-2 py-1.5 text-[10px] font-black transition-all flex items-center justify-between ${
                                     selectedDate === date
                                       ? 'bg-rose-600 text-white'
                                       : 'text-slate-600 hover:bg-rose-50 hover:text-rose-600'
                                   }`}
                                 >
                                   <span>{date}</span>
-                                  {selectedDate === date && <CheckCircle2 size={10} />}
+                                  {selectedDate === date && <CheckCircle2 size={8} />}
                                 </button>
                               ))
                             )}
@@ -1397,13 +1396,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </AnimatePresence>
                   </div>
 
-                  <div className="w-px h-8 bg-slate-100 mx-2" />
+                  <div className="w-px h-6 bg-slate-100 mx-2" />
 
                   <input
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className={`bg-slate-50 text-xs font-black outline-none px-4 py-2 rounded-xl border cursor-pointer transition-all ${
+                    className={`bg-slate-50 text-[10px] font-black outline-none px-3 py-1 rounded-xl border cursor-pointer transition-all ${
                       activeDates.includes(selectedDate)
                         ? 'text-rose-600 border-rose-200 bg-rose-50/50'
                         : 'text-indigo-600 border-slate-100 hover:bg-indigo-50'
