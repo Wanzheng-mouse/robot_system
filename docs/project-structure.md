@@ -37,7 +37,11 @@ robot_system/                    # 项目根目录
 │   ├── RobotModel3D.tsx       # Three.js 3D 机械臂可视化
 │   ├── NoticeModal.tsx        # 通知弹窗
 │   ├── TemplateBuilder.tsx    # 数据采集模板构建工具
-│   └── AlgorithmTrainingPanel.tsx  # 算法训练流水线面板
+│   ├── AlgorithmTrainingPanel.tsx  # 算法训练流水线面板
+│   │
+│   └── Canvas/                # 中央画布（用户菜单统一弹层）★
+│       ├── CentralCanvas.tsx  #   统一画布壳（背景/ESC/X/z-canvas）
+│       └── Panels.tsx         #   3 个面板（消息中心/改密/退出登录）
 │
 ├── hooks/                      # ✅ React 自定义 Hooks
 │   ├── useMonitorLogic.ts     # 监控业务逻辑（检测/选择/分割）
@@ -196,6 +200,8 @@ pip install ultralytics
 |-----------|------|
 | `App.tsx` | 主应用组件，包含路由、权限控制、任务状态管理 |
 | `components/` | 所有 UI 组件，按功能模块划分 |
+| `components/Canvas/CentralCanvas.tsx` | 统一中央画布壳（用户菜单 3 类弹层共用）★ v1.0.0 |
+| `components/Canvas/Panels.tsx` | 画布承载的 3 个面板（消息/改密/退出登录）★ v1.0.0 |
 | `hooks/` | 业务逻辑 Hook，封装 API 调用和数据处理 |
 | `types.ts` | 共享的 TypeScript 类型定义 |
 
@@ -277,7 +283,9 @@ pip install ultralytics opencv-python torch
 | 自动标注方案 | `docs/auto-annotation.md` | 基于 SAM 的 YOLO 数据集标注 |
 | README | `README.md` | 项目概览和技术栈 |
 | 组件文档 | `docs/components/` | 各页面组件详细技术文档 |
+| 中央画布 | `docs/components/central-canvas.md` | 用户菜单统一弹层架构（Props/规格/动画/扩展指南）★ |
+| 密码面板 | `docs/components/password-panel.md` | 画布内的修改密码面板（替代旧 change-password-modal.md）★ |
 
 ---
 
-**最后更新**：2026-04-23
+**最后更新**：2026-06-01

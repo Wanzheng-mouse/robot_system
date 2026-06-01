@@ -1,150 +1,56 @@
-# ChangePasswordModal 组件
+# ⚠️ 本文档已迁移
 
-## 一、概述
+**旧组件 `ChangePasswordModal.tsx` 已于 2026-06-01 物理删除。**
 
-修改密码弹窗组件，通过 Modal 形式让用户修改当前账户的密码。
+v2.0.0 起，修改密码功能由 [`<PasswordPanel>`](./password-panel.md) 承载，作为 [`<CentralCanvas>`](./central-canvas.md) 中央画布承载的 3 类面板之一。
 
-**文件位置**：`components/ChangePasswordModal.tsx`
-
-**依赖组件**：
-- Toast（用于操作反馈）
+**请访问新文档**：[`docs/components/password-panel.md`](./password-panel.md)
 
 ---
 
-## 二、Props 接口
+## 迁移摘要
 
+| 维度 | v1.0.0 旧 | v2.0.0 新 |
+|---|---|---|
+| 文档 | 本文 | [`password-panel.md`](./password-panel.md) |
+| 组件 | `components/ChangePasswordModal.tsx`（**已删除**） | `components/Canvas/Panels.tsx` 内 `PasswordPanel` |
+| 承载方式 | 独立 modal 组件 | 画布内 panel |
+| 尺寸 | `max-w-md` (448px) | 画布统一 720×600 |
+| X 按钮 | 自身右上角 | 画布右上角统一 |
+| ESC 关闭 | 自身 useEffect | 画布自管 |
+| 点击背景关闭 | 自身背景 onClick | 画布自管 |
+| "取消"按钮 | 无 | 新增 |
+| 触发方式 | `<ChangePasswordModal open={showChangePassword} onClose={...} user={user} />` | `<CentralCanvas><PasswordPanel user={user} onClose={closePanel} /></CentralCanvas>` |
+
+**保留本文档的原因**：
+- 保护可能的旧 git 历史 / 外部链接 / 收藏书签
+- 解释 v1.0.0 → v2.0.0 迁移路径
+
+---
+
+## 历史版本快照
+
+<details>
+<summary>v1.0.0（2026-05-29 初版）</summary>
+
+修改密码弹窗组件，通过 Modal 形式让用户修改当前账户的密码。
+
+**文件位置**：`components/ChangePasswordModal.tsx`（**已删除**）
+
+**Props 接口**：
 ```typescript
 interface ChangePasswordModalProps {
   open: boolean;
   onClose: () => void;
-  user: {
-    displayName: string;
-    role: string;
-  };
+  user: { displayName: string; role: string };
 }
 ```
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| open | `boolean` | 是否显示弹窗 |
-| onClose | `() => void` | 关闭弹窗回调 |
-| user | `{ displayName, role }` | 当前用户信息 |
+**核心功能**：
+- 表单验证 3 条规则（必填、两次一致、≥ 6 位）
+- API：`POST /api/user/change-password`
+- 提交后 toast 反馈 + 清空表单 + onClose()
 
----
-
-## 三、状态管理
-
-| 状态 | 类型 | 初始值 | 说明 |
-|------|------|--------|------|
-| currentPassword | `string` | `''` | 当前密码 |
-| newPassword | `string` | `''` | 新密码 |
-| confirmPassword | `string` | `''` | 确认新密码 |
-| loading | `boolean` | `false` | 提交中状态 |
-
----
-
-## 四、核心功能实现
-
-### 4.1 表单验证
-
-```typescript
-const handleSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
-  if (!currentPassword || !newPassword || !confirmPassword) {
-    toast.error('请填写所有密码字段');
-    return;
-  }
-  if (newPassword !== confirmPassword) {
-    toast.error('两次输入的密码不一致');
-    return;
-  }
-  if (newPassword.length < 6) {
-    toast.error('新密码长度不能少于6位');
-    return;
-  }
-  // ...
-};
-```
-
-### 4.2 API 调用
-
-```typescript
-const res = await fetch('/api/user/change-password', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    username: user.displayName,
-    currentPassword,
-    newPassword
-  })
-});
-const data = await res.json();
-if (data.success) {
-  toast.success('密码修改成功');
-  onClose();
-} else {
-  toast.error(data.message || '密码修改失败');
-}
-```
-
-**API 端点**：`POST /api/user/change-password`
-
----
-
-## 五、UI/UX 设计
-
-### 5.1 布局结构
-
-```
-┌──────────────────────────────────────┐
-│  [Key] 修改密码                       │
-│                    [X]               │
-├──────────────────────────────────────┤
-│  [用户头像] displayName              │
-│            role                      │
-├──────────────────────────────────────┤
-│  当前密码: [________________]        │
-│  新密码:   [________________]        │
-│  确认密码: [________________]        │
-│                                      │
-│  [确认修改]                          │
-└──────────────────────────────────────┘
-```
-
-### 5.2 验证规则
-
-| 规则 | 提示信息 |
-|------|----------|
-| 必填项为空 | "请填写所有密码字段" |
-| 两次密码不一致 | "两次输入的密码不一致" |
-| 新密码少于 6 位 | "新密码长度不能少于6位" |
-
----
-
-## 六、注意事项
-
-### 6.1 安全考虑
-
-- 新密码长度至少 6 位
-- 提交前进行前端验证
-- 成功后自动清空表单
-
-### 6.2 状态重置
-
-```typescript
-if (data.success) {
-  setCurrentPassword('');
-  setNewPassword('');
-  setConfirmPassword('');
-  onClose();
-}
-```
-
----
-
-## 七、相关文件
-
-| 文件 | 路径 | 说明 |
-|------|------|------|
-| App.tsx | `App.tsx` | ChangePasswordModal 使用位置 |
-| userRoutes.js | `backend/routes/userRoutes.js` | 修改密码 API |
+**变更历史**：
+- v1.0.0：初版（独立 modal）
+</details>
