@@ -339,7 +339,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                 <div className="absolute top-0 right-0 p-12 text-white/5 pointer-events-none">
                   <Zap size={180} strokeWidth={1} />
                 </div>
-                <div className="relative z-10">
+                <div className="relative z-elevated">
                   <div className="flex items-start justify-between mb-5">
                     <div>
                       <div className="flex items-center gap-2 mb-2">

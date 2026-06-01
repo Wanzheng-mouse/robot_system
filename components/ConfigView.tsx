@@ -420,7 +420,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             <Settings size={160} strokeWidth={0.5} />
           </div>
 
-          <div className="relative z-10">
+          <div className="relative z-elevated">
             <h3 className="text-xl font-bold text-slate-800 mb-1">参数配置</h3>
             <p className="text-slate-500 text-sm mb-8 max-w-md">微调机械臂的运动动态、速度限制和加速度配置文件。</p>
 
@@ -498,7 +498,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             <FileCheck size={150} strokeWidth={0.5} />
           </div>
 
-          <div className="relative z-10">
+          <div className="relative z-elevated">
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h3 className="text-xl font-bold text-slate-800">模型管理</h3>

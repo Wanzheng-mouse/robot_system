@@ -847,7 +847,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 {/* 双栏视频区域 */}
                 <div className="flex-1 flex gap-6 items-start relative">
                   {/* 视频容器之间的装饰 */}
-                  <div className="hidden md:flex flex-col items-center justify-center gap-4 py-8 absolute left-1/2 -translate-x-1/2 z-10">
+                  <div className="hidden md:flex flex-col items-center justify-center gap-4 py-8 absolute left-1/2 -translate-x-1/2 z-elevated">
                     <div className="w-px h-20 bg-gradient-to-b from-transparent via-indigo-300/60 to-transparent" />
                     <div className="w-3 h-3 rounded-full bg-gradient-to-br from-indigo-400 to-violet-500 shadow-lg shadow-indigo-400/50" />
                     <div className="w-px h-40 bg-gradient-to-b from-indigo-300/40 via-violet-300/60 to-indigo-300/40" />
@@ -882,7 +882,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               initial={{ opacity: 0, y: -10 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, y: -10 }}
-                              className="absolute top-full right-0 z-[100] mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
+                              className="absolute top-full right-0 z-dropdown mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
                             >
                               <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
                                 <div className="flex items-center justify-between mb-2">
@@ -945,10 +945,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 视频容器 */}
                     <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(16, 185, 129, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-[5]" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -960,7 +960,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           streamType="color"
                         />
                       </div>
-                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
+                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-elevated">
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-global)' }} />
                           <span>全局相机</span>
@@ -997,7 +997,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               initial={{ opacity: 0, y: -10 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, y: -10 }}
-                              className="absolute top-full right-0 z-[100] mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
+                              className="absolute top-full right-0 z-dropdown mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
                             >
                               <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
                                 <div className="flex items-center justify-between mb-2">
@@ -1062,10 +1062,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 视频容器 */}
                     <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(124, 58, 237, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-[5]" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -1077,7 +1077,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           streamType={selectedStreamType}
                         />
                       </div>
-                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
+                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-elevated">
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-local)' }} />
                           <span>局部相机</span>
@@ -1105,7 +1105,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200 shadow-xl flex flex-col gap-6 relative overflow-hidden group shrink-0 min-h-[400px]">
                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-16 -mt-16" />
 
-                   <div className="flex items-center justify-between relative z-10">
+                   <div className="flex items-center justify-between relative z-elevated">
                      <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-3">
                        <Gamepad2 size={14} className="text-indigo-600" /> 示教器
                      </h3>
@@ -1129,7 +1129,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                      </div>
                    </div>
 
-                   <div className="bg-slate-50 rounded-3xl p-5 border border-slate-200 flex flex-col gap-5 relative z-10 flex-1">
+                   <div className="bg-slate-50 rounded-3xl p-5 border border-slate-200 flex flex-col gap-5 relative z-elevated flex-1">
                       <div className="h-64 relative">
                         <RobotModel3D joints={joints} />
                       </div>
@@ -1151,7 +1151,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
                       </button>
                       {showGlobalCameraSelector && (
-                        <div className="absolute top-full right-0 z-[100] mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
+                        <div className="absolute top-full right-0 z-dropdown mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                               <Webcam size={12} className="text-indigo-500" />
@@ -1244,7 +1244,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
                       </button>
                       {showLocalCameraSelector && (
-                        <div className="absolute top-full right-0 z-[100] mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
+                        <div className="absolute top-full right-0 z-dropdown mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                               <Webcam size={12} className="text-indigo-500" />
@@ -1354,7 +1354,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 </div>
              </div>
 
-             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-[50]">
+             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-dropdown">
                 <div className="flex flex-col items-start mr-2">
                    <span className="text-[10px] font-black text-slate-300 uppercase leading-none mb-1 tracking-[0.2em]">History</span>
                    <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
@@ -1380,7 +1380,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.15 }}
-                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-[9999] overflow-hidden min-w-[86px]"
+                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-dropdown overflow-hidden min-w-[86px]"
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
                             {activeDates.length === 0 ? (
@@ -1578,7 +1578,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       )}
       </div>
 
-      <div className="fixed top-0 right-0 h-full z-[100] pointer-events-none">
+      <div className="fixed top-0 right-0 h-full z-overlay-drawer pointer-events-none">
         <AnimatePresence>
           {!isDrawerOpen && userRole !== 'operator' ? (
             <motion.button
@@ -1602,13 +1602,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsDrawerOpen(false)}
-                className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm pointer-events-auto z-[9000]"
+                className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm pointer-events-auto z-overlay-drawer"
               />
               <motion.div
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
-                className="absolute top-0 right-0 h-full w-[500px] bg-[#0F172A] border-l border-slate-800 shadow-2xl flex flex-col pointer-events-auto p-16 z-[9000]"
+                className="absolute top-0 right-0 h-full w-[500px] bg-[#0F172A] border-l border-slate-800 shadow-2xl flex flex-col pointer-events-auto p-16 z-overlay-drawer"
               >
                 <div className="flex items-center justify-between mb-16">
                    <div>
@@ -1632,7 +1632,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         : 'bg-white/5 border-white/10 hover:border-indigo-500 hover:bg-white/10'
                     }`}
                   >
-                    <div className="flex items-center gap-6 relative z-10">
+                    <div className="flex items-center gap-6 relative z-elevated">
                       <div className={`w-18 h-18 rounded-[2rem] flex items-center justify-center shadow-2xl transition-all duration-500 ${
                         taskMode === '全流程自动' ? 'bg-white text-indigo-600 rotate-12' : 'bg-slate-800 text-slate-400 group-hover:text-indigo-400'
                       }`}>
@@ -1643,7 +1643,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                          <span className={`text-xs font-bold uppercase tracking-[0.2em] ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
                       </div>
                     </div>
-                    <p className={`text-left text-sm font-medium leading-relaxed relative z-10 ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
+                    <p className={`text-left text-sm font-medium leading-relaxed relative z-elevated ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
                        启动全智能协同调度，自动化串联 12 个算法节点，完成从视觉感知到机械执行的全流程抓取任务。
                     </p>
                   </button>
@@ -1977,7 +1977,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-10 bg-slate-900/90 backdrop-blur-xl"
+            className="fixed inset-0 z-modal flex items-center justify-center p-10 bg-slate-900/90 backdrop-blur-xl"
             onClick={() => setZoomedResultId(null)}
           >
             <motion.div
@@ -2028,7 +2028,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[300] flex items-center justify-center p-10 bg-slate-900/90 backdrop-blur-xl"
+            className="fixed inset-0 z-system flex items-center justify-center p-10 bg-slate-900/90 backdrop-blur-xl"
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 30 }}

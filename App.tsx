@@ -15,11 +15,13 @@ import Sidebar from './components/Sidebar';
 import MonitorView from './components/MonitorView';
 import TeachView from './components/TeachView';
 import ConfigView from './components/ConfigView';
-import ChangePasswordModal from './components/ChangePasswordModal';
 import TaskView from './components/TaskView';
 import LogView from './components/LogView';
 import LoginView from './components/LoginView';
 import NoticeModal from './components/NoticeModal';
+import { useMessageCenterController } from './components/MessageCenter';
+import CentralCanvas, { type CanvasPanelKey } from './components/Canvas/CentralCanvas';
+import { MessagePanel, PasswordPanel, LogoutConfirmPanel } from './components/Canvas/Panels';
 import { ToastProvider } from './components/Toast';
 
 const tabLabelMap: Record<TabKey, string> = {
@@ -30,21 +32,52 @@ const tabLabelMap: Record<TabKey, string> = {
   log: '诊断日志'
 };
 
+// 公告数据版本号 - 修改此值即可让所有用户重新看到公告
+const NOTICE_VERSION = '1.0.0';
+
 const roleLabelMap: Record<string, string> = {
   admin: '系统管理员',
   operator: '现场操作员',
   engineer: '技术工程师'
 };
 
-const App: React.FC = () => {
-  const [user, setUser] = useState<User | null>(null);
-  const [showNotice, setShowNotice] = useState(false);
+/**
+ * 登录后主界面（挂在 <ToastProvider> 内部，使依赖 useToast() 的 hook 合法）。
+ *
+ * 为什么拆出 AppContent：useMessageCenterController 内部调用 useToast()，
+ * 而 ToastContext 在 Provider 渲染前默认为 null。App 函数体顶层的 hook
+ * 早于 <ToastProvider> 的渲染阶段执行，会触发 "useToast must be used
+ * within ToastProvider" 错误。把所有依赖 Toast 的 hook 收敛到 Provider
+ * 子树内的 AppContent 中即可解决。
+ */
+interface AppContentProps {
+  user: User;
+  setUser: React.Dispatch<React.SetStateAction<User | null>>;
+  showNotice: boolean;
+  setShowNotice: React.Dispatch<React.SetStateAction<boolean>>;
+  lastReadNotice: string | null;
+  setLastReadNotice: React.Dispatch<React.SetStateAction<string | null>>;
+}
+
+const AppContent: React.FC<AppContentProps> = ({
+  user,
+  setUser,
+  showNotice,
+  setShowNotice,
+  lastReadNotice,
+  setLastReadNotice,
+}) => {
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showChangePassword, setShowChangePassword] = useState(false);
+  // 中央画布当前激活面板：null = 关闭 | 'messages' | 'password' | 'logout'
+  const [activePanel, setActivePanel] = useState<CanvasPanelKey>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('monitor');
   const [activeConfigSub, setActiveConfigSub] = useState<ConfigSubKey>('param');
   const [activeMonitorSub, setActiveMonitorSub] = useState<MonitorSubKey>('video');
   const userMenuRef = useRef<HTMLDivElement>(null);
+  // 消息中心控制（常驻，确保 WS 连接持续 + 未读数实时更新）。
+  // 此处调用合法，因为 AppContent 渲染在 <ToastProvider> 子树内，
+  // ToastContext 已有值，useToast() 不会再抛 "must be used within ToastProvider"。
+  const mc = useMessageCenterController();
   const [systemMode, setSystemMode] = useState<SystemMode>('PRODUCTION');
   const [currentTask, setCurrentTask] = useState<Task | null>(null);
   const [taskHistory, setTaskHistory] = useState<Task[]>([]);
@@ -82,6 +115,16 @@ const App: React.FC = () => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // ESC 键：仅负责关闭用户菜单；中央画布的 ESC 由 CentralCanvas 内部 effect 自管
+  useEffect(() => {
+    if (!showUserMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowUserMenu(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showUserMenu]);
 
   // 获取真实系统指标
   useEffect(() => {
@@ -207,14 +250,6 @@ const App: React.FC = () => {
     }
   };
 
-  // 如果未登录，只显示登录页
-  if (!user) {
-    return <LoginView onLogin={(userData: any) => {
-      setUser(userData);
-      setShowNotice(true);
-    }} />;
-  }
-
   // 权限检查：如果当前 Tab 不在用户角色允许范围内，重置到第一个允许的 Tab
   const allowedTabs = {
     admin: ['monitor', 'teach', 'config', 'task', 'log'],
@@ -229,16 +264,37 @@ const App: React.FC = () => {
 
   const userInitial = user.displayName ? user.displayName.substring(0, 1) : user.username.substring(0, 1).toUpperCase();
 
+  // 未读公告：版本号不同则视为未读
+  const hasUnreadNotice = lastReadNotice !== NOTICE_VERSION;
+
+  // 用户点"我知道了"后更新已读版本
+  const handleNoticeConfirm = () => {
+    setLastReadNotice(NOTICE_VERSION);
+  };
+
   return (
-    <ToastProvider>
     <div className="flex h-screen bg-white overflow-hidden">
-      <NoticeModal isOpen={showNotice} onClose={() => setShowNotice(false)} />
-      <ChangePasswordModal open={showChangePassword} onClose={() => setShowChangePassword(false)} user={user} />
-      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} activeMonitorSub={activeMonitorSub} onMonitorSubChange={setActiveMonitorSub} userRole={user.role} />
+      <NoticeModal
+        isOpen={showNotice}
+        onClose={() => setShowNotice(false)}
+        onConfirm={handleNoticeConfirm}
+        noticeVersion={NOTICE_VERSION}
+      />
+      <Sidebar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        activeConfigSub={activeConfigSub}
+        onConfigSubChange={setActiveConfigSub}
+        activeMonitorSub={activeMonitorSub}
+        onMonitorSubChange={setActiveMonitorSub}
+        userRole={user.role}
+        onShowNotice={() => setShowNotice(true)}
+        hasUnreadNotice={hasUnreadNotice}
+      />
       
       <main className="flex-1 flex flex-col min-w-0">
         {/* 顶部导航栏 */}
-        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-10">
+        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-sticky">
           <div className="flex items-center gap-6">
             <div>
               <h2 className="text-xl font-bold text-slate-800 tracking-tight">
@@ -290,10 +346,8 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-6">
-            <button className="p-2 transition-colors relative" style={{ color: 'var(--text-muted)' }} onMouseEnter={e => (e.currentTarget.style.color = 'var(--primary)')} onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>
-              <Bell size={20} />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-white" />
-            </button>
+            {/* 消息中心入口已迁移至下方"系统管理员"用户菜单中 */}
+
 
             {/* 系统指标 - 全局显示 */}
             <div className="flex items-center gap-3 mr-4 pr-4 border-r" style={{ borderColor: 'var(--border)' }}>
@@ -348,12 +402,30 @@ const App: React.FC = () => {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -6, scale: 0.98 }}
                       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute right-0 top-full mt-1.5 w-full min-w-[160px] bg-white rounded-xl shadow-lg shadow-slate-200/50 border border-slate-100 overflow-hidden z-50"
+                      className="absolute right-0 top-full mt-1.5 w-full min-w-[200px] bg-white rounded-xl shadow-lg shadow-slate-200/50 border border-slate-100 overflow-hidden z-dropdown"
                     >
                       <button
                         onClick={() => {
                           setShowUserMenu(false);
-                          setShowChangePassword(true);
+                          setActivePanel('messages');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
+                      >
+                        <Bell size={15} />
+                        <span>消息中心</span>
+                        {mc.unreadCount > 0 && (
+                          <span className="ml-auto min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+                            {mc.unreadCount > 99 ? '99+' : mc.unreadCount}
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="h-px bg-slate-100" />
+
+                      <button
+                        onClick={() => {
+                          setShowUserMenu(false);
+                          setActivePanel('password');
                         }}
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
                       >
@@ -366,7 +438,7 @@ const App: React.FC = () => {
                       <button
                         onClick={() => {
                           setShowUserMenu(false);
-                          setUser(null);
+                          setActivePanel('logout');
                         }}
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
                       >
@@ -396,7 +468,74 @@ const App: React.FC = () => {
           </AnimatePresence>
         </div>
       </main>
+
+      {/* 中央画布：承载用户菜单触发的所有面板（消息中心/改密/退出登录） */}
+      <CentralCanvas activePanel={activePanel} onClose={() => setActivePanel(null)}>
+        {activePanel === 'messages' && (
+          <MessagePanel
+            drawerProps={mc.drawerProps}
+            onGoToLog={() => {
+              setActivePanel(null);
+              setActiveTab('log');
+            }}
+          />
+        )}
+        {activePanel === 'password' && (
+          <PasswordPanel user={user} onClose={() => setActivePanel(null)} />
+        )}
+        {activePanel === 'logout' && (
+          <LogoutConfirmPanel
+            userName={user.displayName || user.username}
+            onConfirm={() => {
+              setActivePanel(null);
+              setUser(null);
+            }}
+            onClose={() => setActivePanel(null)}
+          />
+        )}
+      </CentralCanvas>
     </div>
+  );
+};
+
+/**
+ * 顶层壳：只持有登录/公告等"登录前后都可能用到"的状态。
+ * 主体渲染收敛到 <AppContent>，它挂在 <ToastProvider> 子树内，
+ * 从而保证 useMessageCenterController / useToast 等 hook 能正常消费 Context。
+ */
+const App: React.FC = () => {
+  const [user, setUser] = useState<User | null>(null);
+  const [showNotice, setShowNotice] = useState(false);
+  const [lastReadNotice, setLastReadNotice] = useState<string | null>(() => {
+    try { return localStorage.getItem('lastReadNoticeVersion'); } catch { return null; }
+  });
+
+  const handleLogin = (userData: any) => {
+    setUser(userData);
+    // 仅在用户尚未读完当前版本公告、或本次会话未明确"不再提醒"时才弹
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem('dismissNoticeThisSession') === '1'; } catch { /* noop */ }
+    const isUpToDate = lastReadNotice === NOTICE_VERSION;
+    if (!dismissed || !isUpToDate) {
+      setShowNotice(true);
+    }
+  };
+
+  // 未登录：只渲染 LoginView（LoginView 自身不依赖 useToast）
+  if (!user) {
+    return <LoginView onLogin={handleLogin} />;
+  }
+
+  return (
+    <ToastProvider>
+      <AppContent
+        user={user}
+        setUser={setUser}
+        showNotice={showNotice}
+        setShowNotice={setShowNotice}
+        lastReadNotice={lastReadNotice}
+        setLastReadNotice={setLastReadNotice}
+      />
     </ToastProvider>
   );
 };

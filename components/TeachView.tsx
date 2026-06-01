@@ -286,8 +286,8 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
         {/* 3D 视口渲染区 - 增强灯光氛围 */}
         <div className="lg:col-span-3 bg-gradient-to-br from-slate-50 via-white to-indigo-50/30 rounded-[2.5rem] overflow-hidden border border-slate-200/80 shadow-2xl relative flex flex-col h-full">
           {/* 顶部氛围光条 */}
-          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-400/60 to-transparent z-20" />
-          <div className="absolute top-0 left-1/4 right-1/4 h-8 bg-gradient-to-b from-indigo-400/10 to-transparent z-10 pointer-events-none" />
+          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-400/60 to-transparent z-elevated" />
+          <div className="absolute top-0 left-1/4 right-1/4 h-8 bg-gradient-to-b from-indigo-400/10 to-transparent z-elevated pointer-events-none" />
           
           <Canvas shadows dpr={[1, 2]} className="flex-1 w-full bg-gradient-to-b from-white to-slate-50">
             <PerspectiveCamera makeDefault position={[12, 10, 12]} fov={30} />
@@ -475,7 +475,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                       value={val}
                       onChange={(e) => updateJoint(i, Number(e.target.value))}
                       disabled={isControlDisabled}
-                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer transition-all relative z-10 ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer transition-all relative z-elevated ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                       style={{ accentColor: 'var(--primary)' }}
                     />
                   </div>

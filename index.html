@@ -6,6 +6,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IPRIS机械臂抓取系统平台</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Tailwind CDN 模式：扩展 z-index 语义化类名（对应 index.css 的 --z-* 变量）
+    tailwind.config = {
+      theme: {
+        extend: {
+          zIndex: {
+            base: 'var(--z-base)',
+            decor: 'var(--z-decor)',
+            elevated: 'var(--z-elevated)',
+            sticky: 'var(--z-sticky)',
+            dropdown: 'var(--z-dropdown)',
+            drawer: 'var(--z-drawer)',
+            'overlay-drawer': 'var(--z-overlay-drawer)',
+            modal: 'var(--z-modal)',
+            canvas: 'var(--z-canvas)',
+            toast: 'var(--z-toast)',
+            system: 'var(--z-system)',
+          }
+        }
+      }
+    };
+  </script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     * { cursor: default; }

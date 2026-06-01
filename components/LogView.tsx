@@ -545,7 +545,7 @@ const DetailDrawer: React.FC<{ log: LogEntry | null; onClose: () => void; onCopy
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/30 z-40"
+            className="fixed inset-0 bg-black/30 z-drawer"
             onClick={onClose}
             aria-label="关闭详情"
           />
@@ -554,7 +554,7 @@ const DetailDrawer: React.FC<{ log: LogEntry | null; onClose: () => void; onCopy
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 220 }}
-            className="fixed right-0 top-0 bottom-0 w-[480px] max-w-[92vw] bg-slate-900 border-l border-slate-700 shadow-2xl z-50 flex flex-col"
+            className="fixed right-0 top-0 bottom-0 w-[480px] max-w-[92vw] bg-slate-900 border-l border-slate-700 shadow-2xl z-drawer flex flex-col"
             role="dialog"
             aria-label="日志详情"
           >

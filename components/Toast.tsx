@@ -58,7 +58,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <ToastContext.Provider value={{ showToast, success, error, warning, info }}>
       {children}
-      <div className="fixed top-4 right-4 z-[200] flex flex-col gap-2 pointer-events-none">
+      <div className="fixed top-4 right-4 z-toast flex flex-col gap-2 pointer-events-none">
         <AnimatePresence>
           {toasts.map(toast => {
             const config = toastConfig[toast.type];

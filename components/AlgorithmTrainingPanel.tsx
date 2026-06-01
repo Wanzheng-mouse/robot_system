@@ -542,7 +542,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
         <AnimatePresence>
           {showClearConfirm && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={() => setShowClearConfirm(false)}>
+              className="fixed inset-0 z-modal flex items-center justify-center bg-black/30" onClick={() => setShowClearConfirm(false)}>
               <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }}
                 className="bg-white rounded-2xl shadow-xl p-6 w-72" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center gap-3 mb-3">
@@ -1140,7 +1140,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-black/80"
             onClick={() => setPreviewImage(null)}
             onKeyDown={(e) => {
               if (!previewImage.visType) return;
@@ -1152,7 +1152,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           >
             {/* 关闭按钮 */}
             <button
-              className="absolute top-4 right-4 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-10"
+              className="absolute top-4 right-4 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated"
               onClick={(e) => { e.stopPropagation(); setPreviewImage(null); }}
             >
               <X size={20} className="text-white" />
@@ -1161,7 +1161,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             {/* 左箭头 */}
             {previewImage.visType && visualizationImages[previewImage.visType]?.length > 1 && (
               <button
-                className="absolute left-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-10 disabled:opacity-30"
+                className="absolute left-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated disabled:opacity-30"
                 disabled={previewImage.index === 0}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1177,7 +1177,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             {/* 右箭头 */}
             {previewImage.visType && visualizationImages[previewImage.visType]?.length > 1 && (
               <button
-                className="absolute right-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-10 disabled:opacity-30"
+                className="absolute right-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated disabled:opacity-30"
                 disabled={previewImage.index >= visualizationImages[previewImage.visType].length - 1}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1206,7 +1206,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
         {showLoadModal && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-black/30"
             onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
           >
             <motion.div

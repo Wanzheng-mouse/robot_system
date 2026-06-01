@@ -257,7 +257,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
         initial={{ opacity: 0, y: 40, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-lg p-10 relative z-10"
+        className="w-full max-w-lg p-10 relative z-elevated"
       >
         {/* Logo 区域 */}
         <div className="flex flex-col items-center mb-10 text-center">

@@ -104,8 +104,8 @@ const RobotModel3D: React.FC<RobotModel3DProps> = ({ joints }) => {
   return (
     <div className="w-full h-full bg-gradient-to-br from-slate-50 via-white to-indigo-50/30 rounded-[2rem] overflow-hidden border border-slate-200/80 shadow-inner relative">
       {/* 顶部氛围光条 */}
-      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-400/60 to-transparent z-10" />
-      <div className="absolute top-0 left-1/4 right-1/4 h-6 bg-gradient-to-b from-indigo-400/10 to-transparent z-10 pointer-events-none" />
+      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-400/60 to-transparent z-elevated" />
+      <div className="absolute top-0 left-1/4 right-1/4 h-6 bg-gradient-to-b from-indigo-400/10 to-transparent z-elevated pointer-events-none" />
 
       <Canvas shadows dpr={[1, 2]}>
         <PerspectiveCamera makeDefault position={[12, 10, 12]} fov={30} />

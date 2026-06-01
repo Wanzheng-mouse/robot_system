@@ -13,7 +13,8 @@ import {
   Cpu,
   Target,
   Monitor,
-  Cpu as CpuIcon
+  Cpu as CpuIcon,
+  Bell
 } from 'lucide-react';
 import { TabKey, RoleType, ConfigSubKey, MonitorSubKey } from '../types';
 
@@ -25,9 +26,11 @@ interface SidebarProps {
   activeMonitorSub: MonitorSubKey;
   onMonitorSubChange: (sub: MonitorSubKey) => void;
   userRole: RoleType;
+  onShowNotice: () => void;
+  hasUnreadNotice?: boolean;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigSub, onConfigSubChange, activeMonitorSub, onMonitorSubChange, userRole }) => {
+const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigSub, onConfigSubChange, activeMonitorSub, onMonitorSubChange, userRole, onShowNotice, hasUnreadNotice = false }) => {
   const [isConfigExpanded, setIsConfigExpanded] = useState(false);
   const [isMonitorExpanded, setIsMonitorExpanded] = useState(true);
 
@@ -343,6 +346,39 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
           );
         })}
       </nav>
+
+      {/* 底部公告按钮 */}
+      <div className="px-3 py-4 border-t" style={{ borderColor: 'var(--sidebar-border)' }}>
+        <motion.button
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.98 }}
+          onClick={onShowNotice}
+          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 group"
+          style={{
+            background: 'rgba(124, 58, 237, 0.15)',
+            color: 'var(--sidebar-text)'
+          }}
+          onMouseEnter={e => {
+            e.currentTarget.style.background = 'rgba(124, 58, 237, 0.25)';
+            e.currentTarget.style.color = 'var(--sidebar-text-hover)';
+          }}
+          onMouseLeave={e => {
+            e.currentTarget.style.background = 'rgba(124, 58, 237, 0.15)';
+            e.currentTarget.style.color = 'var(--sidebar-text)';
+          }}
+        >
+          <div className="relative">
+            <Bell size={18} className="text-indigo-400 group-hover:text-indigo-300 transition-colors" />
+            {hasUnreadNotice && (
+              <span
+                className="absolute -top-1 -right-1 w-2 h-2 bg-rose-500 rounded-full border-2 animate-pulse"
+                style={{ borderColor: 'var(--sidebar-bg)' }}
+              />
+            )}
+          </div>
+          <span className="text-[14px] font-medium tracking-wide">系统公告</span>
+        </motion.button>
+      </div>
     </aside>
   );
 };
