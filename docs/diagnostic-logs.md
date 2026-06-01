@@ -11,8 +11,11 @@
 | 日志写入 | 统一的 `writeTyped()` 入口，支持按事件类型和子分类规范化写入 |
 | 多条件查询 | 按 event_type、sub_type、级别、关键词、日期范围分页检索 |
 | 实时推送 | WebSocket 广播新日志到前端，客户端按 event_type × sub_type 过滤 |
-| 统计聚合 | 按级别/分类/事件类型的聚合统计 + N 天趋势曲线 |
+| 统计聚合 | 按级别/分类/事件类型的聚合统计 + N 天趋势曲线 + 24h 时段分布 + 子分类分布 |
 | 分类体系 | 6 种事件类型 × 子分类注册表，确保分类一致性 |
+| 5 档时间范围 | 24h / 7d / 30d / 90d / 365d，**智能粒度**：30 天以下按日、季度按周、年度按月 |
+| 密度模式 | 紧凑 / 舒适切换（localStorage 持久化），影响行高、字号、图表卡片 padding 与高度 |
+| V3.2 起 | 自动滚动特性已移除（react-window 1.8.11 commit 写回竞态无法稳定），工具栏以静态「手动滚动模式」徽章呈现 |
 
 ---
 
@@ -123,9 +126,12 @@ CREATE TABLE event_sub_type_registry (
 |------|------|------|
 | V1 | `system_logs` (旧) | 仅有 level/category/message/timestamp |
 | V2 | `system_logs_v2` | 新增 event_type、event_data、algo_* 列 |
-| V3 | 原地扩展 V2 | 新增 sub_type、ts_day、ts_hour、ts_minute、注册表表 |
+| V3 | 原地扩展 V2 | 新增 sub_type、ts_day、ts_hour、ts_minute 列、注册表表；UI 重构：react-window 虚拟滚动 + 浅色仪表板 + 深色控制台双主题 + 5 档时间范围 + 智能粒度 + 环形图联动 sub_type + WebSocket 真暂停（pausedRef 模式） |
+| V3.2 | V3 之上增量 | 新增 `ts_month` 列 + `idx_logs_ts_month` 索引（支持年度按月聚合）；`algorithm/select` 子分类重命名 `目标选择` → `算法模块`（注册表 + 历史 `system_logs.category` 同步）；UI 精修：密度模式 / 时间戳含日期 / 折线图右侧裁切修复 / 浅色 Tooltip；**自动滚动特性移除**（react-window 1.8.11 commit 写回竞态无法稳定） |
 
-V3 迁移在 `server.ts` 启动时自动执行：`migrateLogV3()` 先确保列存在，再做回填。
+V3 与 V3.2 迁移在 `server.ts` 启动时自动执行：
+- `migrateLogV3()` — 先确保列存在，再做回填
+- `migrateLogV3_2()` — 添加 `ts_month` 列 + 索引 + 回填 + 子分类重命名
 
 ---
 
@@ -138,9 +144,11 @@ V3 迁移在 `server.ts` 启动时自动执行：`migrateLogV3()` 先确保列�
 | `system` | system（系统）、model（模型管理）、training（训练管理）、general（其他） | 系统自身事件 |
 | `robot` | control（机械臂控制）、general（其他） | 机械臂操作 |
 | `task` | manage（任务管理）、general（其他） | 任务生命周期 |
-| `algorithm` | detect（检测）、select（选择）、segment（分割）、result（结果）、general（其他） | 算法执行 |
+| `algorithm` | detect（检测）、select（**算法模块**）、segment（分割）、result（结果）、general（其他） | 算法执行 |
 | `alarm` | fault（设备告警）、general（其他） | 告警事件 |
 | `user` | operate（用户操作）、general（其他） | 用户行为 |
+
+> **V3.2 子分类重命名**：V3.2 之前注册表中 `algorithm/select` 的中文标签为「目标选择」，V3.2 迁移脚本（`migrateLogV3_2.js`）自动更新注册表与历史 `system_logs.category` 字段。算法模块内部名称（`algo_name: '目标选择'`）保持不变，仅展示标签统一为「算法模块」。
 
 **映射规则：** 旧日志在 V2 迁移时通过 `inferEventType()` 从 category/message 文本关键词推断；新日志通过 `logService.writeTyped()` 指定 event_type + sub_type，由注册表校验。
 
@@ -271,19 +279,32 @@ GET /api/logs?event_type=algorithm&sub_type=detect
 | 端点 | 返回 | 用途 |
 |------|------|------|
 | `GET /api/logs/stats` | `{ total, errorCount, warnCount, successCount, infoCount, debugCount, firstLog, lastLog }` | 概览统计卡片 |
-| `GET /api/logs/daily?days=7` | `[{ date, total, errorCount, ... }]` | 趋势曲线图 |
+| `GET /api/logs/daily?days=7&granularity=day` | `[{ date, total, errorCount, ... }]` | 趋势曲线图（V2 起支持智能粒度） |
 | `GET /api/logs/category-stats` | `[{ category, count, errorCount, warnCount }]` | 分类分布 |
 | `GET /api/logs/event-type-stats` | `[{ event_type, count }]` | 事件类型分布 |
+| `GET /api/logs/sub-type-stats?event_type=algorithm` | `[{ sub_type, count }]` | V2 环形图联动：选中 event_type 时返回其子分类计数 |
+| `GET /api/logs/hourly` | `[{ hour, total, errorCount }]`（0-23 缺失小时补 0）| 24 小时时段分布柱图 |
 
-以上端点均支持 `?event_type=` 过滤。
+以上端点均支持 `?event_type=` 过滤（除 `sub-type-stats` 必填外）。
+
+**`granularity` 智能粒度参数（V2 起）：**
+
+| 值 | SQL 桶 | 典型对应范围 |
+|----|--------|--------------|
+| `day`（默认） | `date(timestamp)` 或物理列 `ts_day` | 24h / 7d / 30d（≤30 点） |
+| `week` | `strftime('%Y-%W', timestamp)` | 90d 季度（约 13 点） |
+| `month` | 物理列 `ts_month`（V3.2 索引 `idx_logs_ts_month`） | 365d 年度（约 12 点） |
+
+前端 `useLogLogic.RANGE_MAP` 映射：24h/7d/30d → day；90d → week；365d → month。
 
 ### 6.3 分类与注册表
 
 | 端点 | 返回 | 用途 |
 |------|------|------|
-| `GET /api/logs/event-types` | `[{ event_type, label_zh, sort_order, sub_types: [...] }]` | 前端 Tab 栏 |
+| `GET /api/logs/event-types` | `[{ event_type, label_zh, sort_order, sub_types: [...] }]` | 前端 Tab 栏（**注册表来源**，即使无日志也返回） |
 | `GET /api/logs/sub-types?event_type=robot` | `[{ sub_type, label_zh, default_level, sort_order }]` | 子分类下拉 |
 | `GET /api/logs/categories` | `["目标检测", "机械臂控制", ...]` | 分类筛选（来自现有数据） |
+| `GET /api/logs/types` | `[{ event_type, count }]` | 仅事件类型（不返回子分类，**遗留接口**，建议迁移到 `/event-types`） |
 
 ### 6.4 写入与删除
 
@@ -325,15 +346,27 @@ for (const client of this.clients) {
 ### 7.3 前端消费
 
 ```js
-// useLogLogic.ts — WebSocket onmessage
+// useLogLogic.ts — WebSocket onmessage (V2 起 pausedRef 模式)
 ws.onmessage = (event) => {
-  const msg = JSON.parse(event.data);
-  if (msg.type === 'log') {
-    setLogs(prev => [msg.data, ...prev.slice(0, 49)]);  // 插入顶部，保留最多50条
-    setStats(prev => ({ ...prev, total: prev.total + 1 }));
+  try {
+    const msg = JSON.parse(event.data);
+    if (msg.type === 'log') {
+      // V2 真正暂停：pausedRef 避免闭包陷阱；暂停时新数据不入列表
+      if (pausedRef.current) return;
+      setLogs(prev => [msg.data, ...prev.slice(0, 49)]);  // 插入顶部，保留最多50条
+      setStats(prev => prev ? {
+        ...prev,
+        total: prev.total + 1,
+        [`${msg.data.level}Count`]: (prev[`${msg.data.level}Count`] || 0) + 1
+      } : null);
+    }
+  } catch (e) {
+    console.error('[useLogLogic] 解析 WebSocket 消息失败:', e);
   }
 };
 ```
+
+> **V3.2 起自动滚动特性已移除**：原自动滚动 toggle 已删除。新日志到达时不会自动滚动视口；用户可使用「暂停/继续」按钮暂停 WS 数据接收（已暂停的数据会在恢复后批量插入列表头部）。自动滚动特性因 react-window 1.8.11 commit 写回竞态无法稳定工作而被移除 —— 详见 [§8.4 V3 UI 精修](#84-v3-ui-精修)。
 
 ### 7.4 断线重连
 
@@ -358,44 +391,77 @@ ws.onmessage = (event) => {
 
 核心方法：
 
-| 方法 | 触发场景 | 行为 |
-|------|---------|------|
-| `updateQuery({ event_type })` | 点击 Tab | 重置 sub_type/category → 刷日志/统计/分类/每日 → 重连 WS |
-| `updateQuery({ sub_type })` | 选择子分类 | 重置 category → 刷日志 → 重连 WS |
-| `updateQuery({ level, keyword, ... })` | 展开筛选 | 刷日志（不重置、不重连 WS） |
-| `goToPage(n)` | 点击页码 | 刷日志（仅改 page） |
-| `refresh()` | 点击刷新按钮 | 刷日志/统计/每日 |
+| 方法 | 说明 |
+|------|------|
+| `updateQuery(partial)` | 部分更新 queryParams；常用场景：切换 event_type、sub_type、level、category、keyword、startDate、endDate、page。切换 event_type / sub_type 会触发 WS 过滤重连。 |
+| `goToPage(n)` | 跳转到第 n 页（带边界校验） |
+| `refresh()` | 立即重新拉取所有数据（不受 5s 间隔限制） |
+| `setRange(r: TimeRange)` | V2：切换时间范围（5 档智能粒度），自动调用 `fetchStatsByGranularity` |
+| `setPaused(b: boolean)` | V2：切换 WS 暂停状态（**真正生效于 hook onmessage**，通过 `pausedRef` 避免闭包陷阱） |
+| `fetchStatsByGranularity({days, eventType, granularity})` | V2 主时间桶聚合；粒度 `day` / `week` / `month` |
+| `fetchSubTypeStats(eventType)` | V2 环形图联动数据源（最近 90 天） |
+| `fetchHourlyStats(eventType?)` | 24h 时段柱图数据源（0-23 缺失小时补 0） |
+| `fetchSubTypes(eventType)` | 懒加载子分类列表，写入 `subTypeCache` |
 
-定时器：每 5 秒自动刷新 `dailyStats`（保持曲线图更新）。
+**V2 时间范围 5 档（`RANGE_MAP`）：**
+
+| TimeRange | days | granularity | 后端 SQL 桶 |
+|-----------|------|-------------|-------------|
+| `24h`     | 1    | `day`       | `date(timestamp)` |
+| `7d`      | 7    | `day`       | `date(timestamp)` |
+| `30d`     | 30   | `day`       | `date(timestamp)` |
+| `90d`     | 90   | `week`      | `strftime('%Y-%W', timestamp)` |
+| `365d`    | 365  | `month`     | `ts_month` 物理列（V3.2 索引） |
+
+定时器：每 5 秒自动刷新 `dailyStats` / `hourlyStats` / `eventTypeStats` / `subTypeStats`（保持所有图表同步更新）。
 
 ### 8.2 `LogView` 组件
 
 文件：`components/LogView.tsx`
 
-布局结构：
+布局结构（V3.2）：
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│  搜索栏: [搜索框] [搜索] [筛选按钮] [导出 CSV/JSON] [刷新]   │
-├────────────────────────────────────────────────────────────┤
-│  Tab 栏: 全部 │ 系统 │ 机械臂 │ 任务 │ 算法 │ 告警 │ 用户    │
-├────────────────────────────────────────────────────────────┤
-│  筛选面板 (可折叠): 子分类 │ 级别 │ 日期范围                 │
-├────────────────────────────────────────────────────────────┤
-│  统计卡片:  总日志  │  错误  │  警告  │  成功               │
-├────────────────────────────────────────────────────────────┤
-│  每日趋势曲线图 (Recharts LineChart)                        │
-├────────────────────────────────────────────────────────────┤
-│  日志控制台 (深色 Terminal 风格)         [🟢实时监听]      │
-│  ┌────────────────────────────────────────────────────────┐│
-│  │ 时间戳        级别     分类      消息                   ││
-│  │ 06-01 14:30   INFO   目标检测  检测完成: 识别到 3 个目标││
-│  │ 06-01 14:29   ERROR  机械臂    关节温度过高 [85°C]     ││
-│  │ ...                                                    ││
-│  │ [正在监听遥测数据流...]              ◀ 1/10 ▶          ││
-│  └────────────────────────────────────────────────────────┘│
-│  [详情侧边栏] (点击日志行展开)                               │
-└────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│ 系统诊断日志                          [紧凑][舒适]  [🟢实时监听]     │
+│ 实时监控系统运行状态、用户操作与算法事件流                            │
+├─────────────────────────────────────────────────────────────────────┤
+│ [搜索框 + 关键词 ⌘K] [搜索] [筛选 2] [刷新]                          │
+│ 事件类型  [全部][系统][机械臂][任务][算法]...                         │
+├─────────────────────────────────────────────────────────────────────┤
+│ ┌─统计卡──────────────────────────────────────────────────────────┐  │
+│ │  总日志   │   错误   │   警告   │   成功   │                    │  │
+│ │   1,234   │    12    │    34    │   890    │                    │  │
+│ └──────────────────────────────────────────────────────────────────┘  │
+│ ┌─趋势分析(8列)───────────────┐  ┌─事件类型分布(4列)────────────┐  │
+│ │ 24h 7d 30d 季度 年度         │  │      ╭─────╮                  │  │
+│ │      ╱╲    ╱╲                │  │     ╱  205  ╲   ●系统         │  │
+│ │   ╱─╯  ╲──╯  ╲──             │  │    │ 总日志  │  ●机械臂       │  │
+│ │ 总 日志 错 警 警             │  │     ╲       ╱   ●任务         │  │
+│ │                              │  │      ╰─────╯    ●算法         │  │
+│ │                              │  │  ▎系统 50                      │  │
+│ │                              │  │  ▎机械臂 30                    │  │
+│ │                              │  │  ▎任务 75                      │  │
+│ │                              │  │  ▎算法 50                      │  │
+│ └──────────────────────────────┘  └────────────────────────────────┘  │
+│ ┌─分类 TOP 排行(6列)──────────┐  ┌─24h 时段分布(6列)────────────┐  │
+│ │ 系统         ████ 120  ⚠3   │  │   ▁▂▃▄▅▆▇█▇▆▅▄▃▂▁            │  │
+│ │ 机械臂控制   ██ 80          │  │  0  4  8  12 16 20 时          │  │
+│ │ 目标检测     █ 40          │  │                              │  │
+│ │ ...                          │  │                              │  │
+│ └──────────────────────────────┘  └────────────────────────────────┘  │
+│ ┌─日志流(深色控制台)────────────────────────────────────────────┐   │
+│ │  📟 日志流  共 1,234 条  [⏸ 监听中]  [手动滚动模式] [CSV] [JSON]│   │
+│ │  [活动过滤 chips]                                              │   │
+│ │  ▌ 06-01 14:23:05  [系统]  [信息] [系统] 系统服务启动成功...   │   │
+│ │  ▌ 06-01 14:23:10  [算法]  [成功] [算法结果] 检测到 5 个目标.. │   │
+│ │  ...                                                           │   │
+│ │  > 正在监听遥测数据流...            « ‹ 1/10 › » 跳转 [_] [Go] │   │
+│ └──────────────────────────────────────────────────────────────────┘  │
+│ ┌─详情 Drawer（点击行打开）─────────────────────────────────────┐    │
+│ │ 完整 JSON 字段 / 5 色语法高亮 / 复制按钮                       │    │
+│ └─────────────────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 8.3 日志级别颜色
@@ -406,7 +472,60 @@ ws.onmessage = (event) => {
 | warn | `text-amber-400` (琥珀色) | AlertTriangle |
 | success | `text-emerald-400` (翠绿色) | CheckCircle |
 | info | `text-blue-400` (蓝色) | Info |
-| debug | `text-gray-400` (灰色) | Terminal |
+| debug | `text-gray-400` (灰色) | Hash |
+
+### 8.4 V3 UI 精修
+
+#### 8.4.1 密度模式（compact / comfortable）
+
+切换位置：页面右上角密度切换按钮组，状态持久化到 `localStorage` 键 `logview.density`。
+
+| 维度 | compact | comfortable |
+|------|---------|-------------|
+| 日志行高 | 44 px | 60 px |
+| 行内 padding | `py-1.5` | `py-3` |
+| 时间戳字号 | 10 px | 11 px |
+| 消息字号 | 11 px | 12 px |
+| 4 图表卡片 padding | `p-3` | `p-5` |
+| 折线图容器高度 | 176 px | 240 px |
+| 环形图容器高度 | 140 px | 180 px |
+| 时段柱图容器高度 | 150 px | 200 px |
+| 分类条形条目间距 | `space-y-1.5` | `space-y-2.5` |
+
+#### 8.4.2 折线图右侧裁切修复
+
+30d 档 30 个 `MM-DD` tick 互相重叠；90d / 365d 档右侧最后日期被卡片右边界裁切。修复方案：
+
+- 卡片右侧 padding：`p-5` → `p-5 pr-7`（多 8 px 空间）
+- LineChart `margin.right: 12 → 32`
+- XAxis `minTickGap: 16` + `padding: { left: 8, right: 24 }`
+- interval 阈值：`> 30 → > 20`（30d 档 30 点 → 11 个均匀 tick 而非 30 个重叠）
+
+#### 8.4.3 时间戳含日期
+
+`LogRow` 时间戳格式化（`LogView.tsx:667-677`）：`HH:MM:SS` → `MM-DD HH:MM:SS`（如 `06-01 14:23:05`），列宽 68 → 88 px。便于跨日会话日志定位。
+
+#### 8.4.4 Tooltip 浅色化
+
+原 `CHART_TOOLTIP_STYLE` 为深色（`#1e293b` 背景 / `#e2e8f0` 文字），在浅色 dashboard 卡片上如异物。V3 起改为：
+
+- 背景 `#ffffff`、边框 `1px solid #e2e8f0`、圆角 8、阴影 `0 4px 16px rgba(15,23,42,0.10)`
+- label 灰大写 700（color `#64748b`、fontSize 10、textTransform uppercase、letterSpacing 0.05em）
+- wrapper `outline: none; zIndex: 50`
+- 4 个图表（折线 / 环形 / 时段柱 / 分类柱）统一风格
+
+#### 8.4.5 V3.2 自动滚动特性移除
+
+- 工具栏原 toggle 位置（line ~1234）替换为静态徽章「手动滚动模式」(`<span>` + slate-700/50 背景 + 灰斜体)
+- 状态变量 `autoScroll` / `setAutoScroll` 已全部删除
+- `listRef` / `useLayoutEffect` / `outerRef` / `requestAnimationFrame` 全部清理
+- 原因：react-window 1.8.11 commit 写回竞态（即便用 `rAF + listRef.current.scrollToItem(0, 'start')` 仍无法稳定）
+- 「暂停/继续」按钮（`paused` 状态）**保留**——它控制的是 WS 数据接收，与滚动无关
+- 新日志到达时列表正常增长（`logs.length` + 1），但**不滚屏**（这是预期行为）
+
+#### 8.4.6 LogEntry.sub_type 字段
+
+`useLogLogic.ts:6` `LogEntry` 接口增加 `sub_type?: string;` 字段（V3 类型扩展）。运行时已存在（V3 schema + 写入），仅 TypeScript 类型对齐。前端 LogView 暂未单独显示 sub_type chip（子分类信息已在 `category` 字段中体现）。
 
 ---
 
@@ -493,18 +612,20 @@ function MyComponent() {
 
 | 文件 | 路径 | 说明 |
 |------|------|------|
-| 数据访问层 | `backend/db/logModel.js` | SQLite 读写、schema 初始化、注册表种子 |
+| 数据访问层 | `backend/db/logModel.js` | SQLite 读写、schema 初始化、注册表种子；V3.2 起含 `ts_month` 物理列 + 智能粒度 `getStatsByGranularity` |
 | 日志服务 | `backend/services/logService.js` | 日志写入入口、WebSocket 广播、便捷方法 |
-| API 路由 | `backend/routes/logRoutes.js` | 12 个 REST 端点 |
-| 前端 Hook | `hooks/useLogLogic.ts` | 数据加载、WebSocket 管理、状态维护 |
-| 前端组件 | `components/LogView.tsx` | 诊断日志页面 UI |
+| API 路由 | `backend/routes/logRoutes.js` | **15 个 REST 端点**（V2 起新增 `/sub-type-stats` / `/hourly`） |
+| 前端 Hook | `hooks/useLogLogic.ts` | 数据加载、WebSocket 管理、状态维护；V3 起 `LogEntry.sub_type` 可选；V2 `RANGE_MAP` 5 档；V2 `pausedRef` 模式 |
+| 前端组件 | `components/LogView.tsx` | 诊断日志页面 UI；V3 起密度模式 + 时间戳含日期 + 折线图裁切修复 + 浅色 Tooltip；V3.2 起自动滚动移除 |
 | V2 迁移 | `backend/db/migrateLogV2.js` | 旧表 → V2 表迁移脚本 |
-| V3 迁移 | `backend/db/migrateLogV3.js` | 启动时自动执行，增加 sub_type + 时间桶列 |
-| 服务器入口 | `backend/server.ts` | 初始化顺序：init() → migrateV3 → seedRegistry |
-| 组件文档 | `docs/components/log-view.md` | 前端 LogView 组件使用说明 |
+| V3 迁移 | `backend/db/migrateLogV3.js` | 启动时自动执行：增加 sub_type + ts_day/ts_hour/ts_minute 列 + 索引 |
+| V3.2 迁移 | `backend/db/migrateLogV3_2.js` | 启动时自动执行：增加 ts_month 列 + `idx_logs_ts_month` 索引 + `algorithm/select` 子分类重命名 `目标选择` → `算法模块` |
+| 服务器入口 | `backend/server.ts` | 初始化顺序：init() → migrateV3 → migrateV3_2 → seedRegistry |
+| 组件文档 | `docs/components/log-view.md` | 前端 LogView 组件使用说明（V3.2 已与代码同步） |
 
 ---
 
-> **文档版本**：1.0  
+> **文档版本**：2.0  
 > **最后更新**：2026-06-01  
-> **对应代码库**：IPRIS Robot System
+> **对应代码库**：IPRIS Robot System  
+> **涵盖版本**：V1（基础表）、V2（子分类 + 智能粒度 + 5 档时间范围 + WS 真暂停）、V3（虚拟滚动 + 浅色仪表板 + 密度模式 + 时间戳含日期 + 折线图裁切修复 + 浅色 Tooltip）、V3.2（ts_month 列 + 算法模块重命名 + 自动滚动移除）
