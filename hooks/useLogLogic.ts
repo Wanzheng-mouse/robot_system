@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 export interface LogEntry {
   id: number;
   event_type: string;
+  sub_type?: string;  // V3: 运行时已存在（V3 schema + 写入），仅类型对齐
   level: 'debug' | 'info' | 'warn' | 'error' | 'success';
   category: string;
   message: string;
@@ -86,6 +87,30 @@ export interface CategoryStat {
   warnCount: number;
 }
 
+export interface HourlyStat {
+  hour: number;        // 0-23
+  total: number;
+  errorCount: number;
+  warnCount: number;
+}
+
+export interface SubTypeStat {
+  sub_type: string;
+  count: number;
+}
+
+export type TimeRange = '24h' | '7d' | '30d' | '90d' | '365d';
+export type Granularity = 'day' | 'week' | 'month';
+
+// 时间范围 → (天数, 粒度) 映射；V2 新增 90d/365d 智能粒度
+export const RANGE_MAP: Record<TimeRange, { days: number; granularity: Granularity; label: string }> = {
+  '24h':  { days: 1,   granularity: 'day',   label: '24小时' },
+  '7d':   { days: 7,   granularity: 'day',   label: '7天'   },
+  '30d':  { days: 30,  granularity: 'day',   label: '30天'  },
+  '90d':  { days: 90,  granularity: 'week',  label: '季度'  },
+  '365d': { days: 365, granularity: 'month', label: '年度'  }
+};
+
 const EVENT_TYPES_FALLBACK: EventTypeInfo[] = [
   { event_type: 'all',       label_zh: '全部',   sort_order: 0, sub_types: [] },
   { event_type: 'system',    label_zh: '系统',   sort_order: 10, sub_types: [
@@ -104,7 +129,7 @@ const EVENT_TYPES_FALLBACK: EventTypeInfo[] = [
   ]},
   { event_type: 'algorithm', label_zh: '算法',   sort_order: 40, sub_types: [
     { sub_type: 'detect', label_zh: '目标检测', default_level: 'info', sort_order: 10 },
-    { sub_type: 'select', label_zh: '目标选择', default_level: 'info', sort_order: 20 },
+    { sub_type: 'select', label_zh: '算法模块', default_level: 'info', sort_order: 20 },
     { sub_type: 'segment', label_zh: '目标分割', default_level: 'info', sort_order: 30 },
     { sub_type: 'result', label_zh: '算法结果', default_level: 'success', sort_order: 40 },
     { sub_type: 'general', label_zh: '其他算法', default_level: 'info', sort_order: 99 }
@@ -128,10 +153,15 @@ const useLogLogic = () => {
   const [stats, setStats] = useState<LogStats | null>(null);
   const [dailyStats, setDailyStats] = useState<DailyStat[]>([]);
   const [categoryStats, setCategoryStats] = useState<CategoryStat[]>([]);
+  const [hourlyStats, setHourlyStats] = useState<HourlyStat[]>([]);
+  const [eventTypeStats, setEventTypeStats] = useState<EventTypeStat[]>([]);
+  const [subTypeStats, setSubTypeStats] = useState<SubTypeStat[]>([]);   // V2 环形图联动
   const [loading, setLoading] = useState(false);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [wsConnected, setWsConnected] = useState(false);
+  const [timeRange, setTimeRange] = useState<TimeRange>('7d');
+  const [paused, setPaused] = useState(false);                            // V2 真正暂停接收
 
   const [queryParams, setQueryParams] = useState<LogQueryParams>({
     event_type: 'all',
@@ -149,6 +179,9 @@ const useLogLogic = () => {
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // V2: paused 用 ref 让 WS onmessage 闭包始终读到最新值
+  const pausedRef = useRef(false);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
 
   // WebSocket 连接
   const connectWebSocket = useCallback(() => {
@@ -173,6 +206,9 @@ const useLogLogic = () => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'log') {
+            // V2 修复：paused 时不写入列表（避免 unshift 干扰滚动 / 视觉跳变）
+            // 暂停期间 WS 仍保持连接，仅丢弃新数据；恢复时下一次推送会接着插入
+            if (pausedRef.current) return;
             // 将新日志插入到列表顶部
             setLogs(prev => [msg.data, ...prev.slice(0, 49)]);
             // 更新统计
@@ -315,10 +351,14 @@ const useLogLogic = () => {
     }
   }, []);
 
-  // 获取每日统计（用于曲线图）
-  const fetchDailyStats = useCallback(async (days = 7, event_type?: string) => {
+  // V2: 通用时间桶聚合（替代 fetchDailyStats，支持 day/week/month 三种粒度）
+  // 保留旧名作为薄包装，避免破坏其他模块的潜在引用
+  const fetchStatsByGranularity = useCallback(async (
+    { days = 7, event_type, granularity = 'day' }: { days?: number; event_type?: string; granularity?: Granularity } = {}
+  ) => {
     const qs = new URLSearchParams();
     qs.set('days', String(days));
+    qs.set('granularity', granularity);
     if (event_type && event_type !== 'all') qs.set('event_type', event_type);
     const url = `/api/logs/daily?${qs.toString()}`;
     try {
@@ -329,6 +369,65 @@ const useLogLogic = () => {
       }
       const data = await res.json();
       setDailyStats(data);
+    } catch (err) {
+      console.error(`[useLogLogic] GET ${url} 网络错误:`, err);
+    }
+  }, []);
+
+  // 向后兼容：原 fetchDailyStats(days, event_type) 签名
+  const fetchDailyStats = useCallback((days = 7, event_type?: string) => {
+    return fetchStatsByGranularity({ days, event_type, granularity: 'day' });
+  }, [fetchStatsByGranularity]);
+
+  // V2: 获取选中 event_type 下的 sub_type 分布（用于环形图联动）
+  const fetchSubTypeStats = useCallback(async (event_type?: string) => {
+    if (!event_type || event_type === 'all') {
+      setSubTypeStats([]);
+      return;
+    }
+    const url = `/api/logs/sub-type-stats?event_type=${encodeURIComponent(event_type)}`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        console.error(`[useLogLogic] GET ${url} → ${res.status}`);
+        return;
+      }
+      const data: SubTypeStat[] = await res.json();
+      setSubTypeStats(data);
+    } catch (err) {
+      console.error(`[useLogLogic] GET ${url} 网络错误:`, err);
+    }
+  }, []);
+
+  // 获取 24 小时按小时聚合（用于时段柱图）
+  const fetchHourlyStats = useCallback(async (event_type?: string) => {
+    const qs = new URLSearchParams();
+    if (event_type && event_type !== 'all') qs.set('event_type', event_type);
+    const url = `/api/logs/hourly${qs.toString() ? `?${qs.toString()}` : ''}`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        console.error(`[useLogLogic] GET ${url} → ${res.status}`);
+        return;
+      }
+      const data: HourlyStat[] = await res.json();
+      setHourlyStats(data);
+    } catch (err) {
+      console.error(`[useLogLogic] GET ${url} 网络错误:`, err);
+    }
+  }, []);
+
+  // 获取事件类型聚合（用于环形图）
+  const fetchEventTypeStats = useCallback(async () => {
+    const url = '/api/logs/event-type-stats';
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        console.error(`[useLogLogic] GET ${url} → ${res.status}`);
+        return;
+      }
+      const data: EventTypeStat[] = await res.json();
+      setEventTypeStats(data);
     } catch (err) {
       console.error(`[useLogLogic] GET ${url} 网络错误:`, err);
     }
@@ -387,11 +486,14 @@ const useLogLogic = () => {
 
     if (etChanged) {
       const newEt = newParams.event_type;
+      const { days, granularity } = RANGE_MAP[timeRange];
       // 联动所有按 event_type 维度的面板
       fetchCategories(newEt);
       fetchCategoryStats(newEt);
       fetchStats(newEt);
-      fetchDailyStats(7, newEt);
+      fetchStatsByGranularity({ days, event_type: newEt, granularity });
+      fetchHourlyStats(newEt);
+      fetchSubTypeStats(newEt);   // V2: 环形图联动 sub_type
       // 懒加载该 event_type 的子分类
       fetchSubTypes(newEt);
       // 重连 WebSocket（带新 filter）
@@ -401,6 +503,7 @@ const useLogLogic = () => {
       // sub_type 变化：只重连 WS（保持 event_type 列表，只换 sub_type 过滤）
       fetchCategories(newParams.event_type);
       fetchCategoryStats(newParams.event_type);
+      fetchHourlyStats(newParams.event_type);
       disconnectWebSocket();
       setTimeout(() => connectWebSocket(), 100);
     }
@@ -410,10 +513,13 @@ const useLogLogic = () => {
     fetchCategories,
     fetchCategoryStats,
     fetchStats,
-    fetchDailyStats,
+    fetchStatsByGranularity,
+    fetchHourlyStats,
+    fetchSubTypeStats,
     fetchSubTypes,
     connectWebSocket,
-    disconnectWebSocket
+    disconnectWebSocket,
+    timeRange
   ]);
 
   // 翻页
@@ -424,11 +530,15 @@ const useLogLogic = () => {
   // 刷新（带当前 event_type scope）
   const refresh = useCallback(() => {
     const et = queryParams.event_type;
+    const { days, granularity } = RANGE_MAP[timeRange];
     fetchLogs();
     fetchStats(et);
-    fetchDailyStats(7, et);
+    fetchStatsByGranularity({ days, event_type: et, granularity });
+    fetchHourlyStats(et);
     fetchCategoryStats(et);
-  }, [queryParams.event_type, fetchLogs, fetchStats, fetchDailyStats, fetchCategoryStats]);
+    fetchEventTypeStats();
+    fetchSubTypeStats(et);
+  }, [queryParams.event_type, fetchLogs, fetchStats, fetchStatsByGranularity, fetchHourlyStats, fetchCategoryStats, fetchEventTypeStats, fetchSubTypeStats, timeRange]);
 
   // 初始化
   useEffect(() => {
@@ -439,8 +549,10 @@ const useLogLogic = () => {
     // 初始全量加载（event_type='all'）
     fetchCategories();
     fetchStats();
-    fetchDailyStats();
+    fetchStatsByGranularity({ days: 7, granularity: 'day' });
+    fetchHourlyStats();
     fetchCategoryStats();
+    fetchEventTypeStats();
     fetchLogs();
 
     // 连接 WebSocket
@@ -451,13 +563,24 @@ const useLogLogic = () => {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 每 5 秒自动刷新每日统计数据（带当前 event_type scope）
+  // 每 5 秒自动刷新时间桶 / 时段 / 事件类型 / 子分类统计
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchDailyStats(7, queryParams.event_type);
+      const { days, granularity } = RANGE_MAP[timeRange];
+      fetchStatsByGranularity({ days, event_type: queryParams.event_type, granularity });
+      fetchHourlyStats(queryParams.event_type);
+      fetchEventTypeStats();
+      fetchSubTypeStats(queryParams.event_type);
     }, 5000);
     return () => clearInterval(interval);
-  }, [fetchDailyStats, queryParams.event_type]);
+  }, [fetchStatsByGranularity, fetchHourlyStats, fetchEventTypeStats, fetchSubTypeStats, queryParams.event_type, timeRange]);
+
+  // 切换 timeRange 立即刷新趋势（V2 用 RANGE_MAP 查表）
+  const setRange = useCallback((range: TimeRange) => {
+    setTimeRange(range);
+    const { days, granularity } = RANGE_MAP[range];
+    fetchStatsByGranularity({ days, event_type: queryParams.event_type, granularity });
+  }, [fetchStatsByGranularity, queryParams.event_type]);
 
   return {
     logs,
@@ -468,6 +591,9 @@ const useLogLogic = () => {
     stats,
     dailyStats,
     categoryStats,
+    hourlyStats,
+    eventTypeStats,
+    subTypeStats,                   // V2 环形图联动
     loading,
     totalPages,
     total,
@@ -476,8 +602,15 @@ const useLogLogic = () => {
     updateQuery,
     goToPage,
     refresh,
-    fetchDailyStats,
+    fetchDailyStats,                // 向后兼容
+    fetchStatsByGranularity,        // V2 主调用
+    fetchHourlyStats,
+    fetchEventTypeStats,
+    fetchSubTypeStats,              // V2 环形图联动
     fetchSubTypes,
+    timeRange,
+    setRange,
+    paused, setPaused,              // V2 真正暂停接收
     EVENT_TYPES: eventTypeRegistry  // 向后兼容旧 consumer
   };
 };

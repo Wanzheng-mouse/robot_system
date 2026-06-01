@@ -63,7 +63,7 @@ const BACKFILL_SQL = `
   UPDATE system_logs SET
     sub_type  = CASE
       WHEN event_type = 'algorithm' AND category LIKE '%目标检测%' THEN 'detect'
-      WHEN event_type = 'algorithm' AND category LIKE '%目标选择%' THEN 'select'
+      WHEN event_type = 'algorithm' AND category LIKE '%算法模块%' THEN 'select'
       WHEN event_type = 'algorithm' AND category LIKE '%目标分割%' THEN 'segment'
       WHEN event_type = 'algorithm'                          THEN 'result'
       WHEN event_type = 'robot'                              THEN 'control'

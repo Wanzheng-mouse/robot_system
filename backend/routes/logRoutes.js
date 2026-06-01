@@ -129,18 +129,37 @@ router.get('/logs/event-type-stats', async (req, res) => {
 });
 
 /**
- * GET /api/logs/daily - 获取每日日志统计（用于曲线图）
- * 支持参数: days 默认 7 天
+ * GET /api/logs/sub-type-stats?event_type=algorithm - 获取选中 event_type 下 sub_type 分布
+ * V2 新增：用于环形图联动
+ */
+router.get('/logs/sub-type-stats', async (req, res) => {
+  try {
+    const stats = await logModel.getSubTypeStats(req.query.event_type);
+    res.json(stats);
+  } catch (error) {
+    console.error('[LogRoutes] 获取子分类统计失败:', error);
+    res.status(500).json({ error: '获取子分类统计失败' });
+  }
+});
+
+/**
+ * GET /api/logs/daily - 获取时间桶聚合（V2 支持 granularity=day|week|month）
+ * 支持参数: days 默认 7 天, granularity 默认 day
  */
 router.get('/logs/daily', async (req, res) => {
   try {
     const days = parseInt(req.query.days) || 7;
-    const eventType = req.query.event_type;
-    const data = await logModel.getDailyStats(days, eventType);
+    const granularity = req.query.granularity || 'day';
+    const validGranularity = ['day', 'week', 'month'].includes(granularity) ? granularity : 'day';
+    const data = await logModel.getStatsByGranularity({
+      days,
+      eventType: req.query.event_type,
+      granularity: validGranularity
+    });
     res.json(data);
   } catch (error) {
-    console.error('[LogRoutes] 获取每日统计失败:', error);
-    res.status(500).json({ error: '获取每日统计失败' });
+    console.error('[LogRoutes] 获取时间桶统计失败:', error);
+    res.status(500).json({ error: '获取时间桶统计失败' });
   }
 });
 
@@ -209,6 +228,20 @@ router.delete('/logs/all', async (req, res) => {
   } catch (error) {
     console.error('[LogRoutes] 清空日志失败:', error);
     res.status(500).json({ error: '清空日志失败' });
+  }
+});
+
+/**
+ * GET /api/logs/hourly?event_type= - 获取最近 24 小时按小时聚合
+ * 返回 24 项数组（缺失小时补 0）
+ */
+router.get('/logs/hourly', async (req, res) => {
+  try {
+    const data = await logModel.getHourlyStats(req.query.event_type);
+    res.json(data);
+  } catch (error) {
+    console.error('[LogRoutes] 获取 24h 时段统计失败:', error);
+    res.status(500).json({ error: '获取 24h 时段统计失败' });
   }
 });
 

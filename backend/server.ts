@@ -72,6 +72,13 @@ async function startServer() {
   } catch (err: any) {
     console.error(' [DB] logV3 迁移失败:', err.message);
   }
+  // V3.2 扩展：ts_month 列 + 子分类重命名（'目标选择' → '算法模块'）
+  try {
+    const { migrateLogV3_2 } = await import('./db/migrateLogV3_2.js');
+    await migrateLogV3_2();
+  } catch (err: any) {
+    console.error(' [DB] logV3.2 迁移失败:', err.message);
+  }
   // V3 注册表：灌入事件类型 → 子分类种子数据
   try {
     await logModel.seedRegistry();

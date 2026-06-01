@@ -34,7 +34,8 @@ export const init = () => {
     sub_type        TEXT NOT NULL DEFAULT 'general',
     ts_day          TEXT,
     ts_hour         TEXT,
-    ts_minute       TEXT
+    ts_minute       TEXT,
+    ts_month        TEXT
   )`);
 
   // 幂等扩展：直接尝试加 V3 列，已存在则忽略
@@ -42,7 +43,8 @@ export const init = () => {
     `ALTER TABLE system_logs ADD COLUMN sub_type  TEXT NOT NULL DEFAULT 'general'`,
     `ALTER TABLE system_logs ADD COLUMN ts_day    TEXT`,
     `ALTER TABLE system_logs ADD COLUMN ts_hour   TEXT`,
-    `ALTER TABLE system_logs ADD COLUMN ts_minute TEXT`
+    `ALTER TABLE system_logs ADD COLUMN ts_minute TEXT`,
+    `ALTER TABLE system_logs ADD COLUMN ts_month  TEXT`
   ];
   for (const ddl of V3_DDLS) {
     db.run(ddl, [], function (err) {
@@ -61,6 +63,8 @@ export const init = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_event_sub_type ON system_logs(event_type, sub_type)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_day         ON system_logs(ts_day, event_type)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_hour        ON system_logs(ts_hour, event_type)`);
+  // V3.2 新增：月聚合索引（季度/年度趋势图）
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_month       ON system_logs(ts_month, event_type)`);
 
   // V3 新增：事件类型 → 子分类注册表
   db.run(`CREATE TABLE IF NOT EXISTS event_sub_type_registry (
@@ -104,9 +108,9 @@ export const write = (data) => {
       INSERT INTO system_logs (
         event_type, level, category, message, operator, timestamp, event_data,
         algo_name, algo_mode, algo_result, algo_metric, algo_image,
-        sub_type, ts_day, ts_hour, ts_minute
+        sub_type, ts_day, ts_hour, ts_minute, ts_month
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     db.run(sql, [
@@ -125,7 +129,8 @@ export const write = (data) => {
       data.sub_type || 'general',
       bjTimestamp.slice(0, 10),    // ts_day    = 'YYYY-MM-DD'
       bjTimestamp.slice(0, 13),    // ts_hour   = 'YYYY-MM-DD HH'
-      bjTimestamp.slice(0, 16)     // ts_minute = 'YYYY-MM-DD HH:MM'
+      bjTimestamp.slice(0, 16),    // ts_minute = 'YYYY-MM-DD HH:MM'
+      bjTimestamp.slice(0, 7)      // ts_month  = 'YYYY-MM'  (V3.2)
     ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID, timestamp: bjTimestamp });
@@ -437,7 +442,7 @@ export const seedRegistry = () => {
     ['task',      'general',   '其他任务', 'info',   99],
 
     ['algorithm', 'detect',    '目标检测', 'info',   10],
-    ['algorithm', 'select',    '目标选择', 'info',   20],
+    ['algorithm', 'select',    '算法模块', 'info',   20],
     ['algorithm', 'segment',   '目标分割', 'info',   30],
     ['algorithm', 'result',    '算法结果', 'success', 40],
     ['algorithm', 'general',   '其他算法', 'info',   99],
@@ -586,6 +591,126 @@ export const getDailyStats = (days = 7, eventType) => {
         else resolve(rows);
       });
     }
+  });
+};
+
+/**
+ * 获取按 sub_type 聚合的统计（V2 环形图联动 sub_type 分布）
+ * 仅在选中具体 event_type 时调用；不传 event_type 或传 'all' 返回空
+ * @param {string} eventType - 必填
+ */
+export const getSubTypeStats = (eventType) => {
+  return new Promise((resolve, reject) => {
+    if (!eventType || eventType === 'all') return resolve([]);
+    const sql = `
+      SELECT sub_type, COUNT(*) as count
+      FROM system_logs
+      WHERE event_type = ?
+        AND timestamp >= date('now', '-90 days', 'utc', '+8 hours')
+      GROUP BY sub_type
+      ORDER BY count DESC
+    `;
+    db.all(sql, [eventType], (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+};
+
+/**
+ * V2 通用时间桶聚合（按 granularity 切换 day/week/month）
+ * 替代 getDailyStats，前端通过 granularity 参数控制粒度
+ * @param {Object} params
+ * @param {number} [params.days=7] - 时间窗口天数
+ * @param {string} [params.eventType] - 可选，按事件类型过滤
+ * @param {'day'|'week'|'month'} [params.granularity='day'] - 时间桶粒度
+ */
+export const getStatsByGranularity = ({ days = 7, eventType, granularity = 'day' } = {}) => {
+  return new Promise((resolve, reject) => {
+    let bucketExpr, selectExpr, groupExpr;
+    if (granularity === 'month') {
+      // ts_month 物理列（V3.2），索引 idx_logs_ts_month
+      bucketExpr = 'ts_month';
+      selectExpr = 'ts_month as date';
+      groupExpr = 'GROUP BY ts_month';
+    } else if (granularity === 'week') {
+      // strftime('%Y-%W', ...) SQLite 周编号；时间下限按 days 走
+      bucketExpr = "strftime('%Y-%W', timestamp, 'utc', '+8 hours')";
+      selectExpr = `${bucketExpr} as date`;
+      groupExpr = `GROUP BY ${bucketExpr}`;
+    } else {
+      bucketExpr = "date(timestamp, 'utc', '+8 hours')";
+      selectExpr = `${bucketExpr} as date`;
+      groupExpr = `GROUP BY ${bucketExpr}`;
+    }
+
+    const aggregateSelect = `
+      ${selectExpr},
+      COUNT(*) as total,
+      SUM(CASE WHEN level = 'error'   THEN 1 ELSE 0 END) as errorCount,
+      SUM(CASE WHEN level = 'warn'    THEN 1 ELSE 0 END) as warnCount,
+      SUM(CASE WHEN level = 'success' THEN 1 ELSE 0 END) as successCount,
+      SUM(CASE WHEN level = 'info'    THEN 1 ELSE 0 END) as infoCount
+    `;
+    const baseFrom = `FROM system_logs WHERE timestamp >= date('now', '-${days} days', 'utc', '+8 hours')`;
+    let sql;
+    if (eventType && eventType !== 'all') {
+      sql = `SELECT ${aggregateSelect} ${baseFrom} AND event_type = ?
+             ${groupExpr} ORDER BY date ASC`;
+      db.all(sql, [eventType], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    } else {
+      sql = `SELECT
+        ${aggregateSelect},
+        SUM(CASE WHEN event_type = 'algorithm' THEN 1 ELSE 0 END) as algoCount,
+        SUM(CASE WHEN event_type = 'robot'     THEN 1 ELSE 0 END) as robotCount
+        ${baseFrom}
+        ${groupExpr} ORDER BY date ASC`;
+      db.all(sql, [], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    }
+  });
+};
+
+/**
+ * 获取最近 24 小时按小时聚合的日志统计（用于 24h 时段柱图）
+ * 返回 24 项，缺失的小时 total=0
+ * @param {string} [eventType] - 可选，按事件类型过滤
+ */
+export const getHourlyStats = (eventType) => {
+  return new Promise((resolve, reject) => {
+    const baseSelect = `
+      substr(ts_hour, 12, 2) as hour,
+      COUNT(*) as total,
+      SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
+      SUM(CASE WHEN level = 'warn'  THEN 1 ELSE 0 END) as warnCount
+    `;
+    // ts_hour 形如 'YYYY-MM-DD HH'，>= 24 小时前对应的小时起点
+    const baseFrom = `FROM system_logs WHERE ts_hour >= strftime('%Y-%m-%d %H', 'now', '-24 hours', 'utc', '+8 hours')`;
+    const sql = eventType && eventType !== 'all'
+      ? `SELECT ${baseSelect} ${baseFrom} AND event_type = ? GROUP BY ts_hour ORDER BY ts_hour ASC`
+      : `SELECT ${baseSelect} ${baseFrom} GROUP BY ts_hour ORDER BY ts_hour ASC`;
+    const params = eventType && eventType !== 'all' ? [eventType] : [];
+    db.all(sql, params, (err, rows) => {
+      if (err) return reject(err);
+      // 补齐 0~23 小时空缺（前端图表友好）
+      const map = new Map(rows.map(r => [parseInt(r.hour, 10), r]));
+      const filled = [];
+      for (let h = 0; h < 24; h++) {
+        const r = map.get(h);
+        filled.push({
+          hour: h,
+          total: r ? r.total : 0,
+          errorCount: r ? r.errorCount : 0,
+          warnCount: r ? r.warnCount : 0
+        });
+      }
+      resolve(filled);
+    });
   });
 };
 

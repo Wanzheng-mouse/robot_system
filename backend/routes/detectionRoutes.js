@@ -392,7 +392,7 @@ router.post('/select', async (req, res) => {
     await logService.writeAlgorithmResult({
       level: 'success',
       sub_type: 'select',
-      category: '目标选择',
+      category: '算法模块',
       algo_name: '目标选择',
       mode: '目标选择',
       result: '成功',
@@ -415,7 +415,7 @@ router.post('/select', async (req, res) => {
     await logService.writeAlgorithmResult({
       level: 'error',
       sub_type: 'select',
-      category: '目标选择',
+      category: '算法模块',
       algo_name: '目标选择',
       mode: '目标选择',
       result: '失败',
@@ -498,7 +498,7 @@ router.post('/select-manual', async (req, res) => {
     await logService.writeAlgorithmResult({
       level: 'success',
       sub_type: 'select',
-      category: '目标选择',
+      category: '算法模块',
       algo_name: '目标选择',
       mode: '目标选择',
       result: '成功(手动)',
@@ -521,7 +521,7 @@ router.post('/select-manual', async (req, res) => {
     await logService.writeAlgorithmResult({
       level: 'error',
       sub_type: 'select',
-      category: '目标选择',
+      category: '算法模块',
       algo_name: '目标选择',
       mode: '目标选择',
       result: '失败(手动)',
