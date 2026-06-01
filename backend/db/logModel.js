@@ -1,99 +1,178 @@
-
 import { createDatabase } from './database.js';
 
-// 日志使用独立数据库
-const db = createDatabase('system_logs.db');
+// 日志使用独立数据库（新版本）
+const db = createDatabase('system_logs_v2.db');
+
+// 防止 Statement error 事件未被捕获导致进程崩溃
+db.on('error', (err) => {
+  console.error('[DB] 未捕获的数据库错误:', err.message);
+});
 
 /**
- * 初始化系统日志表
+ * 初始化系统日志表（新版本）
+ *
+ * 注意：对已有旧表用 ALTER TABLE 做幂等扩展。
+ * 直接 fire-and-forget 而非先 PRAGMA 判断再 ALTER，
+ * 因为 callback 异步排队会晚于后续操作，导致写入时列仍不存在。
+ * "duplicate column name" 错误被 callback 吞噬即可。
  */
 export const init = () => {
   db.run(`CREATE TABLE IF NOT EXISTS system_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    level TEXT NOT NULL DEFAULT 'info',
-    category TEXT NOT NULL DEFAULT '系统',
-    message TEXT NOT NULL,
-    operator TEXT DEFAULT '',
-    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-    mode TEXT,
-    result TEXT,
-    metric TEXT,
-    img_base64 TEXT
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type      TEXT NOT NULL DEFAULT 'system',
+    level           TEXT NOT NULL DEFAULT 'info',
+    category        TEXT NOT NULL DEFAULT '系统',
+    message         TEXT NOT NULL,
+    operator        TEXT DEFAULT '',
+    timestamp       DATETIME DEFAULT CURRENT_TIMESTAMP,
+    event_data      TEXT DEFAULT '{}',
+    algo_name       TEXT,
+    algo_mode       TEXT,
+    algo_result     TEXT,
+    algo_metric     TEXT,
+    algo_image      TEXT,
+    sub_type        TEXT NOT NULL DEFAULT 'general',
+    ts_day          TEXT,
+    ts_hour         TEXT,
+    ts_minute       TEXT
   )`);
+
+  // 幂等扩展：直接尝试加 V3 列，已存在则忽略
+  const V3_DDLS = [
+    `ALTER TABLE system_logs ADD COLUMN sub_type  TEXT NOT NULL DEFAULT 'general'`,
+    `ALTER TABLE system_logs ADD COLUMN ts_day    TEXT`,
+    `ALTER TABLE system_logs ADD COLUMN ts_hour   TEXT`,
+    `ALTER TABLE system_logs ADD COLUMN ts_minute TEXT`
+  ];
+  for (const ddl of V3_DDLS) {
+    db.run(ddl, [], function (err) {
+      if (err && !err.message.includes('duplicate column name')) {
+        console.error('[DB] 添加列失败:', err.message);
+      }
+    });
+  }
 
   // 创建索引加速查询
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON system_logs(timestamp)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_level ON system_logs(level)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_category ON system_logs(category)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_event_type ON system_logs(event_type)`);
+  // V3 新增：分层筛选 + 时间桶索引
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_event_sub_type ON system_logs(event_type, sub_type)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_day         ON system_logs(ts_day, event_type)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_hour        ON system_logs(ts_hour, event_type)`);
 
-  // 兼容旧表：如果缺少 mode 列则自动添加
-  db.all("PRAGMA table_info(system_logs)", [], (err, rows) => {
-    if (!err && rows) {
-      if (!rows.some(col => col.name === 'mode')) {
-        db.run("ALTER TABLE system_logs ADD COLUMN mode TEXT");
-      }
-      if (!rows.some(col => col.name === 'result')) {
-        db.run("ALTER TABLE system_logs ADD COLUMN result TEXT");
-      }
-      if (!rows.some(col => col.name === 'metric')) {
-        db.run("ALTER TABLE system_logs ADD COLUMN metric TEXT");
-      }
-      if (!rows.some(col => col.name === 'img_base64')) {
-        db.run("ALTER TABLE system_logs ADD COLUMN img_base64 TEXT");
-      }
-    }
-  });
+  // V3 新增：事件类型 → 子分类注册表
+  db.run(`CREATE TABLE IF NOT EXISTS event_sub_type_registry (
+    event_type    TEXT NOT NULL,
+    sub_type      TEXT NOT NULL,
+    label_zh      TEXT NOT NULL,
+    default_level TEXT NOT NULL DEFAULT 'info',
+    sort_order    INTEGER NOT NULL DEFAULT 0,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (event_type, sub_type)
+  )`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_registry_event_type ON event_sub_type_registry(event_type, enabled)`);
 };
 
 /**
- * 写入一条系统日志
+ * 获取北京时间戳
  */
-export const saveLog = (data) => {
-  return new Promise((resolve, reject) => {
-    // 使用北京时间（UTC+8）作为时间戳
-    const now = new Date();
-    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-    const bjTime = new Date(utc + 8 * 3600000);
-    const bjTimestamp = bjTime.toISOString().replace('T', ' ').split('.')[0];
+export function getBeijingTimestamp() {
+  const now = new Date();
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+  const bjTime = new Date(utc + 8 * 3600000);
+  return bjTime.toISOString().replace('T', ' ').split('.')[0];
+}
 
-    const sql = `INSERT INTO system_logs (level, category, message, operator, timestamp) VALUES (?, ?, ?, ?, ?)`;
-    db.run(sql, [data.level, data.category, data.message, data.operator || '', bjTimestamp], function(err) {
+/**
+ * 写入一条系统日志（统一接口）
+ * @param {Object} data - 日志数据
+ * @param {string} data.event_type - 事件类型: system/robot/task/algorithm/alarm/user
+ * @param {string} data.level - 日志级别: debug/info/success/warn/error
+ * @param {string} data.category - 分类
+ * @param {string} data.message - 消息内容
+ * @param {string} data.operator - 操作者
+ * @param {Object} data.event_data - 扩展数据（JSON对象）
+ */
+export const write = (data) => {
+  return new Promise((resolve, reject) => {
+    const bjTimestamp = getBeijingTimestamp();
+    const eventData = typeof data.event_data === 'object' ? JSON.stringify(data.event_data) : (data.event_data || '{}');
+
+    const sql = `
+      INSERT INTO system_logs (
+        event_type, level, category, message, operator, timestamp, event_data,
+        algo_name, algo_mode, algo_result, algo_metric, algo_image,
+        sub_type, ts_day, ts_hour, ts_minute
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+
+    db.run(sql, [
+      data.event_type || 'system',
+      data.level || 'info',
+      data.category || '系统',
+      data.message || '',
+      data.operator || '',
+      bjTimestamp,
+      eventData,
+      data.algo_name || null,
+      data.algo_mode || null,
+      data.algo_result || null,
+      data.algo_metric || null,
+      data.algo_image || null,
+      data.sub_type || 'general',
+      bjTimestamp.slice(0, 10),    // ts_day    = 'YYYY-MM-DD'
+      bjTimestamp.slice(0, 13),    // ts_hour   = 'YYYY-MM-DD HH'
+      bjTimestamp.slice(0, 16)     // ts_minute = 'YYYY-MM-DD HH:MM'
+    ], function(err) {
       if (err) reject(err);
-      else resolve({ id: this.lastID });
+      else resolve({ id: this.lastID, timestamp: bjTimestamp });
     });
   });
 };
 
 /**
- * 保存算法推理结果（作为日志的一种类型）
+ * 保存算法结果（兼容旧接口）
  */
 export const saveResult = (data) => {
   return new Promise((resolve, reject) => {
-    // 使用北京时间（UTC+8）作为时间戳（如果传入了时间戳则使用传入的）
-    let bjTimestamp;
-    if (data.timestamp) {
-      bjTimestamp = data.timestamp;
-    } else {
-      const now = new Date();
-      const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-      const bjTime = new Date(utc + 8 * 3600000);
-      bjTimestamp = bjTime.toISOString().replace('T', ' ').split('.')[0];
-    }
+    const bjTimestamp = data.timestamp || getBeijingTimestamp();
+    const eventData = {
+      algo_name: data.algo_name || data.category || '',
+      algo_mode: data.mode || '',
+      algo_result: data.result || '',
+      algo_metric: data.metric || '',
+      ...(data.event_data || {})
+    };
 
-    // message 字段用于通用日志展示，algorithm_results 用 result 作为 message
-    const message = data.result || '';
+    const sql = `
+      INSERT INTO system_logs (
+        event_type, level, category, message, operator, timestamp, event_data,
+        algo_name, algo_mode, algo_result, algo_metric, algo_image,
+        sub_type, ts_day, ts_hour, ts_minute
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
 
-    const sql = `INSERT INTO system_logs (level, category, message, operator, timestamp, mode, result, metric, img_base64) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     db.run(sql, [
+      'algorithm',
       data.level || 'info',
-      data.category || '系统',
-      message,
+      data.category || '算法结果',
+      data.result || data.message || '',
       data.operator || '',
       bjTimestamp,
-      data.mode || '',
-      data.result || '',
-      data.metric || '',
-      data.img_base64 || ''
+      JSON.stringify(eventData),
+      data.algo_name || null,
+      data.mode || null,
+      data.result || null,
+      data.metric || null,
+      data.img_base64 || null,
+      data.sub_type || 'result',
+      bjTimestamp.slice(0, 10),
+      bjTimestamp.slice(0, 13),
+      bjTimestamp.slice(0, 16)
     ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
@@ -102,30 +181,87 @@ export const saveResult = (data) => {
 };
 
 /**
+ * 兼容旧接口：写入一条系统日志
+ * @deprecated 请使用 writeTyped() (services/logService) 或 write()
+ */
+export const saveLog = (data) => {
+  return write({
+    event_type: 'system',
+    level: data.level,
+    category: data.category,
+    message: data.message,
+    operator: data.operator,
+    sub_type: 'system',
+    event_data: {}
+  });
+};
+
+/**
  * 查询日志列表（支持多条件筛选）
  */
-export const queryLogs = (params = {}) => {
+export const query = (params = {}) => {
   return new Promise((resolve, reject) => {
-    const { level, category, keyword, startDate, endDate, page = 1, pageSize = 50 } = params;
+    const {
+      event_type,
+      sub_type,
+      level,
+      category,
+      keyword,
+      startDate,
+      endDate,
+      page = 1,
+      pageSize = 50,
+      sort = 'timestamp',
+      order = 'desc'
+    } = params;
+
     const conditions = [];
     const values = [];
+
+    if (event_type && event_type !== 'all') {
+      // 支持多个 event_type 逗号分隔
+      const types = event_type.split(',').map(t => t.trim());
+      if (types.length === 1) {
+        conditions.push('event_type = ?');
+        values.push(types[0]);
+      } else {
+        conditions.push(`event_type IN (${types.map(() => '?').join(',')})`);
+        values.push(...types);
+      }
+    }
+
+    if (sub_type && sub_type !== 'all') {
+      // 镜像 event_type 的 IN-list 模式
+      const subs = sub_type.split(',').map(s => s.trim());
+      if (subs.length === 1) {
+        conditions.push('sub_type = ?');
+        values.push(subs[0]);
+      } else {
+        conditions.push(`sub_type IN (${subs.map(() => '?').join(',')})`);
+        values.push(...subs);
+      }
+    }
 
     if (level && level !== 'all') {
       conditions.push('level = ?');
       values.push(level);
     }
+
     if (category && category !== 'all') {
       conditions.push('category = ?');
       values.push(category);
     }
+
     if (keyword) {
-      conditions.push('message LIKE ?');
-      values.push(`%${keyword}%`);
+      conditions.push('(message LIKE ? OR event_data LIKE ?)');
+      values.push(`%${keyword}%`, `%${keyword}%`);
     }
+
     if (startDate) {
       conditions.push("date(timestamp) >= date(?)");
       values.push(startDate);
     }
+
     if (endDate) {
       conditions.push("date(timestamp) <= date(?)");
       values.push(endDate);
@@ -134,82 +270,148 @@ export const queryLogs = (params = {}) => {
     const whereClause = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
     const offset = (page - 1) * pageSize;
 
+    // 验证排序字段
+    const validSorts = ['timestamp', 'level', 'event_type', 'category', 'sub_type'];
+    const sortField = validSorts.includes(sort) ? sort : 'timestamp';
+    const sortOrder = order === 'asc' ? 'ASC' : 'DESC';
+
     // 查询总数
     const countSql = `SELECT COUNT(*) as total FROM system_logs ${whereClause}`;
     db.get(countSql, values, (err, countResult) => {
       if (err) { reject(err); return; }
 
       // 查询数据
-      const dataSql = `SELECT * FROM system_logs ${whereClause} ORDER BY timestamp DESC LIMIT ? OFFSET ?`;
+      const dataSql = `SELECT * FROM system_logs ${whereClause} ORDER BY ${sortField} ${sortOrder} LIMIT ? OFFSET ?`;
       db.all(dataSql, [...values, pageSize, offset], (err2, rows) => {
         if (err2) reject(err2);
-        else resolve({
-          total: countResult.total,
-          page: Number(page),
-          pageSize: Number(pageSize),
-          totalPages: Math.ceil(countResult.total / pageSize),
-          data: rows
-        });
+        else {
+          // 解析 event_data JSON
+          const parsedRows = rows.map(row => ({
+            ...row,
+            event_data: row.event_data ? JSON.parse(row.event_data) : {}
+          }));
+          resolve({
+            total: countResult.total,
+            page: Number(page),
+            pageSize: Number(pageSize),
+            totalPages: Math.ceil(countResult.total / pageSize),
+            data: parsedRows
+          });
+        }
       });
     });
   });
 };
 
 /**
- * 获取所有日志分类列表
+ * 获取单条日志详情
  */
-export const getCategories = () => {
+export const getById = (id) => {
   return new Promise((resolve, reject) => {
-    const sql = `SELECT DISTINCT category FROM system_logs ORDER BY category`;
+    const sql = `SELECT * FROM system_logs WHERE id = ?`;
+    db.get(sql, [id], (err, row) => {
+      if (err) reject(err);
+      else if (!row) resolve(null);
+      else {
+        resolve({
+          ...row,
+          event_data: row.event_data ? JSON.parse(row.event_data) : {}
+        });
+      }
+    });
+  });
+};
+
+/**
+ * 获取所有日志分类列表
+ * @param {string} [eventType] - 可选，按事件类型过滤
+ */
+export const getCategories = (eventType) => {
+  return new Promise((resolve, reject) => {
+    if (eventType && eventType !== 'all') {
+      const sql = `SELECT DISTINCT category FROM system_logs WHERE event_type = ? ORDER BY category`;
+      db.all(sql, [eventType], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows.map(r => r.category));
+      });
+    } else {
+      const sql = `SELECT DISTINCT category FROM system_logs ORDER BY category`;
+      db.all(sql, [], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows.map(r => r.category));
+      });
+    }
+  });
+};
+
+/**
+ * 获取所有事件类型（从注册表读取，确保即使尚无日志也能返回完整列表）
+ */
+export const getEventTypes = () => {
+  return new Promise((resolve, reject) => {
+    const sql = `SELECT DISTINCT event_type FROM event_sub_type_registry
+                 WHERE enabled = 1 ORDER BY event_type`;
     db.all(sql, [], (err, rows) => {
       if (err) reject(err);
-      else resolve(rows.map(r => r.category));
+      else resolve(rows.map(r => r.event_type));
     });
   });
 };
 
 /**
- * 获取日志统计信息
+ * 获取完整的事件类型注册表（含子分类）
+ * 格式: [{event_type, label_zh, sort_order, sub_types: [...]}]
  */
-export const getLogStats = () => {
+export const getEventTypeRegistry = () => {
   return new Promise((resolve, reject) => {
-    const sql = `
-      SELECT 
-        COUNT(*) as total,
-        SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
-        SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END) as warnCount,
-        SUM(CASE WHEN level = 'success' THEN 1 ELSE 0 END) as successCount,
-        SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END) as infoCount,
-        MIN(timestamp) as firstLog,
-        MAX(timestamp) as lastLog
-      FROM system_logs
-    `;
-    db.get(sql, [], (err, row) => {
-      if (err) reject(err);
-      else resolve(row);
+    const sql = `SELECT event_type, sub_type, label_zh, default_level, sort_order
+                 FROM event_sub_type_registry
+                 WHERE enabled = 1
+                 ORDER BY sort_order, sub_type`;
+    db.all(sql, [], (err, rows) => {
+      if (err) return reject(err);
+      const byType = new Map();
+      for (const r of rows) {
+        if (!byType.has(r.event_type)) byType.set(r.event_type, []);
+        byType.get(r.event_type).push({
+          sub_type: r.sub_type,
+          label_zh: r.label_zh,
+          default_level: r.default_level,
+          sort_order: r.sort_order
+        });
+      }
+      const result = [];
+      for (const [event_type, sub_types] of byType) {
+        // 借用第一个 sub_type 的 sort_order 作为事件类型排序依据
+        const sort_order = sub_types[0]?.sort_order ?? 0;
+        const firstSub = sub_types[0];
+        result.push({
+          event_type,
+          label_zh: firstSub ? firstSub.label_zh : event_type,
+          sort_order,
+          sub_types
+        });
+      }
+      // 按 sort_order 升序，再按 event_type 字典序
+      result.sort((a, b) => (a.sort_order - b.sort_order) || a.event_type.localeCompare(b.event_type));
+      resolve(result);
     });
   });
 };
 
 /**
- * 清空日志
+ * 获取指定事件类型下的子分类
+ * @param {string} eventType
+ * @returns {Promise<Array<{sub_type, label_zh, default_level, sort_order}>>}
  */
-export const clearLogs = () => {
+export const getSubTypes = (eventType) => {
   return new Promise((resolve, reject) => {
-    db.run('DELETE FROM system_logs', [], (err) => {
-      if (err) reject(err);
-      else resolve({ cleared: true });
-    });
-  });
-};
-
-/**
- * 按日期获取算法结果列表（用于日志迁移兼容）
- */
-export const getResultsByDate = (dateStr) => {
-  return new Promise((resolve, reject) => {
-    const sql = `SELECT * FROM system_logs WHERE date(timestamp) = date(?) AND mode IS NOT NULL AND mode != '' ORDER BY timestamp DESC`;
-    db.all(sql, [dateStr], (err, rows) => {
+    if (!eventType) return resolve([]);
+    const sql = `SELECT sub_type, label_zh, default_level, sort_order
+                 FROM event_sub_type_registry
+                 WHERE event_type = ? AND enabled = 1
+                 ORDER BY sort_order, sub_type`;
+    db.all(sql, [eventType], (err, rows) => {
       if (err) reject(err);
       else resolve(rows);
     });
@@ -217,11 +419,130 @@ export const getResultsByDate = (dateStr) => {
 };
 
 /**
- * 获取所有算法结果（用于日志迁移）
+ * 灌入注册表种子数据（幂等，使用 INSERT OR IGNORE）
+ * 数据源：基于现有 category 词汇表
  */
-export const getAllResults = () => {
+export const seedRegistry = () => {
+  const SEEDS = [
+    // event_type, sub_type,    label_zh,   default_level, sort_order
+    ['system',    'system',    '系统',     'info',   10],
+    ['system',    'model',     '模型管理', 'info',   20],
+    ['system',    'training',  '训练管理', 'info',   30],
+    ['system',    'general',   '其他系统', 'info',   99],
+
+    ['robot',     'control',   '机械臂控制', 'info',  10],
+    ['robot',     'general',   '其他机械臂', 'info',  99],
+
+    ['task',      'manage',    '任务管理', 'info',   10],
+    ['task',      'general',   '其他任务', 'info',   99],
+
+    ['algorithm', 'detect',    '目标检测', 'info',   10],
+    ['algorithm', 'select',    '目标选择', 'info',   20],
+    ['algorithm', 'segment',   '目标分割', 'info',   30],
+    ['algorithm', 'result',    '算法结果', 'success', 40],
+    ['algorithm', 'general',   '其他算法', 'info',   99],
+
+    ['alarm',     'fault',     '设备告警', 'warn',   10],
+    ['alarm',     'general',   '其他告警', 'warn',   99],
+
+    ['user',      'operate',   '用户操作', 'info',   10],
+    ['user',      'general',   '其他用户', 'info',   99]
+  ];
   return new Promise((resolve, reject) => {
-    const sql = `SELECT * FROM system_logs WHERE mode IS NOT NULL AND mode != '' ORDER BY timestamp ASC`;
+    db.serialize(() => {
+      const stmt = db.prepare(
+        `INSERT OR IGNORE INTO event_sub_type_registry
+         (event_type, sub_type, label_zh, default_level, sort_order, enabled)
+         VALUES (?, ?, ?, ?, ?, 1)`
+      );
+      for (const row of SEEDS) {
+        stmt.run(row, function (err) {
+          if (err) console.error('[DB] seedRegistry 写入失败:', err.message);
+        });
+      }
+      stmt.finalize((err) => {
+        if (err) reject(err);
+        else resolve({ inserted: SEEDS.length });
+      });
+    });
+  });
+};
+
+/**
+ * 获取日志统计信息
+ * @param {string} [eventType] - 可选，按事件类型过滤
+ */
+export const getStats = (eventType) => {
+  return new Promise((resolve, reject) => {
+    const baseSelect = `
+      COUNT(*) as total,
+      SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
+      SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END) as warnCount,
+      SUM(CASE WHEN level = 'success' THEN 1 ELSE 0 END) as successCount,
+      SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END) as infoCount,
+      SUM(CASE WHEN level = 'debug' THEN 1 ELSE 0 END) as debugCount,
+      MIN(timestamp) as firstLog,
+      MAX(timestamp) as lastLog
+    `;
+    if (eventType && eventType !== 'all') {
+      const sql = `SELECT ${baseSelect} FROM system_logs WHERE event_type = ?`;
+      db.get(sql, [eventType], (err, row) => {
+        if (err) reject(err);
+        else resolve(row);
+      });
+    } else {
+      const sql = `SELECT ${baseSelect} FROM system_logs`;
+      db.get(sql, [], (err, row) => {
+        if (err) reject(err);
+        else resolve(row);
+      });
+    }
+  });
+};
+
+/**
+ * 获取分类统计
+ * @param {string} [eventType] - 可选，按事件类型过滤
+ */
+export const getCategoryStats = (eventType) => {
+  return new Promise((resolve, reject) => {
+    const baseSelect = `
+      category,
+      COUNT(*) as count,
+      SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
+      SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END) as warnCount
+    `;
+    if (eventType && eventType !== 'all') {
+      const sql = `SELECT ${baseSelect} FROM system_logs WHERE event_type = ?
+                   GROUP BY category ORDER BY count DESC`;
+      db.all(sql, [eventType], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    } else {
+      const sql = `SELECT ${baseSelect} FROM system_logs
+                   GROUP BY category ORDER BY count DESC`;
+      db.all(sql, [], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    }
+  });
+};
+
+/**
+ * 获取事件类型统计
+ */
+export const getEventTypeStats = () => {
+  return new Promise((resolve, reject) => {
+    const sql = `
+      SELECT
+        event_type,
+        COUNT(*) as count
+      FROM system_logs
+      GROUP BY event_type
+      ORDER BY count DESC
+    `;
     db.all(sql, [], (err, rows) => {
       if (err) reject(err);
       else resolve(rows);
@@ -231,23 +552,78 @@ export const getAllResults = () => {
 
 /**
  * 获取每日日志统计（用于曲线图）
- * 返回最近 N 天的每日 错误数、警告数、成功数、总日志数
+ * @param {number} [days=7] - 最近 N 天
+ * @param {string} [eventType] - 可选，按事件类型过滤
  */
-export const getDailyStats = (days = 7) => {
+export const getDailyStats = (days = 7, eventType) => {
   return new Promise((resolve, reject) => {
-    const sql = `
-      SELECT
-        date(timestamp) as date,
-        COUNT(*) as total,
-        SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
-        SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END) as warnCount,
-        SUM(CASE WHEN level = 'success' THEN 1 ELSE 0 END) as successCount,
-        SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END) as infoCount
-      FROM system_logs
-      WHERE timestamp >= date('now', '-${days} days', 'utc', '+8 hours')
-      GROUP BY date(timestamp)
-      ORDER BY date(timestamp) ASC
+    const baseSelect = `
+      date(timestamp) as date,
+      COUNT(*) as total,
+      SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as errorCount,
+      SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END) as warnCount,
+      SUM(CASE WHEN level = 'success' THEN 1 ELSE 0 END) as successCount,
+      SUM(CASE WHEN level = 'info' THEN 1 ELSE 0 END) as infoCount
     `;
+    const baseFrom = `FROM system_logs WHERE timestamp >= date('now', '-${days} days', 'utc', '+8 hours')`;
+    let sql;
+    if (eventType && eventType !== 'all') {
+      sql = `SELECT ${baseSelect} ${baseFrom} AND event_type = ?
+             GROUP BY date(timestamp) ORDER BY date(timestamp) ASC`;
+      db.all(sql, [eventType], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    } else {
+      sql = `SELECT
+        ${baseSelect},
+        SUM(CASE WHEN event_type = 'algorithm' THEN 1 ELSE 0 END) as algoCount,
+        SUM(CASE WHEN event_type = 'robot' THEN 1 ELSE 0 END) as robotCount
+        ${baseFrom}
+        GROUP BY date(timestamp) ORDER BY date(timestamp) ASC`;
+      db.all(sql, [], (err, rows) => {
+        if (err) reject(err);
+        else resolve(rows);
+      });
+    }
+  });
+};
+
+/**
+ * 清空日志
+ */
+export const clear = () => {
+  return new Promise((resolve, reject) => {
+    db.run('DELETE FROM system_logs', [], (err) => {
+      if (err) reject(err);
+      else resolve({ cleared: true });
+    });
+  });
+};
+
+/**
+ * 批量删除日志
+ */
+export const deleteByIds = (ids) => {
+  return new Promise((resolve, reject) => {
+    if (!ids || ids.length === 0) {
+      return resolve({ deleted: 0 });
+    }
+    const placeholders = ids.map(() => '?').join(',');
+    const sql = `DELETE FROM system_logs WHERE id IN (${placeholders})`;
+    db.run(sql, ids, function(err) {
+      if (err) reject(err);
+      else resolve({ deleted: this.changes });
+    });
+  });
+};
+
+/**
+ * 获取所有算法结果（用于日志迁移）- 兼容旧接口
+ */
+export const getAllResults = () => {
+  return new Promise((resolve, reject) => {
+    const sql = `SELECT * FROM system_logs WHERE algo_mode IS NOT NULL AND algo_mode != '' ORDER BY timestamp ASC`;
     db.all(sql, [], (err, rows) => {
       if (err) reject(err);
       else resolve(rows);
@@ -256,14 +632,8 @@ export const getDailyStats = (days = 7) => {
 };
 
 /**
- * 获取所有有记录的日期列表（算法结果）
+ * 清空日志（兼容旧接口）
  */
-export const getDatesWithResults = () => {
-  return new Promise((resolve, reject) => {
-    const sql = `SELECT DISTINCT date(timestamp) as date FROM system_logs WHERE mode IS NOT NULL AND mode != '' ORDER BY date DESC`;
-    db.all(sql, [], (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows.map(r => r.date));
-    });
-  });
-};
+export const clearLogs = clear;
+
+export default db;

@@ -23,13 +23,62 @@ import * as trainingModel from './db/trainingModel.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// 全局安全网：防止 Statement error 事件未被捕获导致进程崩溃
+process.on('uncaughtException', (err) => {
+  console.error('[进程] 未捕获异常保护:', err.message);
+  if (process.env.NODE_ENV === 'production') {
+    // 生产环境不退出进程
+  }
+});
+
+const DEFAULT_PORT = parseInt(process.env.PORT || '3000', 10);
+const MAX_PORT_ATTEMPTS = 10;
+
+/** 端口回退监听：被占用时自动 +1 重试，最多尝试 MAX_PORT_ATTEMPTS 次 */
+async function listenWithRetry(app: express.Application, startPort: number): Promise<{ server: any; port: number }> {
+  for (let port = startPort; port < startPort + MAX_PORT_ATTEMPTS; port++) {
+    try {
+      const server = await new Promise<any>((resolve, reject) => {
+        const srv = app.listen(port, '0.0.0.0', () => resolve(srv));
+        srv.on('error', (err: any) => {
+          if (err.code === 'EADDRINUSE' && port < startPort + MAX_PORT_ATTEMPTS - 1) {
+            console.log(`[Server] 端口 ${port} 被占用，尝试 ${port + 1}...`);
+            srv.close();
+            reject(err);
+          } else {
+            reject(err);
+          }
+        });
+      });
+      return { server, port };
+    } catch (err: any) {
+      if (err.code !== 'EADDRINUSE') throw err;
+      // EADDRINUSE → 继续尝试下一个端口
+    }
+  }
+  throw new Error(`[Server] 端口 ${startPort}-${startPort + MAX_PORT_ATTEMPTS - 1} 均被占用`);
+}
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
 
   // Initialize DB
   userModel.init();
   logModel.init();
+  // V3 扩展：添加 sub_type / ts_day / ts_hour / ts_minute 列与索引
+  try {
+    const { migrateLogV3 } = await import('./db/migrateLogV3.js');
+    await migrateLogV3();
+  } catch (err: any) {
+    console.error(' [DB] logV3 迁移失败:', err.message);
+  }
+  // V3 注册表：灌入事件类型 → 子分类种子数据
+  try {
+    await logModel.seedRegistry();
+    console.log(' [DB] 事件类型注册表就绪');
+  } catch (err: any) {
+    console.error(' [DB] seedRegistry 失败:', err.message);
+  }
   await modelModel.init();
   taskModel.init();
   trainingModel.init();
@@ -129,12 +178,16 @@ async function startServer() {
     app.get('*', (req, res) => res.sendFile(path.resolve(__dirname, '../dist', 'index.html')));
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`\n🚀 IPRIS 后端服务已就绪`);
-    console.log(`-----------------------------------------`);
-    console.log(` API 地址: http://localhost:${PORT}`);
-    console.log(`-----------------------------------------\n`);
-  });
+  const { server, port: actualPort } = await listenWithRetry(app, DEFAULT_PORT);
+  console.log(`\n🚀 IPRIS 后端服务已就绪`);
+  console.log(`-----------------------------------------`);
+  console.log(` API 地址: http://localhost:${actualPort}`);
+  console.log(`-----------------------------------------\n`);
+
+  // Initialize logService WebSocket (before cameraService to ensure proper initialization order)
+  const { logService } = await import('./services/logService.js');
+  logService.init(server);
+  console.log('[Server] 日志服务 WebSocket 已初始化');
 
   // Initialize Camera WebSocket Service
   const { cameraService } = await import('./services/cameraService.ts');
