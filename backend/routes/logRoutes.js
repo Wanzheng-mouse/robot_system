@@ -1,30 +1,78 @@
-
 import express from 'express';
 import * as logModel from '../db/logModel.js';
+import { logService } from '../services/logService.js';
 
 const router = express.Router();
 
 /**
  * GET /api/logs - 查询日志列表
- * 支持参数: level, category, keyword, startDate, endDate, page, pageSize
+ * 支持参数: event_type, level, category, keyword, startDate, endDate, page, pageSize, sort, order
  */
 router.get('/logs', async (req, res) => {
   try {
     const params = {
+      event_type: req.query.event_type || 'all',
+      sub_type: req.query.sub_type || 'all',
       level: req.query.level || 'all',
       category: req.query.category || 'all',
       keyword: req.query.keyword || '',
       startDate: req.query.startDate || '',
       endDate: req.query.endDate || '',
       page: parseInt(req.query.page) || 1,
-      pageSize: parseInt(req.query.pageSize) || 50
+      pageSize: Math.min(parseInt(req.query.pageSize) || 50, 200),
+      sort: req.query.sort || 'timestamp',
+      order: req.query.order || 'desc'
     };
 
-    const result = await logModel.queryLogs(params);
+    const result = await logModel.query(params);
     res.json(result);
   } catch (error) {
-    console.error('查询日志失败:', error);
+    console.error('[LogRoutes] 查询日志失败:', error);
     res.status(500).json({ error: '查询日志失败' });
+  }
+});
+
+/**
+ * GET /api/logs/types - 获取所有事件类型（来自注册表，非 SELECT DISTINCT）
+ */
+router.get('/logs/types', async (req, res) => {
+  try {
+    const types = await logModel.getEventTypes();
+    res.json(types);
+  } catch (error) {
+    console.error('[LogRoutes] 获取事件类型失败:', error);
+    res.status(500).json({ error: '获取事件类型失败' });
+  }
+});
+
+/**
+ * GET /api/logs/event-types - 获取完整注册表（事件类型 + 子分类）
+ * 取代 SELECT DISTINCT — 即使该类型尚无日志也能返回
+ */
+router.get('/logs/event-types', async (req, res) => {
+  try {
+    const registry = await logModel.getEventTypeRegistry();
+    res.json(registry);
+  } catch (error) {
+    console.error('[LogRoutes] 获取事件类型注册表失败:', error);
+    res.status(500).json({ error: '获取事件类型注册表失败' });
+  }
+});
+
+/**
+ * GET /api/logs/sub-types?event_type=robot - 获取指定事件类型下的子分类
+ */
+router.get('/logs/sub-types', async (req, res) => {
+  try {
+    const eventType = req.query.event_type;
+    if (!eventType || eventType === 'all') {
+      return res.status(400).json({ error: '缺少 event_type 参数' });
+    }
+    const subs = await logModel.getSubTypes(eventType);
+    res.json(subs);
+  } catch (error) {
+    console.error('[LogRoutes] 获取子分类失败:', error);
+    res.status(500).json({ error: '获取子分类失败' });
   }
 });
 
@@ -33,10 +81,10 @@ router.get('/logs', async (req, res) => {
  */
 router.get('/logs/categories', async (req, res) => {
   try {
-    const categories = await logModel.getCategories();
+    const categories = await logModel.getCategories(req.query.event_type);
     res.json(categories);
   } catch (error) {
-    console.error('获取日志分类失败:', error);
+    console.error('[LogRoutes] 获取日志分类失败:', error);
     res.status(500).json({ error: '获取日志分类失败' });
   }
 });
@@ -46,11 +94,37 @@ router.get('/logs/categories', async (req, res) => {
  */
 router.get('/logs/stats', async (req, res) => {
   try {
-    const stats = await logModel.getLogStats();
+    const stats = await logModel.getStats(req.query.event_type);
     res.json(stats);
   } catch (error) {
-    console.error('获取日志统计失败:', error);
+    console.error('[LogRoutes] 获取日志统计失败:', error);
     res.status(500).json({ error: '获取日志统计失败' });
+  }
+});
+
+/**
+ * GET /api/logs/category-stats - 获取分类统计
+ */
+router.get('/logs/category-stats', async (req, res) => {
+  try {
+    const stats = await logModel.getCategoryStats(req.query.event_type);
+    res.json(stats);
+  } catch (error) {
+    console.error('[LogRoutes] 获取分类统计失败:', error);
+    res.status(500).json({ error: '获取分类统计失败' });
+  }
+});
+
+/**
+ * GET /api/logs/event-type-stats - 获取事件类型统计
+ */
+router.get('/logs/event-type-stats', async (req, res) => {
+  try {
+    const stats = await logModel.getEventTypeStats();
+    res.json(stats);
+  } catch (error) {
+    console.error('[LogRoutes] 获取事件类型统计失败:', error);
+    res.status(500).json({ error: '获取事件类型统计失败' });
   }
 });
 
@@ -61,10 +135,11 @@ router.get('/logs/stats', async (req, res) => {
 router.get('/logs/daily', async (req, res) => {
   try {
     const days = parseInt(req.query.days) || 7;
-    const data = await logModel.getDailyStats(days);
+    const eventType = req.query.event_type;
+    const data = await logModel.getDailyStats(days, eventType);
     res.json(data);
   } catch (error) {
-    console.error('获取每日统计失败:', error);
+    console.error('[LogRoutes] 获取每日统计失败:', error);
     res.status(500).json({ error: '获取每日统计失败' });
   }
 });
@@ -74,15 +149,83 @@ router.get('/logs/daily', async (req, res) => {
  */
 router.post('/logs', async (req, res) => {
   try {
-    const { level, category, message, operator } = req.body;
-    if (!level || !category || !message) {
-      return res.status(400).json({ error: '缺少必要参数: level, category, message' });
+    const { event_type, level, category, message, operator, event_data } = req.body;
+
+    if (!event_type || !level || !category || !message) {
+      return res.status(400).json({ error: '缺少必要参数: event_type, level, category, message' });
     }
-    const result = await logModel.saveLog({ level, category, message, operator });
+
+    const result = await logService.write({
+      event_type,
+      level,
+      category,
+      message,
+      operator: operator || req.session?.user?.name || 'system',
+      event_data: event_data || {}
+    });
+
     res.json(result);
   } catch (error) {
-    console.error('写入日志失败:', error);
+    console.error('[LogRoutes] 写入日志失败:', error);
     res.status(500).json({ error: '写入日志失败' });
+  }
+});
+
+/**
+ * DELETE /api/logs - 批量删除日志
+ */
+router.delete('/logs', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!ids || !Array.isArray(ids)) {
+      return res.status(400).json({ error: '缺少 ids 参数' });
+    }
+
+    // 仅管理员可删除
+    if (req.session?.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' });
+    }
+
+    const result = await logModel.deleteByIds(ids);
+    res.json(result);
+  } catch (error) {
+    console.error('[LogRoutes] 删除日志失败:', error);
+    res.status(500).json({ error: '删除日志失败' });
+  }
+});
+
+/**
+ * DELETE /api/logs/all - 清空所有日志
+ */
+router.delete('/logs/all', async (req, res) => {
+  try {
+    // 仅管理员可清空
+    if (req.session?.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' });
+    }
+
+    const result = await logModel.clear();
+    res.json(result);
+  } catch (error) {
+    console.error('[LogRoutes] 清空日志失败:', error);
+    res.status(500).json({ error: '清空日志失败' });
+  }
+});
+
+/**
+ * GET /api/logs/:id - 获取单条日志详情
+ * 注意：必须放在所有 sibling 路由之后，否则会吞掉 /logs/daily 等具体路径
+ */
+router.get('/logs/:id', async (req, res) => {
+  try {
+    const log = await logModel.getById(parseInt(req.params.id));
+    if (!log) {
+      return res.status(404).json({ error: '日志不存在' });
+    }
+    res.json(log);
+  } catch (error) {
+    console.error('[LogRoutes] 获取日志详情失败:', error);
+    res.status(500).json({ error: '获取日志详情失败' });
   }
 });
 

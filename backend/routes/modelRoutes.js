@@ -7,6 +7,7 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as modelModel from '../db/modelModel.js';
 import * as logModel from '../db/logModel.js';
+import { logService } from '../services/logService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,9 +145,10 @@ router.post('/models', async (req, res) => {
       return res.status(400).json({ success: false, error: '缺少 name 或 type 参数' });
     }
     const result = await modelModel.addModel({ name, type, file_path, file_size, description });
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
       level: 'info',
-      category: '模型管理',
       message: `新增模型: ${name} (${type})`,
       operator: req.body.operator || '系统'
     });
@@ -210,9 +212,10 @@ router.post('/models/upload', upload.single('weight'), async (req, res) => {
       throw addErr;
     }
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
       level: 'info',
-      category: '模型管理',
       message: `上传模型权重: ${name} (${type}) → ${filePath}`,
       operator: req.body.operator || '系统'
     });
@@ -223,9 +226,10 @@ router.post('/models/upload', upload.single('weight'), async (req, res) => {
 
     if (!validation.valid) {
       // 验证失败：物理文件已在 DB 中标记为无效，但仍保留文件供排查
-      await logModel.saveLog({
+      await logService.writeTyped({
+        event_type: 'system',
+        sub_type: 'model',
         level: 'error',
-        category: '模型管理',
         message: `模型验证失败 [${name}]（类型: ${type}）: ${validation.error}`,
         operator: req.body.operator || '系统'
       });
@@ -284,9 +288,10 @@ router.delete('/models/:id', requireAdmin, async (req, res) => {
     if (!result.deleted) {
       return res.status(404).json({ success: false, error: '模型不存在' });
     }
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
       level: 'warn',
-      category: '模型管理',
       message: `删除模型: ${model.name} (ID: ${id})`,
       operator: req.body.operator || '系统'
     });
@@ -318,9 +323,10 @@ router.put('/models/:id/deactivate', async (req, res) => {
 
     // 注意：不同步到 trained_models 表！trained_models.is_active 表示"候选池"状态
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
       level: 'info',
-      category: '模型管理',
       message: `取消激活模型: ${model.name} (${type})`,
       operator: req.body.operator || '系统'
     });
@@ -352,9 +358,10 @@ router.put('/models/:id/activate', async (req, res) => {
     // 注意：不同步到 trained_models 表！
     // trained_models.is_active 表示"候选池"状态，由已训练模型的激活操作单独控制
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
       level: 'success',
-      category: '模型管理',
       message: `切换激活模型: ${model.name} (${type})`,
       operator: req.body.operator || '系统'
     });

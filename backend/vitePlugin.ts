@@ -15,6 +15,7 @@ import taskRoutes from './routes/taskRoutes.js';
 import trainingRoutes from './routes/trainingRoutes.js';
 import * as userModel from './db/userModel.js';
 import * as logModel from './db/logModel.js';
+import { logService } from './services/logService.js';
 import * as modelModel from './db/modelModel.js';
 import * as taskModel from './db/taskModel.js';
 
@@ -69,9 +70,11 @@ async function migrateData(logModel: any) {
               bjTimestamp = row.timestamp;
             }
           }
-          await logModel.saveResult({
+          await logService.writeAlgorithmResult({
             level: 'success',
+            sub_type: 'result',
             category: '算法结果',
+            algo_name: '算法结果',
             mode: row.mode,
             result: row.result,
             metric: row.metric,
@@ -101,9 +104,10 @@ export default function iprisPlugin(): Plugin {
 
       // 迁移历史数据
       migrateData(logModel).then(() => {
-        logModel.saveLog({
+        logService.writeTyped({
+          event_type: 'system',
+          sub_type: 'system',
           level: 'info',
-          category: '系统',
           message: '系统服务启动成功，所有模块初始化完毕。',
           operator: '系统'
         }).catch(() => {});

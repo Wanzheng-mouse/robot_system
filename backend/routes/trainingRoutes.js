@@ -6,6 +6,8 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as trainingModel from '../db/trainingModel.js';
 import * as modelModel from '../db/modelModel.js';
+import * as logModel from '../db/logModel.js';
+import { logService } from '../services/logService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1203,9 +1205,10 @@ router.delete('/training/models/:id', async (req, res) => {
 
     const result = await trainingModel.softDeleteModel(id);
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'training',
       level: 'warn',
-      category: '训练管理',
       message: `删除训练模型: ${modelName}`,
       operator: req.body.operator || '系统'
     });

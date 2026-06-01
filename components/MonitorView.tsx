@@ -907,7 +907,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                         key={camera.id}
                                         disabled={isDisabled}
                                         onClick={() => {
-                                          if (!isDisabled) {
+                                          if (isDisabled) return;
+                                          if (selectedGlobalCamera === camera.index) {
+                                            setSelectedGlobalCamera(-1);
+                                            setShowGlobalCameraSelector(false);
+                                          } else {
                                             setSelectedGlobalCamera(camera.index);
                                             setShowGlobalCameraSelector(false);
                                           }
@@ -1018,7 +1022,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                         key={camera.id}
                                         disabled={isDisabled}
                                         onClick={() => {
-                                          if (!isDisabled) {
+                                          if (isDisabled) return;
+                                          if (selectedLocalCamera === camera.index) {
+                                            setSelectedLocalCamera(-1);
+                                            setShowLocalCameraSelector(false);
+                                          } else {
                                             setSelectedLocalCamera(camera.index);
                                             setSelectedLocalCameraType(camera.type);
                                             setSelectedLocalCameraSerial(camera.serial);
@@ -1128,12 +1136,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                    </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4">
-                  <div className="flex items-center justify-between px-2">
+                <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4 relative">
+                  <div className="flex items-center justify-between px-2 relative">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                       <Activity size={14} className="text-indigo-600" /> 全局相机
                     </h3>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 relative">
                       <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                       <button
                         onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
@@ -1142,71 +1150,74 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <Webcam size={11} />
                         {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
                       </button>
+                      {showGlobalCameraSelector && (
+                        <div className="absolute top-full right-0 z-[100] mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
+                              <Webcam size={12} className="text-indigo-500" />
+                              检测到 {availableCameras.length} 个
+                            </div>
+                            <button
+                              onClick={detectCameras}
+                              disabled={isDetectingCameras}
+                              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
+                            >
+                              <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
+                              {isDetectingCameras ? '...' : '刷新'}
+                            </button>
+                          </div>
+                          <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                            {availableCameras.map((camera) => {
+                              const isUsedByLocal = selectedLocalCamera === camera.index;
+                              const isUsedByGlobal = selectedGlobalCamera === camera.index;
+                              const isDisabled = isUsedByLocal;
+
+                              return (
+                                <button
+                                  key={camera.id}
+                                  disabled={isDisabled}
+                                  onClick={() => {
+                                    if (isDisabled) return;
+                                    if (selectedGlobalCamera === camera.index) {
+                                      setSelectedGlobalCamera(-1);
+                                      setShowGlobalCameraSelector(false);
+                                    } else {
+                                      setSelectedGlobalCamera(camera.index);
+                                      setShowGlobalCameraSelector(false);
+                                    }
+                                  }}
+                                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-all ${
+                                    isUsedByGlobal
+                                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
+                                      : isDisabled
+                                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
+                                        : 'bg-white hover:bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <Webcam size={14} className={isUsedByGlobal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
+                                  <div className="flex-1 min-w-0">
+                                    <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByGlobal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                                      {camera.label}
+                                      {isDisabled && (
+                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">被占用</span>
+                                      )}
+                                    </div>
+                                    <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByGlobal ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                      {camera.id.slice(0, 8)}
+                                    </div>
+                                  </div>
+                                  {isUsedByGlobal && <Check size={12} className="text-indigo-200" />}
+                                </button>
+                              );
+                            })}
+                            {availableCameras.length === 0 && !isDetectingCameras && (
+                              <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机</div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-
-                  {showGlobalCameraSelector && (
-                    <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-200 shadow-lg">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
-                          <Webcam size={12} className="text-indigo-500" />
-                          检测到 {availableCameras.length} 个相机
-                        </div>
-                        <button
-                          onClick={detectCameras}
-                          disabled={isDetectingCameras}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
-                        >
-                          <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
-                          {isDetectingCameras ? '检测中...' : '重新检测'}
-                        </button>
-                      </div>
-                      <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                        {availableCameras.map((camera) => {
-                          const isUsedByLocal = selectedLocalCamera === camera.index;
-                          const isUsedByGlobal = selectedGlobalCamera === camera.index;
-                          const isDisabled = isUsedByLocal;
-
-                          return (
-                            <button
-                              key={camera.id}
-                              disabled={isDisabled}
-                              onClick={() => {
-                                if (!isDisabled) {
-                                  setSelectedGlobalCamera(camera.index);
-                                  setShowGlobalCameraSelector(false);
-                                }
-                              }}
-                              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-all ${
-                                isUsedByGlobal
-                                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
-                                  : isDisabled
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
-                                    : 'bg-white hover:bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              <Webcam size={14} className={isUsedByGlobal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
-                              <div className="flex-1 min-w-0">
-                                <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByGlobal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
-                                  {camera.label}
-                                  {isDisabled && (
-                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被局部占用</span>
-                                  )}
-                                </div>
-                                <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByGlobal ? 'text-indigo-200' : 'text-slate-400'}`}>
-                                  {camera.id.slice(0, 8)}
-                                </div>
-                              </div>
-                              {isUsedByGlobal && <Check size={12} className="text-indigo-200" />}
-                            </button>
-                          );
-                        })}
-                        {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
-                        )}
-                      </div>
-                    </div>
-                  )}
 
                   <CameraStream
                     className="aspect-video rounded-[2rem]"
@@ -1218,12 +1229,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   />
                 </div>
 
-                <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4">
-                  <div className="flex items-center justify-between px-2">
+                <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4 relative">
+                  <div className="flex items-center justify-between px-2 relative">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                       <Activity size={14} className="text-indigo-600" /> 局部相机
                     </h3>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 relative">
                       <div className="w-2 h-2 rounded-full bg-indigo-500" />
                       <button
                         onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
@@ -1232,73 +1243,76 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <Webcam size={11} />
                         {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
                       </button>
+                      {showLocalCameraSelector && (
+                        <div className="absolute top-full right-0 z-[100] mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
+                              <Webcam size={12} className="text-indigo-500" />
+                              检测到 {availableCameras.length} 个
+                            </div>
+                            <button
+                              onClick={detectCameras}
+                              disabled={isDetectingCameras}
+                              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
+                            >
+                              <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
+                              {isDetectingCameras ? '...' : '刷新'}
+                            </button>
+                          </div>
+                          <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                            {availableCameras.map((camera) => {
+                              const isUsedByGlobal = selectedGlobalCamera === camera.index;
+                              const isUsedByLocal = selectedLocalCamera === camera.index;
+                              const isDisabled = isUsedByGlobal;
+
+                              return (
+                                <button
+                                  key={camera.id}
+                                  disabled={isDisabled}
+                                  onClick={() => {
+                                    if (isDisabled) return;
+                                    if (selectedLocalCamera === camera.index) {
+                                      setSelectedLocalCamera(-1);
+                                      setShowLocalCameraSelector(false);
+                                    } else {
+                                      setSelectedLocalCamera(camera.index);
+                                      setSelectedLocalCameraType(camera.type);
+                                      setSelectedLocalCameraSerial(camera.serial);
+                                      setShowLocalCameraSelector(false);
+                                    }
+                                  }}
+                                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-all ${
+                                    isUsedByLocal
+                                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
+                                      : isDisabled
+                                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
+                                        : 'bg-white hover:bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <Webcam size={14} className={isUsedByLocal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
+                                  <div className="flex-1 min-w-0">
+                                    <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByLocal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
+                                      {camera.label}
+                                      {isDisabled && (
+                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">被占用</span>
+                                      )}
+                                    </div>
+                                    <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByLocal ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                      {camera.id.slice(0, 8)}
+                                    </div>
+                                  </div>
+                                  {isUsedByLocal && <Check size={12} className="text-indigo-200" />}
+                                </button>
+                              );
+                            })}
+                            {availableCameras.length === 0 && !isDetectingCameras && (
+                              <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机</div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-
-                  {showLocalCameraSelector && (
-                    <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-200 shadow-lg">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
-                          <Webcam size={12} className="text-indigo-500" />
-                          检测到 {availableCameras.length} 个相机
-                        </div>
-                        <button
-                          onClick={detectCameras}
-                          disabled={isDetectingCameras}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
-                        >
-                          <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
-                          {isDetectingCameras ? '检测中...' : '重新检测'}
-                        </button>
-                      </div>
-                      <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                        {availableCameras.map((camera) => {
-                          const isUsedByGlobal = selectedGlobalCamera === camera.index;
-                          const isUsedByLocal = selectedLocalCamera === camera.index;
-                          const isDisabled = isUsedByGlobal;
-
-                          return (
-                            <button
-                              key={camera.id}
-                              disabled={isDisabled}
-                              onClick={() => {
-                                if (!isDisabled) {
-                                  setSelectedLocalCamera(camera.index);
-                                  setSelectedLocalCameraType(camera.type);
-                                  setSelectedLocalCameraSerial(camera.serial);
-                                  setShowLocalCameraSelector(false);
-                                }
-                              }}
-                              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-all ${
-                                isUsedByLocal
-                                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
-                                  : isDisabled
-                                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
-                                    : 'bg-white hover:bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              <Webcam size={14} className={isUsedByLocal ? 'text-indigo-200' : isDisabled ? 'text-slate-300' : 'text-slate-400'} />
-                              <div className="flex-1 min-w-0">
-                                <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByLocal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
-                                  {camera.label}
-                                  {isDisabled && (
-                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">已被全局占用</span>
-                                  )}
-                                </div>
-                                <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByLocal ? 'text-indigo-200' : 'text-slate-400'}`}>
-                                  {camera.id.slice(0, 8)}
-                                </div>
-                              </div>
-                              {isUsedByLocal && <Check size={12} className="text-indigo-200" />}
-                            </button>
-                          );
-                        })}
-                        {availableCameras.length === 0 && !isDetectingCameras && (
-                          <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机，请点击重新检测</div>
-                        )}
-                      </div>
-                    </div>
-                  )}
 
                   <CameraStream
                     className="aspect-video rounded-[2rem]"

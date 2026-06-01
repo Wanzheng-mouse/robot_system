@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as taskModel from '../db/taskModel.js';
 import * as logModel from '../db/logModel.js';
+import { logService } from '../services/logService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,9 +84,10 @@ router.post('/tasks', async (req, res) => {
       operator: operator || req.body.operator || '未知'
     });
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
       level: 'info',
-      category: '任务管理',
       message: `创建任务: ${name} (类型: ${type || 'grasp'}, 目标: ${target || 'Zone-A'})`,
       operator: operator || req.body.operator || '未知'
     });
@@ -112,9 +114,10 @@ router.put('/tasks/:id/start', async (req, res) => {
 
     await taskModel.updateTaskStatus(req.params.id, { status: 'running', progress: 0 });
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
       level: 'info',
-      category: '任务管理',
       message: `启动任务: ${task.name} (ID: ${req.params.id})`,
       operator: req.body.operator || '未知'
     });
@@ -155,9 +158,10 @@ router.put('/tasks/:id/complete', async (req, res) => {
       progress: 100
     });
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
       level: 'success',
-      category: '任务管理',
       message: `完成任务: ${task.name} (ID: ${req.params.id})`,
       operator: req.body.operator || '未知'
     });
@@ -184,9 +188,10 @@ router.put('/tasks/:id/fail', async (req, res) => {
       error_msg: req.body.error_msg || '未知错误'
     });
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
       level: 'error',
-      category: '任务管理',
       message: `任务失败: ${task.name} (ID: ${req.params.id}) — ${req.body.error_msg || '未知错误'}`,
       operator: req.body.operator || '未知'
     });
@@ -210,9 +215,10 @@ router.delete('/tasks/:id', async (req, res) => {
 
     const result = await taskModel.deleteTask(req.params.id);
 
-    await logModel.saveLog({
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
       level: 'warn',
-      category: '任务管理',
       message: `删除任务: ${task.name} (ID: ${req.params.id})`,
       operator: req.body.operator || '未知'
     });

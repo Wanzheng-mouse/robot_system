@@ -5,6 +5,7 @@ import fs from 'fs'
 import { fileURLToPath } from 'url'
 import { createDatabase } from '../db/database.js'
 import * as logModel from '../db/logModel.js'
+import { logService } from '../services/logService.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -267,9 +268,11 @@ router.post('/detect', async (req, res) => {
     const metric =
       `目标数量: ${count} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
 
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'success',
+      sub_type: 'detect',
       category: '目标检测',
+      algo_name: '目标检测',
       mode: '目标检测',
       result: '成功',
       metric,
@@ -290,9 +293,11 @@ router.post('/detect', async (req, res) => {
     console.error('检测接口异常:', err)
 
     // 记录失败日志
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'error',
+      sub_type: 'detect',
       category: '目标检测',
+      algo_name: '目标检测',
       mode: '目标检测',
       result: '失败',
       metric: err.message || '检测执行失败',
@@ -384,9 +389,11 @@ router.post('/select', async (req, res) => {
     const metric =
       `选中目标类别: ${selected.label} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
 
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'success',
+      sub_type: 'select',
       category: '目标选择',
+      algo_name: '目标选择',
       mode: '目标选择',
       result: '成功',
       metric,
@@ -405,9 +412,11 @@ router.post('/select', async (req, res) => {
     console.error('选择接口异常:', err)
 
     // 记录失败日志
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'error',
+      sub_type: 'select',
       category: '目标选择',
+      algo_name: '目标选择',
       mode: '目标选择',
       result: '失败',
       metric: err.message || '目标选择失败',
@@ -486,9 +495,11 @@ router.post('/select-manual', async (req, res) => {
     const metric =
       `手动选中: #${selectedIndex + 1} ${selected.label} | 模型: ${selectedModel.toUpperCase()} | 耗时: ${duration}`
 
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'success',
+      sub_type: 'select',
       category: '目标选择',
+      algo_name: '目标选择',
       mode: '目标选择',
       result: '成功(手动)',
       metric,
@@ -507,9 +518,11 @@ router.post('/select-manual', async (req, res) => {
     console.error('手动选择接口异常:', err)
 
     // 记录失败日志
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'error',
+      sub_type: 'select',
       category: '目标选择',
+      algo_name: '目标选择',
       mode: '目标选择',
       result: '失败(手动)',
       metric: err.message || '手动目标选择失败',
@@ -585,9 +598,11 @@ router.post('/segment', async (req, res) => {
     const duration =
       ((Date.now() - startTime) / 1000).toFixed(2) + 's'
 
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'success',
+      sub_type: 'segment',
       category: '目标分割',
+      algo_name: '目标分割',
       mode: '目标分割',
       result: '成功',
       metric:
@@ -607,9 +622,11 @@ router.post('/segment', async (req, res) => {
     console.error('分割接口异常:', err)
 
     // 记录失败日志
-    await logModel.saveResult({
+    await logService.writeAlgorithmResult({
       level: 'error',
+      sub_type: 'segment',
       category: '目标分割',
+      algo_name: '目标分割',
       mode: '目标分割',
       result: '失败',
       metric: err.message || '目标分割失败',
