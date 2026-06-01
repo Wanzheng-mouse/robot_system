@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bell, RefreshCw, ArrowRight, Key, LogOut } from 'lucide-react';
+import React, { useState, useId, useRef } from 'react';
+import { Bell, RefreshCw, ArrowRight, Key, LogOut, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import type { User } from '../../types';
 import { useToast } from '../Toast';
 import { useMessageCenter } from '../../hooks/useMessageCenter';
@@ -158,6 +158,7 @@ const MessagePanel: React.FC<MessagePanelProps> = ({ drawerProps, onGoToLog }) =
 
 // =============================================================================
 // PasswordPanel —— 迁移自原 ChangePasswordModal, 去掉外层 fixed/modal 壳
+// v2.1.0:UX 升级 — label 关联 / Eye toggle / 强度计 / inline 错误 / 自动 focus 首错
 // =============================================================================
 
 interface PasswordPanelProps {
@@ -165,39 +166,149 @@ interface PasswordPanelProps {
   onClose: () => void;
 }
 
+/**
+ * 密码强度计算器(纯函数)
+ *   - 长度 ≥ 8: +1
+ *   - 含小写/大写/数字/特殊字符: 各 +1
+ *   - 得分 → label & 颜色:
+ *     0  → 弱  (rose)
+ *     1-2 → 中  (orange)
+ *     3  → 良  (amber)
+ *     4-5 → 强  (emerald)
+ */
+const PWD_STRONG_RE = {
+  lower: /[a-z]/,
+  upper: /[A-Z]/,
+  digit: /\d/,
+  special: /[^\w\s]/,
+};
+type StrengthLevel = { score: 0 | 1 | 2 | 3 | 4 | 5; label: string; color: string; barBg: string; text: string; percent: number };
+
+const calcStrength = (pwd: string): StrengthLevel => {
+  if (!pwd) return { score: 0, label: '请输入', color: 'slate', barBg: 'bg-slate-200', text: 'text-slate-400', percent: 0 };
+  let score = 0;
+  if (pwd.length >= 8) score += 1;
+  if (PWD_STRONG_RE.lower.test(pwd)) score += 1;
+  if (PWD_STRONG_RE.upper.test(pwd)) score += 1;
+  if (PWD_STRONG_RE.digit.test(pwd)) score += 1;
+  if (PWD_STRONG_RE.special.test(pwd)) score += 1;
+  if (score <= 1) return { score: score as any, label: '弱', color: 'rose', barBg: 'bg-rose-500', text: 'text-rose-600', percent: 25 };
+  if (score === 2) return { score: 2, label: '中', color: 'orange', barBg: 'bg-orange-500', text: 'text-orange-600', percent: 50 };
+  if (score === 3) return { score: 3, label: '良', color: 'amber', barBg: 'bg-amber-500', text: 'text-amber-600', percent: 75 };
+  return { score: score as any, label: '强', color: 'emerald', barBg: 'bg-emerald-500', text: 'text-emerald-600', percent: 100 };
+};
+
 const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState<{ current?: string; new?: string; confirm?: string }>({});
+  // 用 useRef 避免 onChange 触发重渲染(只在 onBlur / submit 时校验)
+  const touched = useRef({ current: false, new: false, confirm: false });
+  const currentRef = useRef<HTMLInputElement>(null);
+  const newRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const idBase = useId();
   const toast = useToast();
 
+  const strength = calcStrength(newPassword);
+
+  /**
+   * 单字段校验函数
+   */
+  const validateCurrent = (val: string): string | undefined => {
+    if (!val) return '请输入当前密码';
+    return undefined;
+  };
+  const validateNew = (val: string): string | undefined => {
+    if (!val) return '请输入新密码';
+    if (val.length < 8) return '新密码至少 8 位';
+    if (!PWD_STRONG_RE.lower.test(val)) return '需包含小写字母';
+    if (!PWD_STRONG_RE.upper.test(val)) return '需包含大写字母';
+    if (!PWD_STRONG_RE.digit.test(val)) return '需包含数字';
+    if (!PWD_STRONG_RE.special.test(val)) return '需包含特殊字符';
+    return undefined;
+  };
+  const validateConfirm = (val: string, np: string): string | undefined => {
+    if (!val) return '请再次输入新密码';
+    if (val !== np) return '两次输入的密码不一致';
+    return undefined;
+  };
+  const validateSame = (cur: string, np: string): string | undefined => {
+    if (cur && np && cur === np) return '新密码不能与当前密码相同';
+    return undefined;
+  };
+
+  /**
+   * 实时校验单个字段(touched 后才会清错/报错)
+   */
+  const onBlurField = (field: 'current' | 'new' | 'confirm') => {
+    touched.current[field] = true;
+    let err: string | undefined;
+    if (field === 'current') err = validateCurrent(currentPassword);
+    else if (field === 'new') {
+      err = validateNew(newPassword);
+      // 同时校验"与旧密码相同"
+      if (!err) err = validateSame(currentPassword, newPassword);
+    } else {
+      err = validateConfirm(confirmPassword, newPassword);
+    }
+    setErrors((prev) => ({ ...prev, [field]: err }));
+  };
+
+  /**
+   * 提交:做完整 4 步校验,错误聚焦首个出错字段
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      toast.error('请填写所有密码字段');
+
+    // 1) 全字段校验
+    const e1 = validateCurrent(currentPassword);
+    const e2 = validateNew(newPassword);
+    const e3 = validateConfirm(confirmPassword, newPassword);
+    const e4 = validateSame(currentPassword, newPassword);
+    const newErrors = {
+      current: e1,
+      new: e2 || e4,
+      confirm: e3,
+    };
+    touched.current = { current: true, new: true, confirm: true };
+    setErrors(newErrors);
+
+    if (newErrors.current || newErrors.new || newErrors.confirm) {
+      // 2) 聚焦首个错误字段
+      if (newErrors.current) currentRef.current?.focus();
+      else if (newErrors.new) newRef.current?.focus();
+      else if (newErrors.confirm) confirmRef.current?.focus();
       return;
     }
-    if (newPassword !== confirmPassword) {
-      toast.error('两次输入的密码不一致');
-      return;
-    }
-    if (newPassword.length < 6) {
-      toast.error('新密码长度不能少于6位');
-      return;
-    }
+
     setLoading(true);
     try {
+      // v2.1.0:加 credentials: 'include',body 不再传 username
       const res = await fetch('/api/user/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
-          username: user.displayName,
           currentPassword,
           newPassword,
         }),
       });
       const data = await res.json();
+
+      if (res.status === 401 && (data.code === 'NO_SESSION' || data.code === 'SESSION_INVALID')) {
+        // 会话失效:不通过 inline 错误,直接 toast + 提示用户
+        toast.error('会话已过期,请重新登录后再修改密码');
+        // 让 App 层做 setUser(null) 跳回登录(通过父级 onClose 触发)
+        onClose();
+        return;
+      }
+
       if (data.success) {
         toast.success('密码修改成功');
         setCurrentPassword('');
@@ -205,14 +316,34 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
         setConfirmPassword('');
         onClose();
       } else {
-        toast.error(data.message || '密码修改失败');
+        // 按后端 field 映射到具体 input
+        if (data.field && (data.field === 'current' || data.field === 'new' || data.field === 'confirm')) {
+          setErrors((prev) => ({ ...prev, [data.field as 'current' | 'new' | 'confirm']: data.message }));
+          // focus 对应字段
+          if (data.field === 'current') currentRef.current?.focus();
+          else if (data.field === 'new') newRef.current?.focus();
+          else if (data.field === 'confirm') confirmRef.current?.focus();
+        } else {
+          // 兜底:toast
+          toast.error(data.message || '密码修改失败');
+        }
       }
     } catch {
-      toast.error('密码修改失败，请检查网络连接');
+      toast.error('密码修改失败,请检查网络连接');
     } finally {
       setLoading(false);
     }
   };
+
+  /**
+   * 错误状态下的 input className
+   */
+  const inputCls = (hasError: boolean) =>
+    `w-full pl-3 pr-10 py-2.5 text-sm border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+      hasError
+        ? 'border-rose-300 focus:ring-rose-200 focus:border-rose-400'
+        : 'border-slate-200 focus:ring-indigo-200 focus:border-indigo-400'
+    }`;
 
   return (
     <div className="flex flex-col h-full">
@@ -232,6 +363,7 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
       {/* Form (body 可滚动) */}
       <form
         onSubmit={handleSubmit}
+        noValidate
         className="flex-1 overflow-y-auto p-6 flex flex-col gap-4"
       >
         {/* Current user info */}
@@ -245,43 +377,157 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-            当前密码
+        {/* 字段 1:当前密码 */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${idBase}-current`}
+            className="block text-xs font-semibold text-slate-500 uppercase tracking-wider"
+          >
+            当前密码 <span className="text-rose-500">*</span>
           </label>
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            placeholder="请输入当前密码"
-            className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400"
-          />
+          <div className="relative">
+            <input
+              ref={currentRef}
+              id={`${idBase}-current`}
+              type={showCurrent ? 'text' : 'password'}
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                if (touched.current.current) setErrors((p) => ({ ...p, current: validateCurrent(e.target.value) }));
+              }}
+              onBlur={() => onBlurField('current')}
+              placeholder="请输入当前密码"
+              autoComplete="current-password"
+              aria-required="true"
+              aria-invalid={!!errors.current}
+              aria-describedby={errors.current ? `${idBase}-current-err` : undefined}
+              className={inputCls(!!errors.current)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowCurrent((s) => !s)}
+              tabIndex={-1}
+              aria-label={showCurrent ? '隐藏密码' : '显示密码'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded transition-colors"
+            >
+              {showCurrent ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          {errors.current && (
+            <p id={`${idBase}-current-err`} role="alert" className="flex items-center gap-1 text-[11px] text-rose-600 mt-1">
+              <AlertCircle size={11} /> {errors.current}
+            </p>
+          )}
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-            新密码
+        {/* 字段 2:新密码 */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${idBase}-new`}
+            className="block text-xs font-semibold text-slate-500 uppercase tracking-wider"
+          >
+            新密码 <span className="text-rose-500">*</span>
           </label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="请输入新密码"
-            className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400"
-          />
+          <div className="relative">
+            <input
+              ref={newRef}
+              id={`${idBase}-new`}
+              type={showNew ? 'text' : 'password'}
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (touched.current.new) setErrors((p) => ({ ...p, new: validateNew(e.target.value) || validateSame(currentPassword, e.target.value) }));
+              }}
+              onBlur={() => onBlurField('new')}
+              placeholder="请输入新密码"
+              autoComplete="new-password"
+              aria-required="true"
+              aria-invalid={!!errors.new}
+              aria-describedby={`${idBase}-new-hint ${errors.new ? `${idBase}-new-err` : ''}`.trim()}
+              className={inputCls(!!errors.new)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowNew((s) => !s)}
+              tabIndex={-1}
+              aria-label={showNew ? '隐藏密码' : '显示密码'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded transition-colors"
+            >
+              {showNew ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          {/* 复杂度规则提示 + 强度计(在新密码输入框下方) */}
+          <div className="flex items-center justify-between mt-1.5">
+            <p id={`${idBase}-new-hint`} className="text-[10px] text-slate-400 leading-none">
+              至少 8 位,含大小写字母、数字、特殊字符
+            </p>
+            {newPassword && (
+              <span className={`text-[10px] font-bold ${strength.text} leading-none`} aria-live="polite">
+                {strength.label}
+              </span>
+            )}
+          </div>
+          {/* 4 段进度条 */}
+          {newPassword && (
+            <div className="flex gap-1 mt-1" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className={`h-1 flex-1 rounded-full transition-colors ${
+                    i < Math.ceil(strength.percent / 25) ? strength.barBg : 'bg-slate-200'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+          {errors.new && (
+            <p id={`${idBase}-new-err`} role="alert" className="flex items-center gap-1 text-[11px] text-rose-600 mt-1">
+              <AlertCircle size={11} /> {errors.new}
+            </p>
+          )}
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-            确认新密码
+        {/* 字段 3:确认新密码 */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${idBase}-confirm`}
+            className="block text-xs font-semibold text-slate-500 uppercase tracking-wider"
+          >
+            确认新密码 <span className="text-rose-500">*</span>
           </label>
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="请再次输入新密码"
-            className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400"
-          />
+          <div className="relative">
+            <input
+              ref={confirmRef}
+              id={`${idBase}-confirm`}
+              type={showConfirm ? 'text' : 'password'}
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (touched.current.confirm) setErrors((p) => ({ ...p, confirm: validateConfirm(e.target.value, newPassword) }));
+              }}
+              onBlur={() => onBlurField('confirm')}
+              placeholder="请再次输入新密码"
+              autoComplete="new-password"
+              aria-required="true"
+              aria-invalid={!!errors.confirm}
+              aria-describedby={errors.confirm ? `${idBase}-confirm-err` : undefined}
+              className={inputCls(!!errors.confirm)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirm((s) => !s)}
+              tabIndex={-1}
+              aria-label={showConfirm ? '隐藏密码' : '显示密码'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded transition-colors"
+            >
+              {showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          {errors.confirm && (
+            <p id={`${idBase}-confirm-err`} role="alert" className="flex items-center gap-1 text-[11px] text-rose-600 mt-1">
+              <AlertCircle size={11} /> {errors.confirm}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pt-2">
@@ -295,8 +541,9 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
           <button
             type="submit"
             disabled={loading}
-            className="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-sm font-bold rounded-xl transition-colors"
+            className="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5"
           >
+            {loading && <Loader2 size={14} className="animate-spin" />}
             {loading ? '修改中...' : '确认修改'}
           </button>
         </div>
