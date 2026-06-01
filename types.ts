@@ -31,6 +31,7 @@ export type RoleType = 'admin' | 'operator' | 'engineer';
 export type SystemMode = 'PRODUCTION' | 'MAINTENANCE';
 
 export interface User {
+  userId: number;        // 后端会话关联键(v2.1.0 改密后端引入,无值时 fallback -1)
   username: string;
   displayName: string;
   role: RoleType;

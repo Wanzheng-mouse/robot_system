@@ -375,6 +375,65 @@ IPRIS Robot System 是一套面向生产线环境的智能机器人控制系统�
 
 ---
 
+## 十一、安全特性（v2.1.0+）
+
+> 自 v2.1.0 起,系统对账号密码与会话管理做了完整的安全基线升级。
+
+### 11.1 密码存储
+
+- **bcrypt 哈希**：`bcrypt.hash(plain, 12)`,`users.password_hash` 字段,不可逆
+- **禁明文**：v2.0.0 之前明文存储 + 明文 `=` 比较,已废弃
+- **自动迁移**：启动时自动检测并用 bcrypt 重 hash 老库残留的明文密码
+
+### 11.2 登录态
+
+- **express-session + cookie**:`ipris.sid`,8 小时过期
+- **HttpOnly + SameSite=Lax**:前端 JS 无法读取,CSRF 风险低
+- **生产环境 Secure**:HTTPS 强制,cookie 仅安全通道传输
+
+### 11.3 频率限制
+
+| 接口 | 限制 | 实现 |
+|---|---|---|
+| `POST /api/user/login` | 5 次/分钟/IP | `express-rate-limit.loginLimiter` |
+| `POST /api/user/change-password` | 5 次/分钟/IP | `express-rate-limit.changePasswordLimiter` |
+
+### 11.4 审计日志
+
+每次密码修改写入 `system_logs`:
+
+```
+event_type: 'user'
+level: 'info'
+category: '安全审计'
+event_data: { action: 'change_password', userId, ip, ua }
+```
+
+### 11.5 密码复杂度
+
+正则(前后端一致):
+
+```
+(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,}
+```
+
+- 至少 8 位
+- 必须含大小写字母 + 数字 + 特殊字符
+
+### 11.6 配置
+
+`.env.local`:
+```
+SESSION_SECRET=<64 字符随机串>(生产环境必改)
+```
+
+### 11.7 已知局限
+
+- **MemoryStore**:单机部署够用,生产多进程需替换为 `connect-redis`
+- **未实现 password_reset / forgot_password 流程**:下个迭代
+
+---
+
 <div align="center">
 
 **文档版本**：v2.0 · **最后更新**：2026-05-30

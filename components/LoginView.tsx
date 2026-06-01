@@ -95,6 +95,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
       const response = await fetch(`${API_BASE}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',  // v2.1.0:发送 session cookie
         body: JSON.stringify({ username, password, role: selectedRole }),
       });
 

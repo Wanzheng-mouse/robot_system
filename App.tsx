@@ -486,7 +486,13 @@ const AppContent: React.FC<AppContentProps> = ({
         {activePanel === 'logout' && (
           <LogoutConfirmPanel
             userName={user.displayName || user.username}
-            onConfirm={() => {
+            onConfirm={async () => {
+              // v2.1.0:通知后端销毁 session(失败也继续本地退出)
+              try {
+                await fetch('/api/user/logout', { method: 'POST', credentials: 'include' });
+              } catch (e) {
+                console.warn(' [Logout] 后端 session 销毁失败(继续本地退出):', e);
+              }
               setActivePanel(null);
               setUser(null);
             }}

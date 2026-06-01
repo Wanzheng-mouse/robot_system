@@ -4,6 +4,16 @@
 
 修改密码面板组件，是 [`<CentralCanvas>`](./central-canvas.md) 中央画布承载的 3 类面板之一。通过点击 Header 右上角"系统管理员" → "修改密码"菜单项触发。
 
+**v2.1.0 重要变化（密码安全基线升级）**：
+- ✅ 后端路由从"不存在"→ **真实存在**：`POST /api/user/change-password` 已在 v2.1.0 创建（v2.0.0 之前前端 fetch 100% 404）
+- ✅ 密码存储从**明文** → **bcrypt 哈希**（`bcrypt.hash(pwd, 12)`，`password_hash` 字段）
+- ✅ 登录态从**无 session** → **express-session + cookie**（`ipris.sid`，8h 过期）
+- ✅ 防爆破:**login + change-password 各 5 次/分钟/IP** 限流
+- ✅ 审计日志:每次改密写入 `logModel.write({ category: '安全审计', event_data: { action, ip, ua } })`
+- ✅ 后端校验:`MISSING_FIELDS / WEAK_PASSWORD / WRONG_CURRENT / SAME_PASSWORD / SERVER_ERROR` 5 类错误码,前端按 `field` 映射到具体 input
+- ✅ API payload 变更:`body` **不再传 `username`**(改从 session.userId 查 user)
+- ✅ 凭证传递:`credentials: 'include'`(session cookie 跨 fetch 携带)
+
 **v2.0.0 重要变化**：
 - ✅ 由独立 modal（`ChangePasswordModal.tsx`，`max-w-md` 屏幕中央）→ 画布内 panel（`PasswordPanel`，720×600 画布内）
 - ✅ 由 `components/ChangePasswordModal.tsx`（**已删除**）→ `components/Canvas/Panels.tsx:168-306`
@@ -16,7 +26,7 @@
 - [`<CentralCanvas>`](./central-canvas.md) —— 父级画布壳
 - `<Toast>` —— 操作反馈
 
-**版本**：v2.0.0（2026-06-01 承载迁移至画布）
+**版本**：v2.1.0（2026-06-01 密码安全基线升级）
 
 ---
 
@@ -78,16 +88,17 @@ const handleSubmit = async (e: React.FormEvent) => {
 };
 ```
 
-### 4.2 API 调用
+### 4.2 API 调用（v2.1.0）
 
 ```typescript
 const res = await fetch('/api/user/change-password', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
+  credentials: 'include',  // v2.1.0:session cookie 携带
   body: JSON.stringify({
-    username: user.displayName,
     currentPassword,
     newPassword
+    // v2.1.0:username 字段已移除,改从 session.userId 查 user
   })
 });
 const data = await res.json();
@@ -98,29 +109,40 @@ if (data.success) {
   setConfirmPassword('');
   onClose();
 } else {
+  // v2.1.0:根据 data.code 映射到具体 input 显示 inline 错误
+  // MISSING_FIELDS / WEAK_PASSWORD(field: 'new')
+  // WRONG_CURRENT(field: 'current') / SAME_PASSWORD(field: 'new')
   toast.error(data.message || '密码修改失败');
 }
 ```
 
-**API 端点**：`POST /api/user/change-password`
+**API 端点**：`POST /api/user/change-password`（v2.1.0 真实存在,受 `requireAuth + changePasswordLimiter` 保护）
 
-**请求体**：
+**请求体**（v2.1.0）：
 ```json
 {
-  "username": "系统管理员",
   "currentPassword": "oldpass",
-  "newPassword": "newpass123"
+  "newPassword": "NewPass@2026"
 }
 ```
 
-**响应**（`data.success === true`）：
+**响应**（`success === true`）：
 - `toast.success('密码修改成功')`
 - 清空所有 input
 - `onClose()` 关画布
+- 后端 `logModel.write` 审计日志,category='安全审计'
 
-**响应**（`data.success === false`）：
-- `toast.error(data.message || '密码修改失败')`
-- 表单保持当前状态，用户可继续编辑
+**响应**（`success === false` + 错误码）：
+
+| HTTP | `code` | `field` | 含义 | 前端处理 |
+|---|---|---|---|---|
+| 400 | `MISSING_FIELDS` | `new` | 必填字段为空 | inline 错误:红色横线 + 字段下方红字 |
+| 400 | `WEAK_PASSWORD` | `new` | 密码不符合复杂度(8位+大小写+数字+特殊字符) | inline 错误:显示"新密码至少 8 位,含大小写字母、数字、特殊字符" |
+| 400 | `SAME_PASSWORD` | `new` | 新密码与旧密码相同 | inline 错误 |
+| 401 | `WRONG_CURRENT` | `current` | 旧密码错误 | inline 错误 + focus 当前密码字段 |
+| 401 | `NO_SESSION` / `SESSION_INVALID` | — | 会话失效 | toast.error + 跳回登录 |
+| 429 | `RATE_LIMIT` | — | 1 分钟内 ≥ 5 次 | toast.error 提示"过于频繁" |
+| 500 | `SERVER_ERROR` | — | 服务器异常 | toast.error |
 
 **网络异常**（`fetch` reject）：
 - `toast.error('密码修改失败，请检查网络连接')`
@@ -187,21 +209,28 @@ if (data.success) {
 
 ---
 
-## 六、安全考虑
+## 六、安全考虑（v2.1.0 升级）
 
 | 项 | 说明 |
 |---|---|
-| 新密码长度 | 至少 6 位（前端校验；后端应同步校验） |
-| 提交前验证 | 3 条规则在 `handleSubmit` 入口处校验 |
+| 密码存储 | **bcrypt 哈希**(`bcrypt.hash(pwd, 12)`,`password_hash` 字段,不可逆) |
+| 新密码复杂度 | 8 位+大小写+数字+特殊字符(前后端同一正则 `(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,}`) |
+| 登录态 | **express-session** + cookie `ipris.sid`,8 小时过期,`httpOnly + sameSite=lax` |
+| 频率限制 | login + change-password 各 5 次/分钟/IP(`express-rate-limit`) |
+| 审计日志 | `logModel.write({ category: '安全审计', event_data: { action, ip, ua } })`,fire-and-forget |
+| 提交前验证 | 4 条规则:非空 / 一致 / 复杂度 / 新旧不同 |
 | 成功后清空 | `setCurrentPassword('')` / `setNewPassword('')` / `setConfirmPassword('')` |
-| 失败后保留 | 输入保留，用户可继续编辑 |
+| 失败后保留 | 输入保留,inline 错误聚焦首个错误字段,用户可继续编辑 |
 | HTTPS | 应通过 HTTPS 提交密码（生产环境强制） |
-| 密码不在日志 | fetch body 不会进入前端 console（项目无调试日志） |
-| 旧密码验证 | `currentPassword` 字段必填并由后端校验 |
+| 密码不在日志 | fetch body 不会进入前端 console(项目无调试日志) |
+| 旧密码验证 | `currentPassword` 字段必填并由后端 `bcrypt.compare` 校验 |
 
-**已知风险**：
-- 前端校验可被绕过（恶意用户禁用 JS）→ **后端必须重复校验**
-- 旧密码明文传输（HTTP body）→ 生产环境必须 HTTPS
+**已知风险（v2.1.0 已缓解）**：
+- ✅ 密码明文存储(已改为 bcrypt)
+- ✅ 暴力改密(已加 rate-limit)
+- ✅ 改密无审计(已加 logModel.write)
+- 前端校验可被绕过(恶意用户禁用 JS)→ **后端必重复校验** — v2.1.0 已在 `userRoutes.js` 后端 handler 严格 4 步校验
+- 旧密码明文传输(HTTP body)→ 生产环境必须 HTTPS
 
 ---
 
@@ -253,5 +282,6 @@ if (data.success) {
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| **v2.1.0** | 2026-06-01 | **安全基线升级**：后端路由 `POST /api/user/change-password` 从"不存在"→ 真实实现（`requireAuth + changePasswordLimiter + bcrypt.compare + 审计日志`）；密码存储从明文 → bcrypt 哈希（`password_hash` 字段,轮数 12）；新增 express-session + cookie 登录态（8h 过期）；新增 login + change-password 各 5 次/分钟/IP 限流；API payload 移除 `username` 字段(改从 session 查);新增 5 类错误码(MISSING_FIELDS/WEAK_PASSWORD/WRONG_CURRENT/SAME_PASSWORD/RATE_LIMIT/SERVER_ERROR);前端 `credentials: 'include'` 携带 session cookie |
 | **v2.0.0** | 2026-06-01 | **承载迁移**：由 `ChangePasswordModal` 独立 modal → `PasswordPanel` 画布内 panel；删除外层 `fixed inset-0` / 自身 X 按钮 / 自身 ESC effect；新增"取消"按钮；`max-w-md` 限制移除（画布已固定 720×600）；`components/ChangePasswordModal.tsx` 物理删除 |
 | v1.0.0 | 2026-05-29 | 初版：独立 modal，`max-w-md` 屏幕中央，表单验证 3 条规则，`POST /api/user/change-password` API |

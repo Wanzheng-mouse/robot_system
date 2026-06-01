@@ -4,6 +4,12 @@
 
 登录页面组件，负责用户身份认证和角色选择。用户通过输入账号密码，选择角色（Admin/Operator/Engineer）后登录系统。
 
+**v2.1.0 重要变化（密码安全基线升级）**：
+- ✅ fetch `/api/user/login` 加 `credentials: 'include'`,自动携带/接收 `ipris.sid` session cookie
+- ✅ 登录成功后 user 对象新增 `userId: number` 字段(后端 login 响应透传,供会话刷新使用)
+- ✅ 5 次/分钟/IP 频率限制:错误提示改为后端 `RATE_LIMIT` 码的 message("登录尝试过于频繁,请 1 分钟后再试")
+- ✅ 错误码细化:`MISSING_FIELDS / MISSING_ROLE / AUTH_FAILED / RATE_LIMIT / SERVER_ERROR`
+
 **文件位置**：`components/LoginView.tsx`
 
 **依赖组件**：
@@ -97,7 +103,7 @@ useEffect(() => {
 - 超时时间 2 秒
 - 用于判断是否可以发起登录请求
 
-### 5.2 登录提交
+### 5.2 登录提交（v2.1.0）
 
 ```typescript
 const handleSubmit = async (e: React.FormEvent) => {
@@ -112,6 +118,7 @@ const handleSubmit = async (e: React.FormEvent) => {
     const response = await fetch(`${API_BASE}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',  // v2.1.0:session cookie 接收/携带
       body: JSON.stringify({ username, password, role: selectedRole }),
     });
 
@@ -141,17 +148,30 @@ const handleSubmit = async (e: React.FormEvent) => {
 }
 ```
 
-**响应体**：
+**响应体**（v2.1.0）：
 ```json
 {
   "success": true,
   "user": {
+    "userId": 1,            // v2.1.0:后端会话关联键
     "username": "admin",
-    "displayName": "管理员",
+    "displayName": "系统管理员",
     "role": "admin"
   }
 }
 ```
+
+**响应错误码**（v2.1.0 细分）：
+
+| HTTP | `code` | 含义 |
+|---|---|---|
+| 400 | `MISSING_FIELDS` | 账号或密码为空 |
+| 400 | `MISSING_ROLE` | 未选择角色 |
+| 401 | `AUTH_FAILED` | 账号密码错误或角色渠道不符 |
+| 429 | `RATE_LIMIT` | 1 分钟内 ≥ 5 次登录尝试 |
+| 500 | `SERVER_ERROR` | 服务器异常 |
+
+后端 cookie `ipris.sid` 会在 `Set-Cookie` 头中下发,前端 `credentials: 'include'` 自动接收。
 
 ---
 

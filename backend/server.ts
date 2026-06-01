@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import bodyParser from 'body-parser';
+import cookieParser from 'cookie-parser';
+import session from 'express-session';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -65,6 +67,13 @@ async function startServer() {
   // Initialize DB
   userModel.init();
   logModel.init();
+  // V2.1.0 迁移:password → password_hash(bcrypt 重 hash)
+  try {
+    const { migratePasswordHash } = await import('./db/migrations/001_password_hash.js');
+    await migratePasswordHash();
+  } catch (err: any) {
+    console.error(' [DB] password_hash 迁移失败:', err.message);
+  }
   // V3 扩展：添加 sub_type / ts_day / ts_hour / ts_minute 列与索引
   try {
     const { migrateLogV3 } = await import('./db/migrateLogV3.js');
@@ -158,6 +167,21 @@ async function startServer() {
     credentials: true
   }));
   app.use(bodyParser.json({ limit: '50mb' }));
+
+  // V2.1.0: Session + Cookie 装配(改密与登录态)
+  app.use(cookieParser());
+  app.use(session({
+    name: 'ipris.sid',
+    secret: process.env.SESSION_SECRET || 'ipris-dev-secret-change-me',
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 8 * 60 * 60 * 1000  // 8 小时
+    }
+  }));
 
   // API Routes
   app.use('/api', userRoutes);

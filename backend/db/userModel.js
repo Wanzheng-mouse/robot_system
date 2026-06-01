@@ -1,29 +1,36 @@
 
+import bcrypt from 'bcrypt';
 import db from './database.js';
 
 /**
- * 初始化表结构及种子数据
+ * bcrypt 哈希轮数
+ * - 12 在性能与安全间取得平衡(单次 ~200ms,不可暴力破解)
+ */
+const BCRYPT_ROUNDS = 12;
+
+/**
+ * 初始化表结构及种子数据(v2.1.0 兼容 password_hash)
  */
 export const init = () => {
   db.serialize(() => {
-    // 1. 尝试创建表
+    // 1) 创建表(若完全新建):直接用 password_hash 字段
     db.run(`CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT UNIQUE,
-      password TEXT,
+      password_hash TEXT,
       displayName TEXT,
       role TEXT
     )`, (err) => {
       if (err) {
         console.error(' [Model] 创建或检查表失败:', err.message);
       } else {
-        // 2. 检查 role 字段是否存在
+        // 2) 检查 role 字段是否存在(老库迁移兼容)
         db.all("PRAGMA table_info(users)", (err, columns) => {
           if (err) return console.error(' [Model] 无法检查表结构:', err.message);
-          
+
           const hasRole = columns.some(col => col.name === 'role');
           if (!hasRole) {
-            console.log(' [Model] 检测到旧版数据库，执行迁移...');
+            console.log(' [Model] 检测到旧版数据库,执行迁移...');
             db.run("ALTER TABLE users ADD COLUMN role TEXT", (alterErr) => {
               if (alterErr) console.error(' [Model] 迁移失败:', alterErr.message);
               else syncDefaultUsers();
@@ -38,41 +45,106 @@ export const init = () => {
 };
 
 /**
- * 同步默认用户信息：确保三种角色的种子账号存在且角色正确
+ * 同步默认用户信息:确保 3 个种子账号存在且为 bcrypt 哈希
  */
 const syncDefaultUsers = () => {
   const defaultUsers = [
-    { u: 'admin', p: 'password123', d: '系统管理员', r: 'admin' },
-    { u: 'operator', p: 'password123', d: '现场操作员', r: 'operator' },
-    { u: 'engineer', p: 'password123', d: '技术工程师', r: 'engineer' }
+    { u: 'admin',    d: '系统管理员',  r: 'admin' },
+    { u: 'operator', d: '现场操作员',  r: 'operator' },
+    { u: 'engineer', d: '技术工程师',  r: 'engineer' }
   ];
 
-  defaultUsers.forEach(user => {
-    // 使用 INSERT OR IGNORE 尝试创建
-    const insertSql = "INSERT OR IGNORE INTO users (username, password, displayName, role) VALUES (?, ?, ?, ?)";
-    db.run(insertSql, [user.u, user.p, user.d, user.r], function(err) {
-      if (err) return;
-      
-      // 关键修复：如果该用户已存在（可能从旧版迁移来），则强制更新其 role 字段
-      // 确保登录渠道能正确匹配到该账号
-      const updateSql = "UPDATE users SET role = ?, displayName = ? WHERE username = ? AND (role IS NULL OR role = '')";
-      db.run(updateSql, [user.r, user.d, user.u]);
-    });
-  });
-  
-  console.log(' [Model] 权限系统校验完成');
+  (async () => {
+    for (const user of defaultUsers) {
+      const newHash = await bcrypt.hash('password123', BCRYPT_ROUNDS);
+      // INSERT OR IGNORE:用固定 hash 首次插入;若已存在则不覆盖
+      await new Promise((resolve) => {
+        db.run(
+          "INSERT OR IGNORE INTO users (username, password_hash, displayName, role) VALUES (?, ?, ?, ?)",
+          [user.u, newHash, user.d, user.r],
+          (err) => {
+            if (err) console.error(` [Model] 插入种子 ${user.u} 失败:`, err.message);
+            resolve();
+          }
+        );
+      });
+      // 强制更新 role + displayName(老库兼容)
+      await new Promise((resolve) => {
+        db.run(
+          "UPDATE users SET role = ?, displayName = ? WHERE username = ? AND (role IS NULL OR role = '')",
+          [user.r, user.d, user.u],
+          () => resolve()
+        );
+      });
+    }
+    console.log(' [Model] 权限系统校验完成(bcrypt 已生效)');
+  })();
 };
 
 /**
- * 根据用户名、密码和角色查找用户
+ * 根据 id 获取用户完整信息(含 password_hash,供 requireAuth 内部使用)
+ */
+export const getUserById = (id) => {
+  return new Promise((resolve, reject) => {
+    const sql = "SELECT id, username, displayName, role, password_hash FROM users WHERE id = ?";
+    db.get(sql, [id], (err, row) => {
+      if (err) reject(err);
+      else resolve(row || null);
+    });
+  });
+};
+
+/**
+ * 根据用户名+密码+角色查找用户(用于登录)
+ * v2.1.0:用 bcrypt.compare 校验哈希,不再明文比较
  */
 export const findUserByCredentials = (username, password, role) => {
   return new Promise((resolve, reject) => {
-    // 严格匹配：账号 + 密码 + 登录渠道(role)
-    const sql = "SELECT username, displayName, role FROM users WHERE username = ? AND password = ? AND role = ?";
-    db.get(sql, [username, password, role], (err, row) => {
+    const sql = "SELECT id, username, displayName, role, password_hash FROM users WHERE username = ? AND role = ?";
+    db.get(sql, [username, role], async (err, row) => {
+      if (err) return reject(err);
+      if (!row) return resolve(null);
+
+      try {
+        const match = await bcrypt.compare(password, row.password_hash || '');
+        if (!match) return resolve(null);
+        // 登录成功 → 返回不含 password_hash 的 row
+        const { password_hash, ...safe } = row;
+        resolve(safe);
+      } catch (cmpErr) {
+        reject(cmpErr);
+      }
+    });
+  });
+};
+
+/**
+ * 校验明文密码与 bcrypt 哈希
+ */
+export const verifyPassword = async (plain, hash) => {
+  if (!hash) return false;
+  try {
+    return await bcrypt.compare(plain, hash);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * 用 bcrypt 哈希明文密码
+ */
+export const hashPassword = async (plain) => {
+  return bcrypt.hash(plain, BCRYPT_ROUNDS);
+};
+
+/**
+ * 更新用户密码(写入 bcrypt 哈希)
+ */
+export const updateUserPassword = (id, newHash) => {
+  return new Promise((resolve, reject) => {
+    db.run("UPDATE users SET password_hash = ? WHERE id = ?", [newHash, id], function (err) {
       if (err) reject(err);
-      else resolve(row);
+      else resolve({ changes: this.changes });
     });
   });
 };
