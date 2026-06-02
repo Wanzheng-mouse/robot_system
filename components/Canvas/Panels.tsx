@@ -77,7 +77,7 @@ const MessagePanel: React.FC<MessagePanelProps> = ({ drawerProps, onGoToLog }) =
       </div>
 
       {/* Tabs */}
-      <div className="px-3 py-2 flex items-center gap-0.5 border-b border-slate-100 bg-slate-50/30">
+      <div className="px-3 py-2 flex items-center gap-1 border-b border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/70 backdrop-blur-sm">
         {TABS.map(tab => {
           const isActive = activeTab === tab.key;
           const count = tabCount(tab.key);
@@ -85,17 +85,27 @@ const MessagePanel: React.FC<MessagePanelProps> = ({ drawerProps, onGoToLog }) =
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`relative flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold transition-all ${
+              className={`group relative flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold overflow-hidden transition-all duration-200 ${
                 isActive
-                  ? 'text-indigo-700 bg-white shadow-sm'
-                  : 'text-slate-500 hover:text-slate-700 hover:bg-white/60'
+                  ? 'text-white bg-gradient-to-br from-indigo-600 to-indigo-700 shadow-md shadow-indigo-500/30'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
               }`}
             >
+              {/* 左侧色条 (C 方案) */}
+              <span
+                className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full transition-opacity ${
+                  isActive
+                    ? 'bg-indigo-300 opacity-100'
+                    : 'bg-slate-300 dark:bg-slate-500 opacity-0 group-hover:opacity-100'
+                }`}
+              />
               <span>{tab.label}</span>
               {count > 0 && (
                 <span
-                  className={`text-[10px] font-black px-1.5 rounded ${
-                    isActive ? 'text-indigo-500 bg-indigo-50' : 'text-slate-400 bg-slate-100'
+                  className={`min-w-[18px] text-center px-1.5 py-0.5 rounded-full text-[10px] transition-colors duration-200 ${
+                    isActive
+                      ? 'font-black bg-rose-500 text-white'
+                      : 'font-bold text-slate-500 dark:text-slate-400 bg-white/80 dark:bg-slate-700/80'
                   }`}
                 >
                   {count > 99 ? '99+' : count}
