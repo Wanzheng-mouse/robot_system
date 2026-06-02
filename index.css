@@ -108,9 +108,12 @@
   --transition-slow: 300ms ease;
 
   /* ============================================
-     Z-Index 层级体系 v2.2.0 (13 级语义化)
+     Z-Index 层级体系 v2.3.0 (14 级语义化)
      规则:1-100 应用内,500=Toast,1000=System
-     调整记录:新增 floating-rail/popover/overlay-scrim
+     调整记录(v2.3.0):新增 user-menu(90)层级,让 header 持久可访问
+              高于算法侧拉栏(80),低于模态(100)
+              三组件层级(0/20/80)维持不变
+     调整记录(v2.2.0):新增 floating-rail/popover/overlay-scrim
               重命名 drawer→side-drawer, canvas→account-panel
               数值 rebase 让相邻两层至少有 10 插入空间
      ============================================ */
@@ -118,12 +121,16 @@
   --z-decor: 10;            /* 视频角标/装饰条 */
   --z-elevated: 20;         /* 视频上方标题条 / 画布内 X 按钮 */
   --z-floating-rail: 30;    /* 折叠态悬浮按钮(算法模块折叠态,新增) */
-  --z-sticky: 40;           /* Sticky header / 持久顶部栏 */
+  --z-sticky: 40;           /* Sticky header / 持久顶部栏(v2.3.0:降级,header 现在用 z-user-menu 持久可访问用户下拉) */
   --z-dropdown: 50;         /* 下拉浮层(用户菜单、相机选择器、日期下拉) */
   --z-popover: 60;          /* 图表 tooltip / hover card(新增) */
   --z-side-drawer: 70;      /* 侧边抽屉(LogView,原 --z-drawer 重命名) */
   --z-overlay-scrim: 75;    /* 算法模块遮罩(新增,与 drawer 分离) */
   --z-overlay-drawer: 80;   /* 算法模块抽屉面板 */
+  --z-user-menu: 90;        /* 持久可访问的账户下拉(新增 v2.3.0)
+                               - 高于算法侧拉栏(80):算法抽屉展开时头像仍可点击
+                               - 低于模态弹窗(100):模态弹出时仍能正确覆盖
+                               - 低于账户画布(150):点击菜单项后画布正确覆盖 */
   --z-modal: 100;           /* 模态弹窗(公告、改密、训练面板、结果放大) */
   --z-account-panel: 150;   /* 用户菜单统一弹层(原 --z-canvas 重命名) */
   --z-toast: 500;           /* 全局 Toast(永远压倒应用内弹层) */

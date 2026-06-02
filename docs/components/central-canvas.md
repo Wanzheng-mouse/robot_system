@@ -344,9 +344,9 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 
 ---
 
-## 八、z-account-panel 层级（v2.2.0，与 message-center.md 同步）
+## 八、z-account-panel 层级（v2.3.0，14 级语义化体系）
 
-完整 z-index 速查表（13 级，v2.2.0 重构）：
+完整 z-index 速查表（v2.3.0 重构）：
 
 | 语义类 | 数值 | 用途 | 实际组件示例 |
 |---|---|---|---|
@@ -354,12 +354,13 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 | `z-decor` | 10 | 视频角标/装饰条 | MonitorView 视频四角的圆弧装饰 |
 | `z-elevated` | 20 | 视频上方标题条 + 模块内 stacking | 视频"全局相机"标题、LoginView 卡片、TeachView 顶部光条、画布 X 按钮 |
 | `z-floating-rail` | 30 | 折叠态悬浮按钮 | **算法模块折叠按钮**（v2.2.0 新增，修复遮挡用户菜单） |
-| `z-sticky` | 40 | Sticky header | `<header className="... sticky top-0 z-sticky isolate">` |
+| `z-sticky` | 40 | Sticky header（v2.3.0 降级，header 改用 z-user-menu） | —（v2.3.0 起无组件使用，保留 token 兼容） |
 | `z-dropdown` | 50 | 下拉浮层 | 用户菜单、相机选择器、日期下拉、算法 History |
 | `z-popover` | 60 | 图表 tooltip | Recharts Tooltip wrapper（v2.2.0 新增） |
 | `z-side-drawer` | 70 | 侧边抽屉 | LogView 抽屉（**原 `z-drawer`，v2.2.0 重命名**） |
 | `z-overlay-scrim` | 75 | 算法模块遮罩 | 算法模块展开后的全屏遮罩（v2.2.0 新增，与 drawer 分离） |
 | `z-overlay-drawer` | 80 | 侧边抽屉面板 | 算法模块抽屉面板 |
+| **`z-user-menu`** | **90** | **持久可访问的账户下拉** | **`<header>`（v2.3.0 新增，让头像按钮在算法抽屉展开时仍可点击）** |
 | `z-modal` | 100 | 模态弹窗 | NoticeModal、AlgorithmTrainingPanel 全屏、结果放大、AlgorithmTrainingPanel 二次确认 |
 | **`z-account-panel`** | **150** | **中央画布** | **`<CentralCanvas>` + 消息中心 / 改密 / 退出登录（v1.0.0 新增，v2.2.0 重命名自 `z-canvas`）** |
 | `z-toast` | 500 | 全局 Toast | `<ToastProvider>` 根容器 |
@@ -372,11 +373,21 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 | `z-account-panel` (150) > `z-modal` (100) | ✅ 画布 > 系统通知 | **用户主动操作 > 系统通知**——画布打开时若公告弹出，公告被画布遮挡（设计意图：用户当前在做"账户操作"，公告应让位） |
 | `z-toast` (500) > `z-account-panel` (150) | ✅ Toast > 画布 | **操作反馈 > 任何弹层**——画布内表单提交成功时弹 Toast，Toast 仍能正确覆盖画布 |
 | `z-account-panel` (150) > `z-side-drawer` (70) | ✅ 画布 > 侧边抽屉 | 画布打开时 LogView 抽屉自动被遮挡（正确：模态画布是当前焦点） |
+| `z-user-menu` (90) > `z-overlay-drawer` (80) | ✅ 头像按钮 > 算法抽屉 | **v2.3.0 修复**：算法抽屉展开时，头像按钮仍可点击（切换主题/查看关于/退出登录） |
+| `z-modal` (100) > `z-user-menu` (90) | ✅ 模态 > 头像 | 模态弹出时（公告/改密/确认框）仍能正确覆盖 header |
+| `z-account-panel` (150) > `z-user-menu` (90) | ✅ 画布 > 头像 | 画布打开时正确覆盖 header（账户画布是当前焦点） |
 | `z-sticky` (40) > `z-floating-rail` (30) | ✅ 折叠按钮 < header | **v2.2.0 修复**：算法模块折叠按钮不再遮挡用户菜单 |
 
 **为什么新增 z-account-panel 而不直接用 z-modal**：
 - z-modal 语义为"模态弹窗"，未来 toast 仍需覆盖画布（如画布内操作触发的成功提示）
 - 新层级让画布的优先级清晰可控，与消息中心 v1.x 时代"被 z-side-drawer(70) 困在右上角"的问题彻底切割
+
+**v2.3.0 关键变更**：
+- 新增 `z-user-menu: 90` 让 header 在算法抽屉展开时仍可访问
+- `z-sticky` 降级（40）— header 不再使用此 token（保留 token 兼容）
+- 数值 rebase 让相邻两层至少有 10 插入空间（80 → 90 → 100）
+- 三组件层级（0/20/80）维持不变，只调整账户下拉层级
+- 关键修复：算法抽屉打开时，头像按钮仍可点击（v2.2.0 之前无法触发）
 
 **v2.2.0 关键变更**：
 - 旧 `z-canvas` → 新 `z-account-panel`(语义化重命名,值仍 150)

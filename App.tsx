@@ -316,8 +316,8 @@ const AppContent: React.FC<AppContentProps> = ({
       />
       
       <main className="flex-1 flex flex-col min-w-0">
-        {/* 顶部导航栏 */}
-        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-sticky isolate">
+        {/* 顶部导航栏 - v2.3.0:z-sticky isolate → z-user-menu(90),让头像按钮在算法抽屉(z-overlay-drawer:80)展开时仍可点击 */}
+        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-user-menu">
           <div className="flex items-center gap-6">
             <div>
               <h2 className="text-xl font-bold text-slate-800 tracking-tight">
