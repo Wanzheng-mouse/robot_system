@@ -152,7 +152,7 @@ const TaskView: React.FC<TaskViewProps> = ({
       状态: task.status,
       优先级: task.priority || 'normal',
       描述: task.description || '',
-      创建时间: task.timestamp
+      创建时间: task.created_at
     }));
 
     let content: string;
