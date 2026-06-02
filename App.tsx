@@ -40,6 +40,10 @@ const tabLabelMap: Record<TabKey, string> = {
 
 // 公告数据版本号 - 修改此值即可让所有用户重新看到公告
 const NOTICE_VERSION = '1.0.0';
+// v2.3.0:应用版本号(关于面板 + 下拉 Footer 用,跟 commit tag 走)
+const APP_VERSION = '2.2.0';
+// v2.3.0:构建日期(live,每次启动时计算,反映本次构建时间)
+const APP_BUILD_DATE = new Date().toISOString().slice(0, 10);
 
 const roleLabelMap: Record<string, string> = {
   admin: '系统管理员',
@@ -537,7 +541,7 @@ const AppContent: React.FC<AppContentProps> = ({
                             <Package size={11} />
                             <span>应用版本</span>
                           </div>
-                          <span className="text-slate-700 dark:text-slate-200 font-semibold font-mono text-right">{NOTICE_VERSION}</span>
+                          <span className="text-slate-700 dark:text-slate-200 font-semibold font-mono text-right">{APP_VERSION}</span>
 
                           <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                             <Wifi size={11} />
@@ -619,7 +623,14 @@ const AppContent: React.FC<AppContentProps> = ({
           />
         )}
         {activePanel === 'about' && (
-          <AboutPanel onClose={() => setActivePanel(null)} />
+          <AboutPanel
+            onClose={() => setActivePanel(null)}
+            appVersion={APP_VERSION}
+            buildDate={APP_BUILD_DATE}
+            wsConnected={mc.drawerProps.wsConnected}
+            robotConnected={robotConnected}
+            userRole={user.role}
+          />
         )}
       </CentralCanvas>
     </div>
