@@ -687,7 +687,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1800px] mx-auto w-full h-full flex flex-col gap-6 px-6">
+    <div className="max-w-[1800px] mx-auto w-full h-full flex flex-col gap-6 px-6 text-slate-900 dark:text-slate-100">
       {/* 任务执行状态横幅 */}
       {taskExecutionMode !== 'idle' && currentTask && (
         <div className="shrink-0 bg-gradient-to-r from-indigo-600 to-violet-600 p-4 rounded-2xl text-white shadow-lg">
@@ -774,7 +774,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       )}
 
       {activeMonitorSub === 'algorithm' && (
-        <div className="shrink-0 flex items-center justify-between bg-white p-4 px-8 rounded-3xl border border-slate-200 shadow-sm">
+        <div className="shrink-0 flex items-center justify-between bg-white dark:bg-slate-900 p-4 px-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40">
           <div className="flex items-center gap-6">
             <button
               onClick={handleRunSystem}
@@ -785,12 +785,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               {isProcessing ? '正在同步指令...' : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? '生产模式下禁止执行' : '启动算法模块'}
             </button>
 
-            <div className="w-px h-8 bg-slate-100" />
+            <div className="w-px h-8 bg-slate-100 dark:bg-slate-800" />
             <div className="flex flex-col">
-              <span className="text-xs font-black text-slate-300 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
+              <span className="text-xs font-black text-slate-300 dark:text-slate-500 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
               <div className="flex items-center gap-2">
                 {taskMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
-                <span className="text-xs font-black text-slate-800 uppercase tracking-tight italic leading-none">{taskMode}</span>
+                <span className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight italic leading-none">{taskMode}</span>
               </div>
             </div>
           </div>
@@ -829,17 +829,17 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
             {/* 视频监控视图 */}
             {activeMonitorSub === 'video' && (
-              <div className="flex-1 flex flex-col gap-6 bg-gradient-to-br from-slate-100 to-slate-50 rounded-[2.5rem] p-6 overflow-visible relative">
+              <div className="flex-1 flex flex-col gap-6 bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-950 dark:to-slate-900 rounded-[2.5rem] p-6 overflow-visible relative">
 
                 {/* 视频监控标题 */}
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-6 py-3 self-start">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40 px-6 py-3 self-start">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-indigo-950/50">
                       <Video size={18} className="text-white" />
                     </div>
                     <div>
-                      <h3 className="text-base font-black text-slate-800">视频监控</h3>
-                      <p className="text-xs text-slate-500 font-medium">实时画面预览</p>
+                      <h3 className="text-base font-black text-slate-800 dark:text-slate-100">视频监控</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">实时画面预览</p>
                     </div>
                   </div>
                 </div>
@@ -858,20 +858,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   {/* 全局相机模块 */}
                   <div className="flex-1 flex flex-col gap-4 min-w-0">
                     {/* 选择器栏 */}
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40 px-4 py-3 flex items-center justify-between relative">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-global)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
-                          <span className="text-xs font-black text-slate-600 uppercase tracking-wider">全局相机</span>
-                          <p className="text-xs text-slate-400">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
+                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">全局相机</span>
+                          <p className="text-xs text-slate-400 dark:text-slate-500">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition-all text-xs font-bold border border-slate-200"
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/40 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
                         >
                           <Webcam size={12} />
                           {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
@@ -882,9 +882,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               initial={{ opacity: 0, y: -10 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, y: -10 }}
-                              className="absolute top-full right-0 z-dropdown mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
+                              className="absolute top-full right-0 z-dropdown mt-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-lg dark:shadow-slate-950/60 p-3 min-w-[160px]"
                             >
-                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                              <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                                 <div className="flex items-center justify-between mb-2">
                                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-emerald-500" />
@@ -920,8 +920,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                           selectedGlobalCamera === camera.index
                                             ? 'bg-emerald-600 text-white'
                                             : isDisabled
-                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
-                                              : 'bg-white hover:bg-emerald-50 text-slate-600 border border-slate-200'
+                                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-50'
+                                              : 'bg-white hover:bg-emerald-50 dark:bg-slate-900 dark:hover:bg-emerald-950/40 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                                         }`}
                                       >
                                         <Webcam size={12} className={selectedGlobalCamera === camera.index ? 'text-emerald-200' : 'text-slate-400'} />
@@ -943,7 +943,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </div>
 
                     {/* 视频容器 */}
-                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(16, 185, 129, 0.1)' }}>
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(16, 185, 129, 0.1)' }}>
                       {/* 四角装饰 */}
                       <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
                       <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
@@ -973,20 +973,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   {/* 局部相机模块 */}
                   <div className="flex-1 flex flex-col gap-4 min-w-0">
                     {/* 选择器栏 */}
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between relative">
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40 px-4 py-3 flex items-center justify-between relative">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-local)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
                         <div>
-                          <span className="text-xs font-black text-slate-600 uppercase tracking-wider">局部相机</span>
-                          <p className="text-xs text-slate-400">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
+                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">局部相机</span>
+                          <p className="text-xs text-slate-400 dark:text-slate-500">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 transition-all text-xs font-bold border border-slate-200"
+                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/40 text-slate-600 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
                         >
                           <Webcam size={12} />
                           {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
@@ -997,9 +997,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               initial={{ opacity: 0, y: -10 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, y: -10 }}
-                              className="absolute top-full right-0 z-dropdown mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 min-w-[160px]"
+                              className="absolute top-full right-0 z-dropdown mt-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-lg dark:shadow-slate-950/60 p-3 min-w-[160px]"
                             >
-                              <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                              <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                                 <div className="flex items-center justify-between mb-2">
                                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-indigo-500" />
@@ -1037,8 +1037,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                           selectedLocalCamera === camera.index
                                             ? 'bg-indigo-600 text-white'
                                             : isDisabled
-                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
-                                              : 'bg-white hover:bg-indigo-50 text-slate-600 border border-slate-200'
+                                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-50'
+                                              : 'bg-white hover:bg-indigo-50 dark:bg-slate-900 dark:hover:bg-indigo-950/40 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                                         }`}
                                       >
                                         <Webcam size={12} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
@@ -1060,7 +1060,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     </div>
 
                     {/* 视频容器 */}
-                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(124, 58, 237, 0.1)' }}>
+                    <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(124, 58, 237, 0.1)' }}>
                       {/* 四角装饰 */}
                       <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
                       <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
@@ -1093,16 +1093,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
         {/* 算法监控视图 */}
         {activeMonitorSub === 'algorithm' && (
           <>
-            <div className="w-[440px] shrink-0 flex flex-col bg-slate-50/50 rounded-[3.5rem] border border-slate-200 shadow-inner overflow-hidden">
-              <div className="px-8 py-6 border-b border-slate-200 bg-white flex items-center gap-4">
-                <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200">
+            <div className="w-[440px] shrink-0 flex flex-col bg-slate-50/50 dark:bg-slate-950 rounded-[3.5rem] border border-slate-200 dark:border-slate-800 shadow-inner dark:shadow-slate-950 overflow-hidden">
+              <div className="px-8 py-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-4">
+                <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-indigo-950/50">
                   <Cpu size={28} />
                 </div>
-                <h2 className="text-xl font-black text-slate-800 tracking-tight italic uppercase">系统当前配置</h2>
+                <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight italic uppercase">系统当前配置</h2>
               </div>
 
               <div className="flex-1 flex flex-col gap-6 overflow-y-auto p-6">
-                <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200 shadow-xl flex flex-col gap-6 relative overflow-hidden group shrink-0 min-h-[400px]">
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-slate-950/50 flex flex-col gap-6 relative overflow-hidden group shrink-0 min-h-[400px]">
                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-16 -mt-16" />
 
                    <div className="flex items-center justify-between relative z-elevated">
@@ -1129,14 +1129,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                      </div>
                    </div>
 
-                   <div className="bg-slate-50 rounded-3xl p-5 border border-slate-200 flex flex-col gap-5 relative z-elevated flex-1">
+                   <div className="bg-slate-50 dark:bg-slate-950 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 flex flex-col gap-5 relative z-elevated flex-1">
                       <div className="h-64 relative">
                         <RobotModel3D joints={joints} />
                       </div>
                    </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4 relative">
+                <div className="bg-white dark:bg-slate-900 p-4 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40 flex flex-col gap-4 relative">
                   <div className="flex items-center justify-between px-2 relative">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                       <Activity size={14} className="text-indigo-600" /> 全局相机

@@ -476,14 +476,14 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                   </select>
                 </div>
 
-                <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-100">
+                <div className="p-5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/35 border border-indigo-100 dark:border-indigo-800/60">
                   <div className="flex items-center gap-3 mb-2">
                      <div className="p-2 bg-indigo-600 rounded-lg text-white">
                         <ShieldCheck size={15} />
                      </div>
-                     <h4 className="font-bold text-indigo-900 text-sm">自适应负载均衡</h4>
+                     <h4 className="font-bold text-indigo-900 dark:text-indigo-100 text-sm">自适应负载均衡</h4>
                   </div>
-                  <p className="text-xs text-indigo-600/70 leading-relaxed">系统当前正针对不同负载进行优化（平均 2.4kg）。动态重心校正功能已 <span className="font-bold text-emerald-600">激活</span>。</p>
+                  <p className="text-xs text-indigo-600/70 dark:text-indigo-200/80 leading-relaxed">系统当前正针对不同负载进行优化（平均 2.4kg）。动态重心校正功能已 <span className="font-bold text-emerald-600 dark:text-emerald-300">激活</span>。</p>
                 </div>
               </div>
             </div>

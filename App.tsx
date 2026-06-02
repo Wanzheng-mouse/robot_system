@@ -97,6 +97,12 @@ const AppContent: React.FC<AppContentProps> = ({
     document.documentElement.classList.toggle('dark', theme === 'dark');
     try { localStorage.setItem('ipris-theme', theme); } catch { /* noop */ }
   }, [theme]);
+
+  const resetThemeOnLogout = () => {
+    setTheme('light');
+    document.documentElement.classList.remove('dark');
+    try { localStorage.setItem('ipris-theme', 'light'); } catch { /* noop */ }
+  };
   // 消息中心控制（常驻，确保 WS 连接持续 + 未读数实时更新）。
   // 此处调用合法，因为 AppContent 渲染在 <ToastProvider> 子树内，
   // ToastContext 已有值，useToast() 不会再抛 "must be used within ToastProvider"。
@@ -296,7 +302,7 @@ const AppContent: React.FC<AppContentProps> = ({
   };
 
   return (
-    <div className="flex h-screen bg-white overflow-hidden">
+    <div className="flex h-screen bg-white dark:bg-slate-950 overflow-hidden">
       <NoticeModal
         isOpen={showNotice}
         onClose={() => setShowNotice(false)}
@@ -317,39 +323,39 @@ const AppContent: React.FC<AppContentProps> = ({
       
       <main className="flex-1 flex flex-col min-w-0">
         {/* 顶部导航栏 - v2.3.0:z-sticky isolate → z-user-menu(90),让头像按钮在算法抽屉(z-overlay-drawer:80)展开时仍可点击 */}
-        <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-8 sticky top-0 z-user-menu">
+        <header className="h-16 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-950 flex items-center justify-between px-8 sticky top-0 z-user-menu">
           <div className="flex items-center gap-6">
             <div>
-              <h2 className="text-xl font-bold text-slate-800 tracking-tight">
+              <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">
                 {tabLabelMap[activeTab]}
               </h2>
             </div>
             <div className={`flex items-center gap-2 px-3 py-1 rounded-full border ${
-                robotConnected === null ? 'bg-slate-50 border-slate-100' :
-                robotConnected ? 'bg-green-50 border-green-100' : 'bg-red-50 border-red-100'
+                robotConnected === null ? 'bg-slate-50 dark:bg-slate-900 border-slate-100 dark:border-slate-700' :
+                robotConnected ? 'bg-green-50 dark:bg-emerald-950/30 border-green-100 dark:border-emerald-800/60' : 'bg-red-50 dark:bg-rose-950/30 border-red-100 dark:border-rose-800/60'
               }`}>
                 <div className={`w-2 h-2 rounded-full ${
                   robotConnected === null ? 'bg-slate-400' :
                   robotConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
                 }`} />
                 <span className={`text-xs font-semibold uppercase tracking-wider ${
-                  robotConnected === null ? 'text-slate-500' :
-                  robotConnected ? 'text-green-700' : 'text-red-700'
+                  robotConnected === null ? 'text-slate-500 dark:text-slate-300' :
+                  robotConnected ? 'text-green-700 dark:text-emerald-300' : 'text-red-700 dark:text-rose-300'
                 }`}>
                   {robotConnected === null ? '检测中...' : robotConnected ? '系统在线' : '系统离线'}
                 </span>
               </div>
 
               {/* 系统模式切换 */}
-              <div className="flex items-center gap-1.5 mr-4 pr-4 border-r border-slate-200">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">模式</span>
-                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+              <div className="flex items-center gap-1.5 mr-4 pr-4 border-r border-slate-200 dark:border-slate-800">
+                <span className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">模式</span>
+                <div className="flex items-center bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg">
                   <button
                     onClick={() => user?.role === 'admin' && setSystemMode('PRODUCTION')}
                     className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
                       systemMode === 'PRODUCTION'
                         ? 'bg-emerald-500 text-white shadow'
-                        : 'text-slate-400 hover:text-slate-600'
+                        : 'text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-200'
                     } ${user?.role !== 'admin' ? 'cursor-not-allowed opacity-50' : ''}`}
                   >
                     生产
@@ -359,7 +365,7 @@ const AppContent: React.FC<AppContentProps> = ({
                     className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
                       systemMode === 'MAINTENANCE'
                         ? 'bg-amber-500 text-white shadow'
-                        : 'text-slate-400 hover:text-slate-600'
+                        : 'text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-200'
                     } ${user?.role !== 'admin' ? 'cursor-not-allowed opacity-50' : ''}`}
                   >
                     维护
@@ -401,8 +407,8 @@ const AppContent: React.FC<AppContentProps> = ({
                   onClick={() => setShowUserMenu(!showUserMenu)}
                   className={`flex items-center gap-2 p-1.5 pl-3 pr-3 rounded-full transition-all duration-300 border ${
                     showUserMenu
-                      ? 'bg-white shadow-md shadow-slate-200/60 border-slate-200'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80'
+                      ? 'bg-white dark:bg-slate-900 shadow-md shadow-slate-200/60 dark:shadow-slate-950/60 border-slate-200 dark:border-slate-700'
+                      : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700/80'
                   }`}
                 >
                   <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
@@ -411,8 +417,8 @@ const AppContent: React.FC<AppContentProps> = ({
                     {userInitial}
                   </div>
                   <div className="flex flex-col items-start leading-none">
-                    <span className="text-sm font-semibold text-slate-700">{user.displayName}</span>
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{roleLabelMap[user.role] || user.role}</span>
+                    <span className="text-sm font-semibold text-slate-700 dark:text-slate-100">{user.displayName}</span>
+                    <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">{roleLabelMap[user.role] || user.role}</span>
                   </div>
                   <ChevronDown size={14} className={`text-slate-400 transition-transform duration-300 ${showUserMenu ? 'rotate-180' : ''}`} />
                 </button>
@@ -576,7 +582,7 @@ const AppContent: React.FC<AppContentProps> = ({
         </header>
 
         {/* 动态内容区 */}
-        <div className="flex-1 flex flex-col min-h-0 bg-white">
+        <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-slate-950">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -616,6 +622,7 @@ const AppContent: React.FC<AppContentProps> = ({
               } catch (e) {
                 console.warn(' [Logout] 后端 session 销毁失败(继续本地退出):', e);
               }
+              resetThemeOnLogout();
               setActivePanel(null);
               setUser(null);
             }}

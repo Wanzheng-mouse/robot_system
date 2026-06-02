@@ -643,20 +643,20 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
 }) => (
   <div className="flex flex-col h-full">
     {/* 1. 顶部 Header(蓝紫渐变) */}
-    <div className="px-6 py-4 border-b border-slate-200/70 dark:border-slate-700/70 bg-gradient-to-br from-indigo-50/60 to-white dark:from-indigo-950/40 dark:to-slate-900 pr-14">
+    <div className="px-6 py-4 border-b border-slate-200/70 dark:border-slate-800 bg-gradient-to-br from-indigo-50/60 to-white dark:from-slate-900 dark:via-slate-950 dark:to-black pr-14">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center">
-          <Info size={18} className="text-indigo-600 dark:text-indigo-400" />
+        <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 flex items-center justify-center">
+          <Info size={18} className="text-indigo-600 dark:text-indigo-300" />
         </div>
         <div>
           <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">关于 IPRIS</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">工业机械臂智能编程系统</p>
+          <p className="text-xs text-slate-500 dark:text-slate-300">工业机械臂智能编程系统</p>
         </div>
       </div>
     </div>
 
     {/* 2. Body(7 区域) */}
-    <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-6">
+    <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 bg-white dark:bg-black">
 
       {/* ① Hero 品牌区(双圈+光晕+IPRIS 大字+版本 pill) */}
       <div className="flex flex-col items-center gap-3 pt-2">
@@ -666,12 +666,12 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
             <Hexagon size={48} strokeWidth={1.5} className="text-white" />
           </div>
         </div>
-        <h2 className="text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tighter italic mt-1">IPRIS</h2>
+        <h2 className="text-3xl font-black text-slate-800 dark:text-white tracking-tighter italic mt-1">IPRIS</h2>
         <div className="flex items-center gap-1.5">
-          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-[10px] font-black text-indigo-700 dark:text-indigo-300 uppercase tracking-wider font-mono">
+          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-[10px] font-black text-indigo-700 dark:text-indigo-200 uppercase tracking-wider font-mono">
             v{appVersion}
           </span>
-          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+          <span className="text-[10px] text-slate-400 dark:text-slate-300 font-mono">
             · {buildDate}
           </span>
         </div>
@@ -686,10 +686,10 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
         ].map(({ icon: Icon, label, color }) => (
           <div
             key={label}
-            className="flex flex-col items-center gap-1.5 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-700/60"
+            className="flex flex-col items-center gap-1.5 p-3 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200/60 dark:border-slate-700"
           >
             <Icon size={20} className={color} />
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            <span className="text-[11px] font-bold text-slate-700 dark:text-white">
               {label}
             </span>
           </div>
@@ -698,7 +698,7 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
 
       {/* ③ 技术栈 badges */}
       <div>
-        <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
+        <p className="text-[10px] font-black text-slate-400 dark:text-slate-300 uppercase tracking-widest mb-2">
           技术栈
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -706,7 +706,7 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
             'Express 5', 'SQLite', 'Three.js', 'framer-motion'].map(t => (
             <span
               key={t}
-              className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60"
+              className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900 text-[10px] font-semibold text-slate-600 dark:text-slate-100 border border-slate-200/60 dark:border-slate-700"
             >
               {t}
             </span>
@@ -715,15 +715,15 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
       </div>
 
       {/* ④ 系统状态 mini */}
-      <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-700/60 space-y-2">
-        <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+      <div className="p-3 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200/60 dark:border-slate-700 space-y-2">
+        <p className="text-[10px] font-black text-slate-400 dark:text-slate-300 uppercase tracking-widest">
           系统状态
         </p>
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <div className="flex items-center gap-2">
             <span className={`w-1.5 h-1.5 rounded-full ${wsConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-            <span className="text-slate-500 dark:text-slate-400">实时连接</span>
-            <span className="ml-auto font-bold text-slate-700 dark:text-slate-200">
+            <span className="text-slate-500 dark:text-slate-300">实时连接</span>
+            <span className="ml-auto font-bold text-slate-700 dark:text-white">
               {wsConnected ? '已连接' : '已断开'}
             </span>
           </div>
@@ -732,15 +732,15 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
               robotConnected === null ? 'bg-slate-400' :
               robotConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
             }`} />
-            <span className="text-slate-500 dark:text-slate-400">机械臂</span>
-            <span className="ml-auto font-bold text-slate-700 dark:text-slate-200">
+            <span className="text-slate-500 dark:text-slate-300">机械臂</span>
+            <span className="ml-auto font-bold text-slate-700 dark:text-white">
               {robotConnected === null ? '检测中' : robotConnected ? '已连接' : '离线'}
             </span>
           </div>
           <div className="flex items-center gap-2 col-span-2">
             <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-            <span className="text-slate-500 dark:text-slate-400">当前用户</span>
-            <span className="ml-auto font-bold text-slate-700 dark:text-slate-200">
+            <span className="text-slate-500 dark:text-slate-300">当前用户</span>
+            <span className="ml-auto font-bold text-slate-700 dark:text-white">
               {ABOUT_ROLE_LABEL_MAP[userRole] || userRole}
             </span>
           </div>
@@ -757,7 +757,7 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
           <button
             key={label}
             type="button"
-            className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-200 transition-colors"
           >
             <Icon size={12} />
             <span>{label}</span>
@@ -766,7 +766,7 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
       </div>
 
       {/* ⑥ 版权(自动年) */}
-      <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center px-4">
+      <p className="text-[10px] text-slate-400 dark:text-slate-300 text-center px-4">
         © {new Date().getFullYear()} IPRIS Robot System · All rights reserved<br />
         智能机器人控制系统 · 集成视觉检测、任务调度与机械臂控制
       </p>

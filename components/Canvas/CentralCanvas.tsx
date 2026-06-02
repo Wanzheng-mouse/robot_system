@@ -70,7 +70,7 @@ const CentralCanvas: React.FC<CentralCanvasProps> = ({ activePanel, onClose, chi
             className="fixed inset-0 z-account-panel flex items-center justify-center p-4 pointer-events-none"
           >
             <div
-              className="relative bg-white rounded-2xl shadow-2xl border border-slate-200/60
+              className="relative bg-white dark:bg-slate-950 rounded-2xl shadow-2xl border border-slate-200/60 dark:border-slate-800
                          w-[720px] max-w-[calc(100vw-32px)]
                          h-[600px] max-h-[calc(100vh-64px)]
                          flex flex-col overflow-hidden pointer-events-auto"
@@ -82,6 +82,7 @@ const CentralCanvas: React.FC<CentralCanvasProps> = ({ activePanel, onClose, chi
                 aria-label="关闭"
                 className="absolute top-3.5 right-3.5 z-elevated p-1.5 rounded-lg
                            text-slate-400 hover:text-slate-700 hover:bg-slate-100
+                           dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800
                            transition-colors"
               >
                 <X size={18} />
