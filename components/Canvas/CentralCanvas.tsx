@@ -7,9 +7,10 @@ import { X } from 'lucide-react';
  *  - messages : 消息中心（4 Tab + 全部已读 + 清空 + 查看全部日志）
  *  - password : 修改密码表单
  *  - logout   : 退出登录二次确认
+ *  - about    : 关于面板（v2.1.0 下拉"关于 IPRIS" 入口新增）
  *  - null     : 画布关闭
  */
-export type CanvasPanelKey = 'messages' | 'password' | 'logout' | null;
+export type CanvasPanelKey = 'messages' | 'password' | 'logout' | 'about' | null;
 
 interface CentralCanvasProps {
   activePanel: CanvasPanelKey;

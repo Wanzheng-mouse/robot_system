@@ -8,7 +8,13 @@ import {
   Cpu,
   Box,
   Thermometer,
-  Key
+  Key,
+  BellOff,
+  Sun,
+  Moon,
+  Info,
+  Package,
+  Wifi
 } from 'lucide-react';
 import { TabKey, Task, User, SystemMode, ConfigSubKey, MonitorSubKey } from './types';
 import Sidebar from './components/Sidebar';
@@ -21,7 +27,7 @@ import LoginView from './components/LoginView';
 import NoticeModal from './components/NoticeModal';
 import { useMessageCenterController } from './components/MessageCenter';
 import CentralCanvas, { type CanvasPanelKey } from './components/Canvas/CentralCanvas';
-import { MessagePanel, PasswordPanel, LogoutConfirmPanel } from './components/Canvas/Panels';
+import { MessagePanel, PasswordPanel, LogoutConfirmPanel, AboutPanel } from './components/Canvas/Panels';
 import { ToastProvider } from './components/Toast';
 
 const tabLabelMap: Record<TabKey, string> = {
@@ -68,12 +74,25 @@ const AppContent: React.FC<AppContentProps> = ({
   setLastReadNotice,
 }) => {
   const [showUserMenu, setShowUserMenu] = useState(false);
-  // 中央画布当前激活面板：null = 关闭 | 'messages' | 'password' | 'logout'
+  // 中央画布当前激活面板：null = 关闭 | 'messages' | 'password' | 'logout' | 'about'
   const [activePanel, setActivePanel] = useState<CanvasPanelKey>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('monitor');
   const [activeConfigSub, setActiveConfigSub] = useState<ConfigSubKey>('param');
   const [activeMonitorSub, setActiveMonitorSub] = useState<MonitorSubKey>('video');
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // v2.1.0:真主题切换(light/dark)+ localStorage 记忆
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const t = localStorage.getItem('ipris-theme');
+      if (t === 'dark' || t === 'light') return t;
+    } catch { /* noop */ }
+    return 'light';
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try { localStorage.setItem('ipris-theme', theme); } catch { /* noop */ }
+  }, [theme]);
   // 消息中心控制（常驻，确保 WS 连接持续 + 未读数实时更新）。
   // 此处调用合法，因为 AppContent 渲染在 <ToastProvider> 子树内，
   // ToastContext 已有值，useToast() 不会再抛 "must be used within ToastProvider"。
@@ -394,7 +413,7 @@ const AppContent: React.FC<AppContentProps> = ({
                   <ChevronDown size={14} className={`text-slate-400 transition-transform duration-300 ${showUserMenu ? 'rotate-180' : ''}`} />
                 </button>
 
-                {/* 下拉菜单 */}
+                {/* 下拉菜单 v2.1.0:5 段结构(Header/主菜单/快捷操作/支持/Footer) + 真主题切换 */}
                 <AnimatePresence>
                   {showUserMenu && (
                     <motion.div
@@ -402,49 +421,147 @@ const AppContent: React.FC<AppContentProps> = ({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -6, scale: 0.98 }}
                       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute right-0 top-full mt-1.5 w-full min-w-[200px] bg-white rounded-xl shadow-lg shadow-slate-200/50 border border-slate-100 overflow-hidden z-dropdown"
+                      className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-32px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl shadow-2xl shadow-slate-300/40 dark:shadow-slate-900/60 border border-slate-200/80 dark:border-slate-700/80 overflow-hidden z-dropdown ring-1 ring-black/[0.02] dark:ring-white/[0.02] max-h-[calc(100vh-80px)] overflow-y-auto"
                     >
-                      <button
-                        onClick={() => {
-                          setShowUserMenu(false);
-                          setActivePanel('messages');
-                        }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
-                      >
-                        <Bell size={15} />
-                        <span>消息中心</span>
-                        {mc.unreadCount > 0 && (
-                          <span className="ml-auto min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
-                            {mc.unreadCount > 99 ? '99+' : mc.unreadCount}
+                      {/* === Header 用户信息区 === */}
+                      <div className="relative px-4 py-3.5 bg-gradient-to-br from-indigo-50/40 dark:from-indigo-950/40 to-white/40 dark:to-slate-900/40 border-b border-slate-200/60 dark:border-slate-700/60">
+                        <div className="flex items-center gap-3">
+                          <div className="relative shrink-0">
+                            <div className="w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold shadow-sm"
+                              style={{ background: user.role === 'admin' ? 'var(--role-admin)' : user.role === 'operator' ? 'var(--role-operator)' : 'var(--role-engineer)' }}
+                            >
+                              {userInitial}
+                            </div>
+                            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 animate-pulse" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{user.displayName}</p>
+                            <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">
+                              {roleLabelMap[user.role] || user.role} · {user.username}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* === 主菜单 === */}
+                      <div className="px-1.5 py-1.5">
+                        <button
+                          onClick={() => { setShowUserMenu(false); setActivePanel('messages'); }}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                        >
+                          <Bell size={16} />
+                          <span className="font-medium">消息中心</span>
+                          {mc.unreadCount > 0 && (
+                            <span className="ml-auto min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+                              {mc.unreadCount > 99 ? '99+' : mc.unreadCount}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => { setShowUserMenu(false); setActivePanel('password'); }}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                        >
+                          <Key size={16} />
+                          <span className="font-medium">修改密码</span>
+                        </button>
+                        <button
+                          onClick={() => { setShowUserMenu(false); setActivePanel('logout'); }}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-300 transition-colors"
+                        >
+                          <LogOut size={16} />
+                          <span className="font-medium">退出登录</span>
+                        </button>
+                      </div>
+
+                      <div className="h-px bg-slate-200/80 dark:bg-slate-700/80 mx-2" />
+
+                      {/* === 快捷操作 === */}
+                      <div className="px-1.5 py-1.5">
+                        <p className="px-3 pt-2 pb-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                          快捷操作
+                        </p>
+                        <button
+                          onClick={() => {
+                            mc.drawerProps.clearAll();
+                            setShowUserMenu(false);
+                          }}
+                          disabled={mc.unreadCount === 0}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <BellOff size={16} />
+                          <span className="font-medium">清空未读消息</span>
+                        </button>
+                        {/* 真主题切换 toggle */}
+                        <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-slate-600 dark:text-slate-300">
+                          {theme === 'light' ? <Sun size={16} /> : <Moon size={16} />}
+                          <span className="font-medium">主题切换</span>
+                          <button
+                            type="button"
+                            onClick={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
+                            aria-label={theme === 'light' ? '切换到暗色' : '切换到亮色'}
+                            className={`ml-auto relative w-9 h-5 rounded-full transition-colors ${
+                              theme === 'dark' ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                                theme === 'dark' ? 'translate-x-[18px]' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="h-px bg-slate-200/80 dark:bg-slate-700/80 mx-2" />
+
+                      {/* === 支持 === */}
+                      <div className="px-1.5 py-1.5">
+                        <p className="px-3 pt-2 pb-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                          支持
+                        </p>
+                        <button
+                          onClick={() => { setShowUserMenu(false); setActivePanel('about'); }}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                        >
+                          <Info size={16} />
+                          <span className="font-medium">关于 IPRIS</span>
+                        </button>
+                      </div>
+
+                      {/* === Footer 应用状态 === */}
+                      <div className="px-4 py-3 border-t border-slate-200/60 dark:border-slate-700/60 bg-slate-50/40 dark:bg-slate-800/40">
+                        <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px]">
+                          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <Package size={11} />
+                            <span>应用版本</span>
+                          </div>
+                          <span className="text-slate-700 dark:text-slate-200 font-semibold font-mono text-right">{NOTICE_VERSION}</span>
+
+                          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <Wifi size={11} />
+                            <span>实时连接</span>
+                          </div>
+                          <span className="flex items-center gap-1.5 justify-end">
+                            <span className={`w-1.5 h-1.5 rounded-full ${mc.drawerProps.wsConnected ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                            <span className="text-slate-700 dark:text-slate-200 font-semibold">
+                              {mc.drawerProps.wsConnected ? '已连接' : '已断开'}
+                            </span>
                           </span>
-                        )}
-                      </button>
 
-                      <div className="h-px bg-slate-100" />
-
-                      <button
-                        onClick={() => {
-                          setShowUserMenu(false);
-                          setActivePanel('password');
-                        }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
-                      >
-                        <Key size={15} />
-                        <span>修改密码</span>
-                      </button>
-
-                      <div className="h-px bg-slate-100" />
-
-                      <button
-                        onClick={() => {
-                          setShowUserMenu(false);
-                          setActivePanel('logout');
-                        }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
-                      >
-                        <LogOut size={15} />
-                        <span>退出登录</span>
-                      </button>
+                          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <Cpu size={11} />
+                            <span>机械臂</span>
+                          </div>
+                          <span className="flex items-center gap-1.5 justify-end">
+                            <span className={`w-1.5 h-1.5 rounded-full ${
+                              robotConnected === null ? 'bg-amber-500' : robotConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`} />
+                            <span className="text-slate-700 dark:text-slate-200 font-semibold">
+                              {robotConnected === null ? '检测中' : robotConnected ? '已连接' : '离线'}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -498,6 +615,9 @@ const AppContent: React.FC<AppContentProps> = ({
             }}
             onClose={() => setActivePanel(null)}
           />
+        )}
+        {activePanel === 'about' && (
+          <AboutPanel onClose={() => setActivePanel(null)} />
         )}
       </CentralCanvas>
     </div>

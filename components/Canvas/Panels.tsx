@@ -1,5 +1,5 @@
 import React, { useState, useId, useRef } from 'react';
-import { Bell, RefreshCw, ArrowRight, Key, LogOut, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Bell, RefreshCw, ArrowRight, Key, LogOut, Eye, EyeOff, Loader2, AlertCircle, Info, Hexagon, BellOff, Package, Wifi, Cpu, Sun, Moon } from 'lucide-react';
 import type { User } from '../../types';
 import { useToast } from '../Toast';
 import { useMessageCenter } from '../../hooks/useMessageCenter';
@@ -608,5 +608,77 @@ const LogoutConfirmPanel: React.FC<LogoutConfirmPanelProps> = ({ userName, onCon
   </div>
 );
 
-export { MessagePanel, PasswordPanel, LogoutConfirmPanel };
-export type { MessagePanelProps, PasswordPanelProps, LogoutConfirmPanelProps };
+// =============================================================================
+// AboutPanel —— 关于面板 (v2.1.0 新增,下拉"关于 IPRIS"入口)
+// =============================================================================
+
+interface AboutPanelProps {
+  onClose: () => void;
+}
+
+const AboutPanel: React.FC<AboutPanelProps> = ({ onClose }) => (
+  <div className="flex flex-col h-full">
+    {/* Header */}
+    <div className="px-6 py-4 border-b border-slate-200/70 dark:border-slate-700/70 bg-gradient-to-br from-indigo-50/60 to-white dark:from-indigo-950/40 dark:to-slate-900 pr-14">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center">
+          <Info size={18} className="text-indigo-600 dark:text-indigo-400" />
+        </div>
+        <div>
+          <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">关于 IPRIS</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">工业机械臂智能编程系统</p>
+        </div>
+      </div>
+    </div>
+
+    {/* Body */}
+    <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center gap-6">
+      {/* Logo 占位 */}
+      <div className="flex flex-col items-center gap-3 pt-4">
+        <div className="w-20 h-20 rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center">
+          <Hexagon size={42} strokeWidth={1.5} className="text-indigo-600 dark:text-indigo-400" />
+        </div>
+        <h2 className="text-2xl font-black text-slate-800 dark:text-slate-100 tracking-tight italic">IPRIS</h2>
+        <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em]">Robot System v2.1.0</p>
+      </div>
+
+      {/* 元数据卡 */}
+      <div className="w-full max-w-sm space-y-2.5">
+        <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">应用版本</span>
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 font-mono">2.1.0</span>
+        </div>
+        <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">构建日期</span>
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 font-mono">2026-06-01</span>
+        </div>
+        <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">技术栈</span>
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">React 18 + Vite + TS</span>
+        </div>
+        <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">后端</span>
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Express + SQLite</span>
+        </div>
+      </div>
+
+      {/* 版权 */}
+      <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center px-4">
+        © 2026 IPRIS Robot System. All rights reserved.<br />
+        智能机器人控制系统 · 集成视觉检测、任务调度与机械臂控制
+      </p>
+
+      {/* 关闭按钮 */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="w-full max-w-sm px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition-colors shadow-sm shadow-indigo-500/20"
+      >
+        关闭
+      </button>
+    </div>
+  </div>
+);
+
+export { MessagePanel, PasswordPanel, LogoutConfirmPanel, AboutPanel };
+export type { MessagePanelProps, PasswordPanelProps, LogoutConfirmPanelProps, AboutPanelProps };

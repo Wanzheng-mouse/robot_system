@@ -184,6 +184,66 @@
 }
 
 /* ============================================
+   暗色主题 v1.1 (v2.1.0 引入)
+   通过 <html class="dark"> 切换,
+   App.tsx::setTheme('dark') 触发
+   ============================================ */
+:root.dark {
+  /* 主品牌色 - 暗色下用更亮的紫 */
+  --primary: #818CF8;
+  --primary-hover: #A5B4FC;
+  --primary-light: #6366F1;
+  --primary-bg: #1E1B4B;
+  --primary-border: #3730A3;
+
+  --accent: #38BDF8;
+  --accent-light: #7DD3FC;
+  --accent-bg: #082F49;
+
+  /* 功能色 - 暗色下饱和度提高 */
+  --success: #34D399;
+  --success-bg: #064E3B;
+  --success-border: #065F46;
+  --warning: #FBBF24;
+  --warning-bg: #451A03;
+  --warning-border: #78350F;
+  --danger: #F87171;
+  --danger-bg: #450A0A;
+  --danger-border: #7F1D1D;
+
+  /* 背景色 - 暗色下深色灰 */
+  --bg: #0F172A;
+  --surface: #1E293B;
+  --surface-hover: #334155;
+
+  /* 文字色 - 暗色下浅色 */
+  --text: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-inverse: #0F172A;
+
+  /* 边框色 - 暗色下深灰 */
+  --border: #334155;
+  --border-strong: #475569;
+  --border-focus: #818CF8;
+
+  /* 阴影色 - 暗色下更深 */
+  --shadow-color: rgba(0, 0, 0, 0.4);
+  --shadow-color-strong: rgba(0, 0, 0, 0.6);
+
+  /* 角色语义色 - 暗色下提亮 */
+  --role-admin: #818CF8;
+  --role-admin-bg: #1E1B4B;
+  --role-admin-border: #3730A3;
+  --role-operator: #34D399;
+  --role-operator-bg: #064E3B;
+  --role-operator-border: #065F46;
+  --role-engineer: #FBBF24;
+  --role-engineer-bg: #451A03;
+  --role-engineer-border: #78350F;
+}
+
+/* ============================================
    全局基础样式
    ============================================ */
 *, *::before, *::after {

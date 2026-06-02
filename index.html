@@ -5,10 +5,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IPRIS机械臂抓取系统平台</title>
+  <!-- v2.1.0:暗色主题防闪烁(在 React 加载前同步设置 html.dark) -->
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('ipris-theme');
+        if (t === 'dark' || (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { /* noop */ }
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // Tailwind CDN 模式：扩展 z-index 语义化类名（对应 index.css 的 --z-* 变量）
+    // v2.1.0:darkMode: 'class' 启用暗色 class 切换
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           zIndex: {
@@ -73,7 +86,7 @@
 </script>
 <link rel="stylesheet" href="/index.css">
 </head>
-<body class="bg-white text-slate-900">
+<body class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
   <div id="root"></div>
   <script type="module" src="/index.tsx"></script>
 </body>
