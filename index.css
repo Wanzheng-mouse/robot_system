@@ -108,8 +108,10 @@
   --transition-slow: 300ms ease;
 
   /* ============================================
-     Z-Index 层级体系 v2.3.0 (14 级语义化)
+     Z-Index 层级体系 v2.3.1 (15 级语义化)
      规则:1-100 应用内,500=Toast,1000=System
+     调整记录(v2.3.1):新增 overlay-content(78)层级,让 popover 穿透 scrim
+              修复"溯源记录日期下拉被算法 scrim 遮"问题
      调整记录(v2.3.0):新增 user-menu(90)层级,让 header 持久可访问
               高于算法侧拉栏(80),低于模态(100)
               三组件层级(0/20/80)维持不变
@@ -126,6 +128,10 @@
   --z-popover: 60;          /* 图表 tooltip / hover card(新增) */
   --z-side-drawer: 70;      /* 侧边抽屉(LogView,原 --z-drawer 重命名) */
   --z-overlay-scrim: 75;    /* 算法模块遮罩(新增,与 drawer 分离) */
+  --z-overlay-content: 78;  /* 穿透 backdrop 的浮层(新增 v2.3.1)
+                               - 高于 scrim(75):非 overlay 浮层不被 backdrop 遮
+                               - 低于 drawer(80):drawer 仍是焦点
+                               - 用途:溯源记录日期下拉等需要"高于 backdrop 但低于 drawer"的浮层 */
   --z-overlay-drawer: 80;   /* 算法模块抽屉面板 */
   --z-user-menu: 90;        /* 持久可访问的账户下拉(新增 v2.3.0)
                                - 高于算法侧拉栏(80):算法抽屉展开时头像仍可点击

@@ -1354,7 +1354,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 </div>
              </div>
 
-             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-elevated">
+             {/* v2.3.1:去掉 z-elevated 释放 stacking context,让 popover 跳出到 MonitorView 根上下文,避免被 scrim(z=75)遮 */}
+             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative">
                 <div className="flex flex-col items-start mr-2">
                    <span className="text-[10px] font-black text-slate-300 uppercase leading-none mb-1 tracking-[0.2em]">History</span>
                    <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
@@ -1380,7 +1381,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.15 }}
-                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-dropdown overflow-hidden min-w-[86px]"
+                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-overlay-content overflow-hidden min-w-[86px]"
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
                             {activeDates.length === 0 ? (

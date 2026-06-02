@@ -359,6 +359,7 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 | `z-popover` | 60 | 图表 tooltip | Recharts Tooltip wrapper（v2.2.0 新增） |
 | `z-side-drawer` | 70 | 侧边抽屉 | LogView 抽屉（**原 `z-drawer`，v2.2.0 重命名**） |
 | `z-overlay-scrim` | 75 | 算法模块遮罩 | 算法模块展开后的全屏遮罩（v2.2.0 新增，与 drawer 分离） |
+| **`z-overlay-content`** | **78** | **穿透 backdrop 的浮层** | **溯源记录日期下拉（v2.3.1 新增,让 popover 高于 scrim 但低于 drawer）** |
 | `z-overlay-drawer` | 80 | 侧边抽屉面板 | 算法模块抽屉面板 |
 | **`z-user-menu`** | **90** | **持久可访问的账户下拉** | **`<header>`（v2.3.0 新增，让头像按钮在算法抽屉展开时仍可点击）** |
 | `z-modal` | 100 | 模态弹窗 | NoticeModal、AlgorithmTrainingPanel 全屏、结果放大、AlgorithmTrainingPanel 二次确认 |
@@ -376,11 +377,20 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 | `z-user-menu` (90) > `z-overlay-drawer` (80) | ✅ 头像按钮 > 算法抽屉 | **v2.3.0 修复**：算法抽屉展开时，头像按钮仍可点击（切换主题/查看关于/退出登录） |
 | `z-modal` (100) > `z-user-menu` (90) | ✅ 模态 > 头像 | 模态弹出时（公告/改密/确认框）仍能正确覆盖 header |
 | `z-account-panel` (150) > `z-user-menu` (90) | ✅ 画布 > 头像 | 画布打开时正确覆盖 header（账户画布是当前焦点） |
+| `z-overlay-content` (78) > `z-overlay-scrim` (75) | ✅ 浮层 > backdrop | **v2.3.1 修复**：溯源记录日期下拉不再被算法 scrim 遮（浮层穿透 backdrop） |
+| `z-overlay-drawer` (80) > `z-overlay-content` (78) | ✅ drawer > 浮层 | drawer 仍是焦点，浮层被 drawer 正确覆盖（若重叠） |
+| `z-user-menu` (90) > `z-overlay-content` (78) | ✅ header > 浮层 | 用户下拉 > 所有非 drawer 浮层 |
 | `z-sticky` (40) > `z-floating-rail` (30) | ✅ 折叠按钮 < header | **v2.2.0 修复**：算法模块折叠按钮不再遮挡用户菜单 |
 
 **为什么新增 z-account-panel 而不直接用 z-modal**：
 - z-modal 语义为"模态弹窗"，未来 toast 仍需覆盖画布（如画布内操作触发的成功提示）
 - 新层级让画布的优先级清晰可控，与消息中心 v1.x 时代"被 z-side-drawer(70) 困在右上角"的问题彻底切割
+
+**v2.3.1 关键变更**：
+- 新增 `z-overlay-content: 78` 解决"popover 被 scrim 遮"问题
+- 溯源记录 wrapper 去掉 `z-elevated`（释放 popover 出 stacking context）
+- 溯源记录 popover 改用 `z-overlay-content`（从 z=50 升到 78）
+- 关键修复：打开算法侧拉栏后，溯源记录日期下拉完全可见（不被 scrim 暗化）
 
 **v2.3.0 关键变更**：
 - 新增 `z-user-menu: 90` 让 header 在算法抽屉展开时仍可访问
