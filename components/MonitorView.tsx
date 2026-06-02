@@ -1354,7 +1354,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 </div>
              </div>
 
-             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-dropdown">
+             <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative z-elevated">
                 <div className="flex flex-col items-start mr-2">
                    <span className="text-[10px] font-black text-slate-300 uppercase leading-none mb-1 tracking-[0.2em]">History</span>
                    <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
