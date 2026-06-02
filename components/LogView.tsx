@@ -87,7 +87,8 @@ const CHART_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
   marginBottom: 4,
   fontWeight: 700
 };
-const CHART_TOOLTIP_WRAPPER_STYLE: React.CSSProperties = { outline: 'none', zIndex: 50 };
+// v2.2.0:Recharts tooltip 走 z-popover (60) token(wrapperStyle 必须是 React.CSSProperties)
+const CHART_TOOLTIP_WRAPPER_STYLE: React.CSSProperties = { outline: 'none', zIndex: 60 };
 
 // ============================================================================
 // 通用小组件
@@ -545,7 +546,7 @@ const DetailDrawer: React.FC<{ log: LogEntry | null; onClose: () => void; onCopy
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/30 z-drawer"
+            className="fixed inset-0 bg-black/30 z-side-drawer"
             onClick={onClose}
             aria-label="关闭详情"
           />
@@ -554,7 +555,7 @@ const DetailDrawer: React.FC<{ log: LogEntry | null; onClose: () => void; onCopy
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 220 }}
-            className="fixed right-0 top-0 bottom-0 w-[480px] max-w-[92vw] bg-slate-900 border-l border-slate-700 shadow-2xl z-drawer flex flex-col"
+            className="fixed right-0 top-0 bottom-0 w-[480px] max-w-[92vw] bg-slate-900 border-l border-slate-700 shadow-2xl z-side-drawer flex flex-col"
             role="dialog"
             aria-label="日志详情"
           >

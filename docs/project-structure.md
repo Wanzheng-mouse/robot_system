@@ -40,7 +40,7 @@ robot_system/                    # 项目根目录
 │   ├── AlgorithmTrainingPanel.tsx  # 算法训练流水线面板
 │   │
 │   └── Canvas/                # 中央画布（用户菜单统一弹层）★
-│       ├── CentralCanvas.tsx  #   统一画布壳（背景/ESC/X/z-canvas）
+│       ├── CentralCanvas.tsx  #   统一画布壳（背景/ESC/X/z-account-panel）
 │       └── Panels.tsx         #   3 个面板（消息中心/改密/退出登录）
 │
 ├── hooks/                      # ✅ React 自定义 Hooks

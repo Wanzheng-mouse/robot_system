@@ -26,7 +26,7 @@ interface CentralCanvasProps {
  *  2) 提供固定尺寸的居中容器（720×600，内部内容自行滚动）
  *  3) 自管 ESC 关闭
  *  4) 提供右上角统一 X 按钮
- *  5) 统一 z-canvas (150) 层级
+ *  5) 统一 z-account-panel (150) 层级
  *
  * 设计意图：用户菜单项（消息中心 / 修改密码 / 退出登录）共用同一画布壳，
  * 任何新增账户类功能只需新增一个 Panel 组件，无需再造 modal 容器。
@@ -53,7 +53,7 @@ const CentralCanvas: React.FC<CentralCanvasProps> = ({ activePanel, onClose, chi
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-canvas"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-account-panel"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -67,7 +67,7 @@ const CentralCanvas: React.FC<CentralCanvasProps> = ({ activePanel, onClose, chi
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-0 z-canvas flex items-center justify-center p-4 pointer-events-none"
+            className="fixed inset-0 z-account-panel flex items-center justify-center p-4 pointer-events-none"
           >
             <div
               className="relative bg-white rounded-2xl shadow-2xl border border-slate-200/60
@@ -80,7 +80,7 @@ const CentralCanvas: React.FC<CentralCanvasProps> = ({ activePanel, onClose, chi
               <button
                 onClick={onClose}
                 aria-label="关闭"
-                className="absolute top-3.5 right-3.5 z-20 p-1.5 rounded-lg
+                className="absolute top-3.5 right-3.5 z-elevated p-1.5 rounded-lg
                            text-slate-400 hover:text-slate-700 hover:bg-slate-100
                            transition-colors"
               >

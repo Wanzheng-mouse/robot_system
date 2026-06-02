@@ -344,35 +344,45 @@ App 顶层 ESC effect 仍保留，**仅**处理 `showUserMenu`（用户菜单 z-
 
 ---
 
-## 八、z-canvas 层级（与 message-center.md 同步）
+## 八、z-account-panel 层级（v2.2.0，与 message-center.md 同步）
 
-完整 z-index 速查表（11 级）：
+完整 z-index 速查表（13 级，v2.2.0 重构）：
 
 | 语义类 | 数值 | 用途 | 实际组件示例 |
 |---|---|---|---|
 | `z-base` | 1 | 普通内容 | 视频流本身 |
-| `z-decor` | 5 | 视频角标/装饰条 | MonitorView 视频四角的圆弧装饰 |
-| `z-elevated` | 10 | 视频上方标题条 + 模块内 stacking | 视频"全局相机"标题、LoginView 卡片、TeachView 顶部光条 |
-| `z-sticky` | 20 | Sticky header | `<header className="... sticky top-0 z-sticky">` |
-| `z-dropdown` | 40 | 下拉浮层 | 用户菜单、相机选择器、日期下拉、算法 History |
-| `z-drawer` | 60 | 抽屉 | LogView 抽屉（**消息中心 v2.0.0 起迁出此层**） |
-| `z-overlay-drawer` | 80 | 侧边抽屉 + 遮罩 | 算法模块抽屉 + 遮罩 |
+| `z-decor` | 10 | 视频角标/装饰条 | MonitorView 视频四角的圆弧装饰 |
+| `z-elevated` | 20 | 视频上方标题条 + 模块内 stacking | 视频"全局相机"标题、LoginView 卡片、TeachView 顶部光条、画布 X 按钮 |
+| `z-floating-rail` | 30 | 折叠态悬浮按钮 | **算法模块折叠按钮**（v2.2.0 新增，修复遮挡用户菜单） |
+| `z-sticky` | 40 | Sticky header | `<header className="... sticky top-0 z-sticky isolate">` |
+| `z-dropdown` | 50 | 下拉浮层 | 用户菜单、相机选择器、日期下拉、算法 History |
+| `z-popover` | 60 | 图表 tooltip | Recharts Tooltip wrapper（v2.2.0 新增） |
+| `z-side-drawer` | 70 | 侧边抽屉 | LogView 抽屉（**原 `z-drawer`，v2.2.0 重命名**） |
+| `z-overlay-scrim` | 75 | 算法模块遮罩 | 算法模块展开后的全屏遮罩（v2.2.0 新增，与 drawer 分离） |
+| `z-overlay-drawer` | 80 | 侧边抽屉面板 | 算法模块抽屉面板 |
 | `z-modal` | 100 | 模态弹窗 | NoticeModal、AlgorithmTrainingPanel 全屏、结果放大、AlgorithmTrainingPanel 二次确认 |
-| **`z-canvas`** | **150** | **中央画布** | **`<CentralCanvas>` + 消息中心 / 改密 / 退出登录（v1.0.0 新增）** |
-| `z-toast` | 200 | 全局 Toast | `<ToastProvider>` 根容器 |
-| `z-system` | 300 | 全屏任务 modal | 手动选目标全屏 modal |
+| **`z-account-panel`** | **150** | **中央画布** | **`<CentralCanvas>` + 消息中心 / 改密 / 退出登录（v1.0.0 新增，v2.2.0 重命名自 `z-canvas`）** |
+| `z-toast` | 500 | 全局 Toast | `<ToastProvider>` 根容器 |
+| `z-system` | 1000 | 全屏任务 modal | 手动选目标全屏 modal |
 
-**z-canvas 设计意图**：
+**z-account-panel 设计意图**：
 
 | 关系 | 数值 | 含义 |
 |---|---|---|
-| `z-canvas` (150) > `z-modal` (100) | ✅ 画布 > 系统通知 | **用户主动操作 > 系统通知**——画布打开时若公告弹出，公告被画布遮挡（设计意图：用户当前在做"账户操作"，公告应让位） |
-| `z-toast` (200) > `z-canvas` (150) | ✅ Toast > 画布 | **操作反馈 > 任何弹层**——画布内表单提交成功时弹 Toast，Toast 仍能正确覆盖画布 |
-| `z-canvas` (150) > `z-drawer` (60) | ✅ 画布 > 侧边抽屉 | 画布打开时 LogView 抽屉自动被遮挡（正确：模态画布是当前焦点） |
+| `z-account-panel` (150) > `z-modal` (100) | ✅ 画布 > 系统通知 | **用户主动操作 > 系统通知**——画布打开时若公告弹出，公告被画布遮挡（设计意图：用户当前在做"账户操作"，公告应让位） |
+| `z-toast` (500) > `z-account-panel` (150) | ✅ Toast > 画布 | **操作反馈 > 任何弹层**——画布内表单提交成功时弹 Toast，Toast 仍能正确覆盖画布 |
+| `z-account-panel` (150) > `z-side-drawer` (70) | ✅ 画布 > 侧边抽屉 | 画布打开时 LogView 抽屉自动被遮挡（正确：模态画布是当前焦点） |
+| `z-sticky` (40) > `z-floating-rail` (30) | ✅ 折叠按钮 < header | **v2.2.0 修复**：算法模块折叠按钮不再遮挡用户菜单 |
 
-**为什么新增 z-canvas 而不直接用 z-modal**：
+**为什么新增 z-account-panel 而不直接用 z-modal**：
 - z-modal 语义为"模态弹窗"，未来 toast 仍需覆盖画布（如画布内操作触发的成功提示）
-- 新层级让画布的优先级清晰可控，与消息中心 v1.x 时代"被 z-drawer(60) 困在右上角"的问题彻底切割
+- 新层级让画布的优先级清晰可控，与消息中心 v1.x 时代"被 z-side-drawer(70) 困在右上角"的问题彻底切割
+
+**v2.2.0 关键变更**：
+- 旧 `z-canvas` → 新 `z-account-panel`(语义化重命名,值仍 150)
+- 旧 `z-drawer` → 新 `z-side-drawer`(语义化重命名,值 60→70)
+- 新增 `z-floating-rail:30` 修复"算法模块折叠按钮盖住用户菜单"问题
+- 数值 rebase 让相邻两层至少有 10 插入空间(toast 200→500、system 300→1000)
 
 ---
 

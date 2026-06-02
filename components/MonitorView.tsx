@@ -1578,7 +1578,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       )}
       </div>
 
-      <div className="fixed top-0 right-0 h-full z-overlay-drawer pointer-events-none">
+      <div className="fixed top-0 right-0 h-full pointer-events-none">
         <AnimatePresence>
           {!isDrawerOpen && userRole !== 'operator' ? (
             <motion.button
@@ -1586,7 +1586,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 20, opacity: 0 }}
               onClick={() => setIsDrawerOpen(true)}
-              className="absolute top-1/2 -translate-y-1/2 right-0 w-12 h-56 bg-[#0F172A] text-white rounded-l-[3rem] flex flex-col items-center justify-center border-l-4 border-indigo-500 shadow-2xl pointer-events-auto hover:w-16 transition-all group"
+              className="absolute top-1/2 -translate-y-1/2 right-0 w-12 h-56 bg-[#0F172A] text-white rounded-l-[3rem] flex flex-col items-center justify-center border-l-4 border-indigo-500 shadow-2xl pointer-events-auto hover:w-16 transition-all group z-floating-rail"
             >
               <ChevronLeft size={24} className="mb-4 group-hover:-translate-x-1 transition-transform" />
               <span className="[writing-mode:vertical-lr] text-xs font-black uppercase tracking-[0.6em] opacity-40">算法模块</span>
@@ -1602,7 +1602,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsDrawerOpen(false)}
-                className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm pointer-events-auto z-overlay-drawer"
+                className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm pointer-events-auto z-overlay-scrim"
               />
               <motion.div
                 initial={{ x: '100%' }}
@@ -2115,7 +2115,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   {/* 检测框覆盖层 - 使用SVG polygon绘制OBB旋转框 */}
                   <svg
                     className="absolute inset-0 w-full h-full pointer-events-none"
-                    style={{ zIndex: 10 }}
+                    style={{ zIndex: 20 /* v2.2.0:z-elevated token */ }}
                   >
                     {manualDetections.map((det, idx) => {
                       const pts = getDetectionPolygon(det);
