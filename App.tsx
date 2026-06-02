@@ -432,11 +432,11 @@ const AppContent: React.FC<AppContentProps> = ({
                             >
                               {userInitial}
                             </div>
-                            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 animate-pulse" />
+                            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 animate-pulse" aria-label="在线" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{user.displayName}</p>
-                            <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">
+                            {/* v2.2.0:去 displayName(与父节点头像按钮重复),只保留 role·username 单行 */}
+                            <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest truncate">
                               {roleLabelMap[user.role] || user.role} · {user.username}
                             </p>
                           </div>
@@ -499,14 +499,16 @@ const AppContent: React.FC<AppContentProps> = ({
                             type="button"
                             onClick={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
                             aria-label={theme === 'light' ? '切换到暗色' : '切换到亮色'}
-                            className={`ml-auto relative w-9 h-5 rounded-full transition-colors ${
+                            aria-pressed={theme === 'dark'}
+                            className={`ml-auto relative w-9 h-5 rounded-full transition-colors duration-200 ${
                               theme === 'dark' ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           >
+                            {/* v2.2.0:flex 居中 + left 动画(整数像素)+ ring 描边,消除水平视觉偏移 */}
                             <span
-                              className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
-                                theme === 'dark' ? 'translate-x-[18px]' : 'translate-x-0.5'
-                              }`}
+                              className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white shadow-sm
+                                          ring-1 ring-black/5 transition-[left] duration-200 ease-out
+                                          ${theme === 'dark' ? 'left-[18px]' : 'left-0.5'}`}
                             />
                           </button>
                         </div>
