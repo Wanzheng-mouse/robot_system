@@ -184,6 +184,7 @@ async function startServer() {
   }));
 
   // API Routes
+  app.use('/api/user', userRoutes);
   app.use('/api', userRoutes);
   app.use('/api', detectionRoutes);
   app.use('/api', systemRoutes);

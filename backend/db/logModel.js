@@ -757,6 +757,54 @@ export const getAllResults = () => {
 };
 
 /**
+ * 获取某日算法历史结果（兼容 /api/results?date=YYYY-MM-DD）
+ */
+export const getResultsByDate = (date) => {
+  return new Promise((resolve, reject) => {
+    const day = date || getBeijingTimestamp().slice(0, 10);
+    const sql = `
+      SELECT
+        id,
+        algo_mode   as mode,
+        algo_result as result,
+        algo_metric as metric,
+        algo_image  as img,
+        timestamp
+      FROM system_logs
+      WHERE event_type = 'algorithm'
+        AND algo_mode IS NOT NULL
+        AND algo_mode != ''
+        AND substr(timestamp, 1, 10) = ?
+      ORDER BY timestamp DESC
+    `;
+    db.all(sql, [day], (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+};
+
+/**
+ * 获取存在算法历史结果的日期列表（兼容 /api/results/dates）
+ */
+export const getDatesWithResults = () => {
+  return new Promise((resolve, reject) => {
+    const sql = `
+      SELECT DISTINCT substr(timestamp, 1, 10) as date
+      FROM system_logs
+      WHERE event_type = 'algorithm'
+        AND algo_mode IS NOT NULL
+        AND algo_mode != ''
+      ORDER BY date DESC
+    `;
+    db.all(sql, [], (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows.map((row) => row.date));
+    });
+  });
+};
+
+/**
  * 清空日志（兼容旧接口）
  */
 export const clearLogs = clear;
