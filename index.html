@@ -18,8 +18,9 @@
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    // Tailwind CDN 模式：扩展 z-index 语义化类名（对应 index.css 的 --z-* 变量）
-    // v2.1.0:darkMode: 'class' 启用暗色 class 切换
+    // Tailwind CDN 模式:扩展 z-index 语义化类名(对应 index.css 的 --z-* 变量)
+    // v2.2.0:13 级语义化体系,新增 floating-rail/popover/overlay-scrim,
+    //         重命名 drawer→side-drawer, canvas→account-panel
     tailwind.config = {
       darkMode: 'class',
       theme: {
@@ -28,12 +29,15 @@
             base: 'var(--z-base)',
             decor: 'var(--z-decor)',
             elevated: 'var(--z-elevated)',
+            'floating-rail': 'var(--z-floating-rail)',
             sticky: 'var(--z-sticky)',
             dropdown: 'var(--z-dropdown)',
-            drawer: 'var(--z-drawer)',
+            popover: 'var(--z-popover)',
+            'side-drawer': 'var(--z-side-drawer)',
+            'overlay-scrim': 'var(--z-overlay-scrim)',
             'overlay-drawer': 'var(--z-overlay-drawer)',
             modal: 'var(--z-modal)',
-            canvas: 'var(--z-canvas)',
+            'account-panel': 'var(--z-account-panel)',
             toast: 'var(--z-toast)',
             system: 'var(--z-system)',
           }

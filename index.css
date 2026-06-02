@@ -108,19 +108,26 @@
   --transition-slow: 300ms ease;
 
   /* ============================================
-     Z-Index 层级体系（10 级语义化）
+     Z-Index 层级体系 v2.2.0 (13 级语义化)
+     规则:1-100 应用内,500=Toast,1000=System
+     调整记录:新增 floating-rail/popover/overlay-scrim
+              重命名 drawer→side-drawer, canvas→account-panel
+              数值 rebase 让相邻两层至少有 10 插入空间
      ============================================ */
-  --z-base: 1;              /* 普通内容 */
-  --z-decor: 5;             /* 视频角标/装饰条 */
-  --z-elevated: 10;         /* 视频上方标题条 */
-  --z-sticky: 20;           /* Sticky header */
-  --z-dropdown: 40;         /* 下拉浮层（用户菜单、相机选择器、日期下拉） */
-  --z-drawer: 60;           /* 抽屉（消息中心、LogView） */
-  --z-overlay-drawer: 80;   /* 侧边抽屉（算法模块）+ 遮罩 */
-  --z-modal: 100;           /* 模态弹窗（公告、改密、训练面板、结果放大） */
-  --z-canvas: 150;          /* 中央画布（用户菜单统一弹层：消息中心/改密/退出登录） */
-  --z-toast: 200;           /* 全局 Toast */
-  --z-system: 300;          /* 全屏任务相关 modal（手动选目标） */
+  --z-base: 1;              /* 普通内容(非定位元素默认值) */
+  --z-decor: 10;            /* 视频角标/装饰条 */
+  --z-elevated: 20;         /* 视频上方标题条 / 画布内 X 按钮 */
+  --z-floating-rail: 30;    /* 折叠态悬浮按钮(算法模块折叠态,新增) */
+  --z-sticky: 40;           /* Sticky header / 持久顶部栏 */
+  --z-dropdown: 50;         /* 下拉浮层(用户菜单、相机选择器、日期下拉) */
+  --z-popover: 60;          /* 图表 tooltip / hover card(新增) */
+  --z-side-drawer: 70;      /* 侧边抽屉(LogView,原 --z-drawer 重命名) */
+  --z-overlay-scrim: 75;    /* 算法模块遮罩(新增,与 drawer 分离) */
+  --z-overlay-drawer: 80;   /* 算法模块抽屉面板 */
+  --z-modal: 100;           /* 模态弹窗(公告、改密、训练面板、结果放大) */
+  --z-account-panel: 150;   /* 用户菜单统一弹层(原 --z-canvas 重命名) */
+  --z-toast: 500;           /* 全局 Toast(永远压倒应用内弹层) */
+  --z-system: 1000;         /* 全屏任务 modal(手动选目标,最高优先级) */
 
   /* ============================================
      相机语义色
