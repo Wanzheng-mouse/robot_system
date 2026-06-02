@@ -95,7 +95,8 @@ const CameraStream: React.FC<CameraStreamProps> = ({
     cleanupDataUrl();
 
     // 根据相机类型构建 WebSocket URL
-    let wsUrl = `ws://localhost:3000/ws/camera?id=${cameraIndex}&type=${cameraType}`;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let wsUrl = `${protocol}//${window.location.host}/ws/camera?id=${cameraIndex}&type=${cameraType}`;
     if (cameraType === 'realsense' && serial) {
       wsUrl += `&serial=${serial}&stream=${streamType}`;
     }

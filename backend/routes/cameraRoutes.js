@@ -9,6 +9,49 @@ const __dirname = dirname(__filename);
 
 const router = Router();
 
+function parseCameraListOutput(output) {
+  const text = output.trim();
+  const jsonStart = text.indexOf('{"cameras"');
+
+  if (jsonStart === -1) {
+    throw new Error(`Camera JSON not found in output: ${text.slice(0, 200)}`);
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = jsonStart; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+
+    if (char === '\\') {
+      escaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (inString) continue;
+
+    if (char === '{') depth += 1;
+    if (char === '}') depth -= 1;
+
+    if (depth === 0) {
+      return JSON.parse(text.slice(jsonStart, i + 1));
+    }
+  }
+
+  throw new Error(`Incomplete camera JSON output: ${text.slice(jsonStart, jsonStart + 200)}`);
+}
+
 /**
  * GET /api/cameras
  * 获取系统可用相机列表（通过 OpenCV 枚举）
@@ -38,7 +81,7 @@ router.get('/cameras', async (req, res) => {
           stdout += data.toString();
           // Try to parse incrementally if we get complete JSON
           try {
-            const parsed = JSON.parse(stdout.trim());
+            parseCameraListOutput(stdout);
             resolved = true;
             clearTimeout(timeout);
             resolve(stdout);
@@ -67,7 +110,7 @@ router.get('/cameras', async (req, res) => {
       });
     });
 
-    const result = JSON.parse(output.trim());
+    const result = parseCameraListOutput(output);
     // 转换相机列表格式，添加类型信息
     const cameras = (result.cameras || []).map(cam => ({
       index: cam[0],

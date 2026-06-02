@@ -17,7 +17,16 @@ class LogService {
    * @param {import('http').Server} server - HTTP 服务器实例
    */
   init(server) {
-    this.wss = new WebSocketServer({ server, path: '/ws/logs' });
+    this.wss = new WebSocketServer({ noServer: true });
+
+    server.on('upgrade', (req, socket, head) => {
+      const url = new URL(req.url || '', 'http://localhost');
+      if (url.pathname !== '/ws/logs') return;
+
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        this.wss.emit('connection', ws, req);
+      });
+    });
 
     this.wss.on('connection', (ws, req) => {
       const url = new URL(req.url || '', 'http://localhost');

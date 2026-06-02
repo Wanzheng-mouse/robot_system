@@ -22,7 +22,16 @@ class CameraService {
   private cameraStreams: Map<string, CameraStream> = new Map();
 
   public init(server: any) {
-    this.wss = new WebSocketServer({ server });
+    this.wss = new WebSocketServer({ noServer: true });
+
+    server.on('upgrade', (req: any, socket: any, head: any) => {
+      const url = new URL(req.url || '', 'http://localhost');
+      if (url.pathname !== '/ws/camera') return;
+
+      this.wss?.handleUpgrade(req, socket, head, (ws) => {
+        this.wss?.emit('connection', ws, req);
+      });
+    });
 
     this.wss.on('connection', (ws: WebSocket, req) => {
       const url = new URL(req.url || '', 'http://localhost');
