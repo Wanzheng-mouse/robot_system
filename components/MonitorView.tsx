@@ -1102,7 +1102,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               </div>
 
               <div className="flex-1 flex flex-col gap-6 overflow-y-auto p-6">
-                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-slate-950/50 flex flex-col gap-6 relative overflow-hidden group shrink-0 min-h-[400px]">
+                {/* 右侧算法模块抽屉展开后，左侧示教器只是背景配置卡片，需要和其他背景内容一起降亮虚化，避免被误认为当前操作焦点。 */}
+                <div className={`bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-slate-950/50 flex flex-col gap-6 relative overflow-hidden group shrink-0 min-h-[400px] transition-all duration-300 ${
+                  isDrawerOpen ? 'opacity-35 grayscale blur-[2px]' : ''
+                }`}>
                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-16 -mt-16" />
 
                    <div className="flex items-center justify-between relative z-elevated">

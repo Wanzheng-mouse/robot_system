@@ -182,6 +182,13 @@ export const useMonitorLogic = (username?: string) => {
         // 包含"成功"的都算成功（如"成功"、"成功(手动)"等）
         const isSuccess = record.result && record.result.startsWith('成功');
         const status = isSuccess ? 'completed' as const : 'failed' as const;
+        const imageSource = typeof record.img_base64 === 'string' ? record.img_base64.trim() : '';
+        // 历史算法结果可能没有 img_base64，先归一化为空字符串再判断前缀，避免抽屉展开重渲染时空值调用 startsWith 崩溃。
+        const displayImage = imageSource
+          ? (imageSource.startsWith('data:') || imageSource.startsWith('http')
+            ? imageSource
+            : `data:image/jpeg;base64,${imageSource}`)
+          : `https://picsum.photos/seed/ipris-history-${i}/400/300?grayscale`;
 
         return {
           id: record.id,
@@ -194,9 +201,7 @@ export const useMonitorLogic = (username?: string) => {
             const bjDate = new Date(utcDate.getTime() + 8 * 3600000);
             return bjDate.toISOString().substring(11, 19);
           })() : '--:--:--',
-          img: record.img_base64.startsWith('data:')
-            ? record.img_base64
-            : `data:image/jpeg;base64,${record.img_base64}`,
+          img: displayImage,
           status
         };
       }
