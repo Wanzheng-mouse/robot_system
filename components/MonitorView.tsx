@@ -34,7 +34,8 @@ import {
   PauseCircle,
   Video,
   LayoutDashboard,
-  Camera
+  Camera,
+  RotateCcw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Task, RoleType, SystemMode } from '../types';
@@ -101,8 +102,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     joints,
     subModes,
     selectedDate,
+    selectedHistoryTime,
     activeDates,
-    setSelectedDate,
+    historyTimeOptions,
+    isHistoryLoading,
+    loadHistoryDate,
+    loadHistoryTime,
+    resetHistoryView,
+    isHistoryDefault,
     handleModeChange,
     handleStartSystem,
     selectedDetectionModel,
@@ -132,6 +139,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     receivedData: any;
     timestamp: string;
   } | null>(null);
+
+  const formatHistoryTime = (timestamp: string) => timestamp.replace(/-/g, '/').replace(' ', ' ');
+  const historyTriggerLabel = selectedHistoryTime
+    ? formatHistoryTime(selectedHistoryTime)
+    : selectedDate.replace(/-/g, '/');
 
   // 相机自动检测相关状态
   interface CameraDevice {
@@ -1366,17 +1378,17 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 
                 <div className="flex items-center gap-3 relative">
                   <div className="relative inline-block">
-                    <span className="text-[10px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Days</span>
+                    <span className="text-[10px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Time</span>
                     <button
                       onClick={() => setIsHistoryPanelOpen(!isHistoryPanelOpen)}
-                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100"
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100 min-w-[116px] justify-between"
                     >
                       <Calendar size={9} />
-                      <span>{selectedDate.split('-').slice(1).join('/')}</span>
+                      <span>{historyTriggerLabel}</span>
                       <ChevronDown size={8} className={`transition-transform duration-200 ${isHistoryPanelOpen ? 'rotate-180' : ''}`} />
                     </button>
 
-                    {/* 日期下拉列表 - 与Active_Days按钮左边缘对齐 */}
+                    {/* 历史时间下拉列表 - 与Active_Time按钮左边缘对齐 */}
                     <AnimatePresence>
                       {isHistoryPanelOpen && (
                         <motion.div
@@ -1384,17 +1396,37 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.15 }}
-                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-overlay-content overflow-hidden min-w-[86px]"
+                          className="absolute top-[calc(100%+8px)] left-0 bg-white rounded-xl border border-slate-200 shadow-xl shadow-slate-200/50 z-overlay-content overflow-hidden min-w-[146px]"
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
-                            {activeDates.length === 0 ? (
-                              <div className="px-2 py-3 text-center text-[10px] text-slate-300 font-bold">暂无历史日期</div>
+                            {isHistoryLoading ? (
+                              <div className="px-2 py-3 text-center text-[10px] text-rose-300 font-bold">正在加载时间...</div>
+                            ) : historyTimeOptions.length > 0 ? (
+                              historyTimeOptions.map(timestamp => (
+                                <button
+                                  key={timestamp}
+                                  onClick={() => {
+                                    loadHistoryTime(timestamp);
+                                    setIsHistoryPanelOpen(false);
+                                  }}
+                                  className={`w-full text-left px-2 py-1.5 text-[10px] font-black transition-all flex items-center justify-between gap-2 ${
+                                    selectedHistoryTime === timestamp
+                                      ? 'bg-rose-600 text-white'
+                                      : 'text-slate-600 hover:bg-rose-50 hover:text-rose-600'
+                                  }`}
+                                >
+                                  <span>{formatHistoryTime(timestamp)}</span>
+                                  {selectedHistoryTime === timestamp && <CheckCircle2 size={8} />}
+                                </button>
+                              ))
+                            ) : !isHistoryDefault || activeDates.length === 0 ? (
+                              <div className="px-2 py-3 text-center text-[10px] text-slate-300 font-bold">暂无历史时间</div>
                             ) : (
                               activeDates.map(date => (
                                 <button
                                   key={date}
                                   onClick={() => {
-                                    setSelectedDate(date);
+                                    loadHistoryDate(date);
                                     setIsHistoryPanelOpen(false);
                                   }}
                                   className={`w-full text-left px-2 py-1.5 text-[10px] font-black transition-all flex items-center justify-between ${
@@ -1419,13 +1451,30 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   <input
                     type="date"
                     value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
+                    onChange={(e) => loadHistoryDate(e.target.value)}
                     className={`bg-slate-50 text-[10px] font-black outline-none px-3 py-1 rounded-xl border cursor-pointer transition-all ${
                       activeDates.includes(selectedDate)
                         ? 'text-rose-600 border-rose-200 bg-rose-50/50'
                         : 'text-indigo-600 border-slate-100 hover:bg-indigo-50'
                     }`}
                   />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHistoryView();
+                      setIsHistoryPanelOpen(false);
+                    }}
+                    disabled={isHistoryDefault}
+                    title="恢复默认状态"
+                    className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all ${
+                      isHistoryDefault
+                        ? 'text-slate-300 border-slate-100 bg-slate-50 cursor-not-allowed'
+                        : 'text-slate-500 border-slate-200 bg-white hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50'
+                    }`}
+                  >
+                    <RotateCcw size={13} />
+                  </button>
                 </div>
              </div>
           </div>
@@ -1486,10 +1535,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             ? 'bg-slate-100/50 border-slate-200 text-slate-300'
                             : 'bg-gradient-to-br from-slate-50 to-indigo-50/30 border-indigo-100/80 text-indigo-900 shadow-sm'
                         }`}>
-                           <p className="text-xs sm:text-sm md:text-base font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] md:tracking-[0.2em] mb-2 sm:mb-3 opacity-40 flex items-center gap-1 sm:gap-1.5">
-                             <div className="w-1 h-1 rounded-full bg-current animate-pulse shadow-[0_0_6px_currentColor]" />
+                           <div className="text-xs sm:text-sm md:text-base font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] md:tracking-[0.2em] mb-2 sm:mb-3 opacity-40 flex items-center gap-1 sm:gap-1.5">
+                             <span className="w-1 h-1 rounded-full bg-current animate-pulse shadow-[0_0_6px_currentColor]" />
                              Metrics
-                           </p>
+                           </div>
                            {res.status === 'pending' ? (
                              <p className="text-sm sm:text-base md:text-lg font-bold italic opacity-50">{res.metric}</p>
                            ) : (

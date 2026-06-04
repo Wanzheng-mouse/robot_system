@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, BoxSelect, Layers, Scan, Cpu, Focus,
   GitCompare, Route, Crosshair, Move, Hand, Package
@@ -53,7 +53,7 @@ export interface PipelineStep {
   img: string;
   timestamp?: string;
   isHistory?: boolean;
-  status: 'completed' | 'pending';
+  status: 'completed' | 'pending' | 'failed';
 }
 
 // 写入警告日志到后端（后端不可用时使用）
@@ -103,8 +103,12 @@ export const useMonitorLogic = (username?: string) => {
   };
 
   const [selectedDate, setSelectedDate] = useState(getBeijingDate());
+  const [selectedHistoryTime, setSelectedHistoryTime] = useState<string | null>(null);
   const [historyResults, setHistoryResults] = useState<any[]>([]);
   const [activeDates, setActiveDates] = useState<string[]>([]);
+  const [shouldLoadHistory, setShouldLoadHistory] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const historyRequestIdRef = useRef(0);
 
   // 限制历史记录数量，防止内存堆积
   const MAX_HISTORY = 50;
@@ -127,16 +131,26 @@ export const useMonitorLogic = (username?: string) => {
   ], []);
 
   const fetchHistory = async (date: string) => {
+    const requestId = historyRequestIdRef.current + 1;
+    historyRequestIdRef.current = requestId;
+    setIsHistoryLoading(true);
     try {
       const res = await fetch(`${API_BASE}/results?date=${date}`);
       if (!res.ok) throw new Error('API Unavailable');
       const json = await res.json();
-      if (json.success) {
-        setHistoryResults(json.data);
+      if (requestId === historyRequestIdRef.current && json.success) {
+        setHistoryResults(Array.isArray(json.data) ? json.data : []);
       }
     } catch (err) {
       console.error("Fetch History Error:", err);
+      if (requestId === historyRequestIdRef.current) {
+        setHistoryResults([]);
+      }
       // 如果后端不可用，这里可以保持空，或者加载一些模拟数据
+    } finally {
+      if (requestId === historyRequestIdRef.current) {
+        setIsHistoryLoading(false);
+      }
     }
   };
 
@@ -155,16 +169,76 @@ export const useMonitorLogic = (username?: string) => {
     }
   };
 
+  const loadHistoryDate = (date: string) => {
+    const isSameDate = date === selectedDate;
+    setShouldLoadHistory(true);
+    setSelectedDate(date);
+    setSelectedHistoryTime(null);
+    setHistoryResults([]);
+    if (isSameDate && shouldLoadHistory) {
+      fetchHistory(date);
+    }
+  };
+
+  const loadHistoryTime = (timestamp: string) => {
+    const date = timestamp.slice(0, 10);
+    setShouldLoadHistory(true);
+    setSelectedDate(date);
+    setSelectedHistoryTime(timestamp);
+    if (date === selectedDate) {
+      fetchHistory(date);
+    }
+  };
+
+  const resetHistoryView = () => {
+    const defaultDate = getBeijingDate();
+    historyRequestIdRef.current += 1;
+    setShouldLoadHistory(false);
+    setSelectedDate(defaultDate);
+    setSelectedHistoryTime(null);
+    setHistoryResults([]);
+    setIsHistoryLoading(false);
+    fetchActiveDates();
+    fetchHistory(defaultDate);
+  };
+
   useEffect(() => {
+    fetchActiveDates();
+    fetchHistory(selectedDate);
+  }, []);
+
+  useEffect(() => {
+    if (!shouldLoadHistory) {
+      return;
+    }
     fetchHistory(selectedDate);
     fetchActiveDates();
-  }, [selectedDate]);
+  }, [selectedDate, shouldLoadHistory]);
+
+  const historyTimeOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return historyResults
+      .map(record => record.timestamp)
+      .filter((timestamp): timestamp is string => {
+        if (typeof timestamp !== 'string' || !timestamp.startsWith(selectedDate) || seen.has(timestamp)) {
+          return false;
+        }
+        seen.add(timestamp);
+        return true;
+      });
+  }, [historyResults, selectedDate]);
 
   // 构建展示列表：始终保持12个槽位，如果有历史记录则填充
   const displayResults = useMemo(() => {
+    const visibleHistoryResults = shouldLoadHistory
+      ? (selectedHistoryTime
+        ? historyResults.filter(record => typeof record.timestamp === 'string' && record.timestamp <= selectedHistoryTime)
+        : historyResults)
+      : [];
+
     return subModes.map((m, i) => {
       // 寻找该日期下该模式的最新记录
-      const record = historyResults.find(r => r.mode === m.id);
+      const record = visibleHistoryResults.find(r => r.mode === m.id);
 
       if (record) {
         // 对于"目标选择"模式，如果 metric 中包含"模型"或"检测模型"（这是后端返回的检测模型信息）
@@ -217,7 +291,7 @@ export const useMonitorLogic = (username?: string) => {
         status: 'pending' as const
       };
     });
-  }, [historyResults, subModes, selectionMode]);
+  }, [historyResults, selectedHistoryTime, shouldLoadHistory, subModes, selectionMode]);
 
   const [joints, setJoints] = useState([
     { label: 'J1', value: 0 }, { label: 'J2', value: 0 }, { label: 'J3', value: 0 },
@@ -856,8 +930,14 @@ export const useMonitorLogic = (username?: string) => {
     joints,
     subModes,
     selectedDate,
+    selectedHistoryTime,
     activeDates,
-    setSelectedDate,
+    historyTimeOptions,
+    isHistoryLoading,
+    loadHistoryDate,
+    loadHistoryTime,
+    resetHistoryView,
+    isHistoryDefault: !shouldLoadHistory,
     handleModeChange: setTaskMode,
     handleStartSystem,
     // 新增：暴露模型相关状态和方法（供组件层调用）
