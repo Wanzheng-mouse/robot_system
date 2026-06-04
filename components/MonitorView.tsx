@@ -79,6 +79,15 @@ const segmentMethodOptions = [
   { id: 'GrabCut' as SegmentMethod, name: 'GrabCut', desc: 'OpenCV 传统分割算法，速度快' }
 ];
 
+const formatBeijingClock = (date = new Date()) => {
+  const utc = date.getTime() + date.getTimezoneOffset() * 60000;
+  const bjDate = new Date(utc + 8 * 3600000);
+  const hh = String(bjDate.getHours()).padStart(2, '0');
+  const mm = String(bjDate.getMinutes()).padStart(2, '0');
+  const ss = String(bjDate.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+};
+
 const MonitorView: React.FC<MonitorViewProps> = ({
   currentTask,
   systemStatus,
@@ -139,6 +148,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     receivedData: any;
     timestamp: string;
   } | null>(null);
+  const [currentBjTime, setCurrentBjTime] = useState(() => formatBeijingClock());
+
+  useEffect(() => {
+    const tick = () => setCurrentBjTime(formatBeijingClock());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const formatHistoryTime = (timestamp: string) => timestamp.replace(/-/g, '/').replace(' ', ' ');
   const historyTriggerLabel = selectedHistoryTime
@@ -1355,15 +1372,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                      </div>
                      <div className="w-1 h-1 rounded-full bg-slate-200" />
                       <div className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        <Clock size={14} /> Sync: {(() => {
-                          const now = new Date();
-                          const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-                          const bjDate = new Date(utc + 8 * 3600000);
-                          const hh = String(bjDate.getHours()).padStart(2, '0');
-                          const mm = String(bjDate.getMinutes()).padStart(2, '0');
-                          const ss = String(bjDate.getSeconds()).padStart(2, '0');
-                          return `${hh}:${mm}:${ss}`;
-                        })()} (BJ)
+                        <Clock size={14} /> Sync: {currentBjTime} (BJ)
                       </div>
                   </div>
                 </div>

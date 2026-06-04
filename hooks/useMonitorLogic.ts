@@ -9,6 +9,24 @@ const API_BASE = '/api';
 // CPU 推理超时阈值（120 秒，CPU 推理较慢）
 const CPU_TIMEOUT_MS = 120000;
 
+const getBeijingTimestamp = (date = new Date()) => {
+  const utc = date.getTime() + date.getTimezoneOffset() * 60000;
+  const bjDate = new Date(utc + 8 * 3600000);
+  const YYYY = bjDate.getFullYear();
+  const MM = String(bjDate.getMonth() + 1).padStart(2, '0');
+  const DD = String(bjDate.getDate()).padStart(2, '0');
+  const hh = String(bjDate.getHours()).padStart(2, '0');
+  const mm = String(bjDate.getMinutes()).padStart(2, '0');
+  const ss = String(bjDate.getSeconds()).padStart(2, '0');
+  return `${YYYY}-${MM}-${DD} ${hh}:${mm}:${ss}`;
+};
+
+const formatHistoryClock = (timestamp?: string) => {
+  if (typeof timestamp !== 'string' || !timestamp) return '--:--:--';
+  const match = timestamp.match(/\d{2}:\d{2}:\d{2}/);
+  return match ? match[0] : '--:--:--';
+};
+
 // JSON 解析辅助函数，提供更好的错误信息
 const parseResponse = async (response: Response, endpointName: string) => {
   const text = await response.text();
@@ -91,16 +109,7 @@ export const useMonitorLogic = (username?: string) => {
   const [manualDetectImage, setManualDetectImage] = useState<string | null>(null);
   const [isWaitingManualSelect, setIsWaitingManualSelect] = useState(false);
 
-  // 真正的北京日期计算
-  const getBeijingDate = () => {
-    const now = new Date();
-    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-    const bjDate = new Date(utc + 8 * 3600000);
-    const YYYY = bjDate.getFullYear();
-    const MM = String(bjDate.getMonth() + 1).padStart(2, '0');
-    const DD = String(bjDate.getDate()).padStart(2, '0');
-    return `${YYYY}-${MM}-${DD}`;
-  };
+  const getBeijingDate = () => getBeijingTimestamp().slice(0, 10);
 
   const [selectedDate, setSelectedDate] = useState(getBeijingDate());
   const [selectedHistoryTime, setSelectedHistoryTime] = useState<string | null>(null);
@@ -269,12 +278,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: record.mode,
           result: record.result,
           metric: displayMetric,
-          time: record.timestamp ? (() => {
-            // 数据库存的是 UTC，前端展示转北京时间
-            const utcDate = new Date(record.timestamp.replace(' ', 'T') + 'Z');
-            const bjDate = new Date(utcDate.getTime() + 8 * 3600000);
-            return bjDate.toISOString().substring(11, 19);
-          })() : '--:--:--',
+          time: formatHistoryClock(record.timestamp),
           img: displayImage,
           status
         };
@@ -400,7 +404,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: '目标分割',
           result: '失败',
           metric: `分割失败: ${err instanceof Error ? err.message : String(err)} | 选择模式: ${selectionMode === 'auto' ? '全自动' : '手动'}`,
-          timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+          timestamp: getBeijingTimestamp(),
           img_base64: "",
         };
         setHistoryResults(prev => trimHistory([
@@ -420,7 +424,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: '目标选择',
           result: '失败(模拟)',
           metric: `手动选中: #${selectedIndex + 1} ${selectedTarget?.label || '未知'} | 耗时: 0.35s | 选择模式: ${selectionMode === 'auto' ? '全自动' : '手动'}`,
-          timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+          timestamp: getBeijingTimestamp(),
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
@@ -441,7 +445,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标分割',
             result: '失败(模拟)',
             metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: ${selectedSegmentMethod}`,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 
@@ -522,7 +526,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: '目标检测',
           result: '失败(模拟)',
           metric: modelMeta[currentModel].metric,
-          timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+          timestamp: getBeijingTimestamp(),
           img_base64: modelMeta[currentModel].img,
         };
 
@@ -582,7 +586,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标检测',
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -677,7 +681,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: '目标检测',
           result: '失败(模拟)',
           metric: modelMeta[currentModel].detectMetric,
-          timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+          timestamp: getBeijingTimestamp(),
           img_base64: modelMeta[currentModel].detectImg,
         };
 
@@ -689,7 +693,7 @@ export const useMonitorLogic = (username?: string) => {
           mode: '目标选择',
           result: '失败(模拟)',
           metric: `选中目标: 电子元件 | 耗时: 0.58s | 选择模式: ${selectionMode === 'auto' ? '全自动选择' : '手动选择'}`,
-          timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+          timestamp: getBeijingTimestamp(),
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
@@ -751,7 +755,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标检测',
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -843,7 +847,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标分割',
             result: '失败',
             metric: `分割失败: ${err instanceof Error ? err.message : String(err)}`,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: "",
           };
           setHistoryResults(prev => trimHistory([
@@ -874,7 +878,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标检测',
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -884,7 +888,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标选择',
             result: '失败(模拟)',
             metric: `选中目标: 电子元件 | 耗时: 0.58s | 检测模型: ${currentModel.toUpperCase()}`,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
           };
 
@@ -902,7 +906,7 @@ export const useMonitorLogic = (username?: string) => {
             mode: '目标分割',
             result: '失败(模拟)',
             metric: segmentMethodMeta[selectedSegmentMethod].metric,
-            timestamp: new Date().toISOString().replace('T', ' ').split('.')[0],
+            timestamp: getBeijingTimestamp(),
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 
