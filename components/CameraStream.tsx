@@ -27,6 +27,7 @@ const CameraStream: React.FC<CameraStreamProps> = ({
   const imageRef = useRef<HTMLImageElement | null>(null);
   const currentSrcRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cleanupDataUrl = useCallback(() => {
     if (currentSrcRef.current) {
@@ -104,19 +105,28 @@ const CameraStream: React.FC<CameraStreamProps> = ({
     const img = new Image();
     imageRef.current = img;
 
+    let isActive = true;
+
     const connect = () => {
+      if (!isActive) return;
+
       console.log('[CameraStream] 正在连接 WebSocket:', wsUrl);
       const socket = new WebSocket(wsUrl);
       socket.binaryType = 'blob';
       socketRef.current = socket;
 
       socket.onopen = () => {
+        if (!isActive || socketRef.current !== socket) {
+          socket.close();
+          return;
+        }
         console.log('[CameraStream] WebSocket 已连接');
         setIsConnected(true);
         setError(null);
       };
 
       socket.onmessage = (event) => {
+        if (!isActive || socketRef.current !== socket) return;
         try {
           // 直接接收二进制JPEG数据
           if (event.data instanceof Blob) {
@@ -131,27 +141,42 @@ const CameraStream: React.FC<CameraStreamProps> = ({
       };
 
       socket.onclose = () => {
+        if (!isActive || socketRef.current !== socket) return;
         console.log('[CameraStream] WebSocket 已断开，3秒后重连');
         setIsConnected(false);
         reconnectTimerRef.current = setTimeout(connect, 3000);
       };
 
       socket.onerror = (err) => {
+        if (!isActive || socketRef.current !== socket) return;
         console.error('[CameraStream] WebSocket 错误:', err);
         setError('连接失败');
       };
     };
 
-    connect();
+    connectTimerRef.current = setTimeout(connect, 50);
 
     return () => {
+      isActive = false;
+      if (connectTimerRef.current !== null) {
+        clearTimeout(connectTimerRef.current);
+        connectTimerRef.current = null;
+      }
       if (reconnectTimerRef.current !== null) {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
       cleanupDataUrl();
       if (socketRef.current) {
-        socketRef.current.close();
+        const socket = socketRef.current;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.close();
+        } else if (socket.readyState === WebSocket.CONNECTING) {
+          socket.onopen = () => socket.close();
+        }
         socketRef.current = null;
       }
     };

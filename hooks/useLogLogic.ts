@@ -181,11 +181,13 @@ const useLogLogic = () => {
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // V2: paused 用 ref 让 WS onmessage 闭包始终读到最新值
   const pausedRef = useRef(false);
+  const wsActiveRef = useRef(false);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
 
   // WebSocket 连接
   const connectWebSocket = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    wsActiveRef.current = true;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const et = queryParams.event_type;
@@ -196,13 +198,19 @@ const useLogLogic = () => {
 
     try {
       const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
 
       ws.onopen = () => {
+        if (!wsActiveRef.current || wsRef.current !== ws) {
+          ws.close();
+          return;
+        }
         console.log('[useLogLogic] WebSocket 已连接');
         setWsConnected(true);
       };
 
       ws.onmessage = (event) => {
+        if (!wsActiveRef.current || wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'log') {
@@ -224,6 +232,7 @@ const useLogLogic = () => {
       };
 
       ws.onclose = () => {
+        if (!wsActiveRef.current || wsRef.current !== ws) return;
         console.log('[useLogLogic] WebSocket 已断开');
         setWsConnected(false);
         // 5秒后重连
@@ -233,11 +242,12 @@ const useLogLogic = () => {
       };
 
       ws.onerror = (err) => {
+        if (!wsActiveRef.current || wsRef.current !== ws) return;
         console.error('[useLogLogic] WebSocket 错误:', err);
-        ws.close();
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.close();
+        }
       };
-
-      wsRef.current = ws;
     } catch (err) {
       console.error('[useLogLogic] 创建 WebSocket 失败:', err);
     }
@@ -245,13 +255,24 @@ const useLogLogic = () => {
 
   // 断开 WebSocket
   const disconnectWebSocket = useCallback(() => {
+    wsActiveRef.current = false;
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
     }
     if (wsRef.current) {
-      wsRef.current.close();
+      const ws = wsRef.current;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      } else if (ws.readyState === WebSocket.CONNECTING) {
+        ws.onopen = () => ws.close();
+      }
       wsRef.current = null;
     }
+    setWsConnected(false);
   }, []);
 
   // 获取事件类型注册表（带子分类）— 仅 mount 时调一次
