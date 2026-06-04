@@ -14,9 +14,13 @@ logging.getLogger("ultralytics").setLevel(logging.ERROR)
 from ultralytics import YOLO
 
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, "..", ".."))
+DEFAULT_YOLO_WEIGHT = os.path.join(PROJECT_ROOT, "algorithm", "weights", "YOLO", "best.pt")
+
 MODEL_PATHS = {
-    "yolo26": "E:/robot/robot_system/algorithm/weights/YOLO/best.pt",
-    "XNet": "E:/robot/robot_system/algorithm/weights/YOLO/best.pt"
+    "yolo26": DEFAULT_YOLO_WEIGHT,
+    "XNet": DEFAULT_YOLO_WEIGHT
 }
 
 def output(data):
