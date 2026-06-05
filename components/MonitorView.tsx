@@ -141,6 +141,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [isSelectionModeOpen, setIsSelectionModeOpen] = useState(false);
   const [isSegmentMethodOpen, setIsSegmentMethodOpen] = useState(false);
   const [isHistoryPanelOpen, setIsHistoryPanelOpen] = useState(false);
+  // 记录溯源记录下拉区域，用来判断用户点击的是面板内部还是外部。
+  const historyPanelRef = useRef<HTMLDivElement>(null);
   const [selectionModeSource, setSelectionModeSource] = useState<string>('');
   const [hoveredDetection, setHoveredDetection] = useState<number | null>(null);
   const [showDebugPanel, setShowDebugPanel] = useState(false);
@@ -157,6 +159,32 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!isHistoryPanelOpen) return;
+
+    // 溯源记录在“正在加载时间...”或“暂无历史时间”时没有可点击选项；
+    // 因此需要监听外部点击，让展开的下拉面板可以自然回收。
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && historyPanelRef.current?.contains(target)) return;
+      setIsHistoryPanelOpen(false);
+    };
+
+    // 支持按 Esc 关闭下拉，避免用户只能再次点击 Active_Time 才能收起。
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsHistoryPanelOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isHistoryPanelOpen]);
 
   const formatHistoryTime = (timestamp: string) => timestamp.replace(/-/g, '/').replace(' ', ' ');
   const historyTriggerLabel = selectedHistoryTime
@@ -1387,7 +1415,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 </div>
                 
                 <div className="flex items-center gap-3 relative">
-                  <div className="relative inline-block">
+                  <div ref={historyPanelRef} className="relative inline-block">
                     <span className="text-[10px] font-black text-rose-400 uppercase leading-none mb-1 tracking-widest block">Active_Time</span>
                     <button
                       onClick={() => setIsHistoryPanelOpen(!isHistoryPanelOpen)}
@@ -1461,7 +1489,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   <input
                     type="date"
                     value={selectedDate}
-                    onChange={(e) => loadHistoryDate(e.target.value)}
+                    onChange={(e) => {
+                      loadHistoryDate(e.target.value);
+                      // 切换右侧日期后，关闭左侧时间下拉，避免两个日期入口同时展开造成遮挡。
+                      setIsHistoryPanelOpen(false);
+                    }}
                     className={`bg-slate-50 text-[10px] font-black outline-none px-3 py-1 rounded-xl border cursor-pointer transition-all ${
                       activeDates.includes(selectedDate)
                         ? 'text-rose-600 border-rose-200 bg-rose-50/50'
