@@ -86,7 +86,15 @@ export function getBeijingTimestamp() {
   const now = new Date();
   const utc = now.getTime() + now.getTimezoneOffset() * 60000;
   const bjTime = new Date(utc + 8 * 3600000);
-  return bjTime.toISOString().replace('T', ' ').split('.')[0];
+  // 不使用 toISOString()：它会按 UTC 输出，导致保存到溯源记录的时间比界面 SYNC 的北京时间少 8 小时。
+  // 这里手动拼接北京时间字符串，保证后端日志时间与前端 SYNC(BJ) 显示保持一致。
+  const YYYY = bjTime.getFullYear();
+  const MM = String(bjTime.getMonth() + 1).padStart(2, '0');
+  const DD = String(bjTime.getDate()).padStart(2, '0');
+  const hh = String(bjTime.getHours()).padStart(2, '0');
+  const mm = String(bjTime.getMinutes()).padStart(2, '0');
+  const ss = String(bjTime.getSeconds()).padStart(2, '0');
+  return `${YYYY}-${MM}-${DD} ${hh}:${mm}:${ss}`;
 }
 
 /**
