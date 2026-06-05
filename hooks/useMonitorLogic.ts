@@ -169,21 +169,7 @@ export const useMonitorLogic = (username?: string) => {
         return false;
       }
 
-      if (record.timestamp >= runStartedAt) {
-        return true;
-      }
-
-      const recordTime = new Date(record.timestamp.replace(' ', 'T'));
-      const runTime = new Date(runStartedAt.replace(' ', 'T'));
-
-      if (Number.isNaN(recordTime.getTime()) || Number.isNaN(runTime.getTime())) {
-        return false;
-      }
-
-      // 后端历史表当前保存的是 UTC 样式时间，界面显示的是北京时间；
-      // 比较本轮记录时补偿 8 小时，避免刚写入的成功结果被误判为旧记录。
-      const backendTimeOffsetMs = 8 * 60 * 60 * 1000;
-      return recordTime.getTime() + backendTimeOffsetMs >= runTime.getTime();
+      return record.timestamp >= runStartedAt;
     });
   };
 

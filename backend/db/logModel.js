@@ -65,6 +65,20 @@ export const init = () => {
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_hour        ON system_logs(ts_hour, event_type)`);
   // V3.2 新增：月聚合索引（季度/年度趋势图）
   db.run(`CREATE INDEX IF NOT EXISTS idx_logs_ts_month       ON system_logs(ts_month, event_type)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_logs_algorithm_day_time ON system_logs(event_type, ts_day, timestamp DESC)`);
+
+  db.run(`
+    UPDATE system_logs
+    SET
+      ts_day = COALESCE(NULLIF(ts_day, ''), substr(timestamp, 1, 10)),
+      ts_hour = COALESCE(NULLIF(ts_hour, ''), substr(timestamp, 1, 13)),
+      ts_minute = COALESCE(NULLIF(ts_minute, ''), substr(timestamp, 1, 16)),
+      ts_month = COALESCE(NULLIF(ts_month, ''), substr(timestamp, 1, 7))
+    WHERE ts_day IS NULL OR ts_day = ''
+       OR ts_hour IS NULL OR ts_hour = ''
+       OR ts_minute IS NULL OR ts_minute = ''
+       OR ts_month IS NULL OR ts_month = ''
+  `);
 
   // V3 新增：事件类型 → 子分类注册表
   db.run(`CREATE TABLE IF NOT EXISTS event_sub_type_registry (
@@ -164,9 +178,9 @@ export const saveResult = (data) => {
       INSERT INTO system_logs (
         event_type, level, category, message, operator, timestamp, event_data,
         algo_name, algo_mode, algo_result, algo_metric, algo_image,
-        sub_type, ts_day, ts_hour, ts_minute
+        sub_type, ts_day, ts_hour, ts_minute, ts_month
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     db.run(sql, [
@@ -185,7 +199,8 @@ export const saveResult = (data) => {
       data.sub_type || 'result',
       bjTimestamp.slice(0, 10),
       bjTimestamp.slice(0, 13),
-      bjTimestamp.slice(0, 16)
+      bjTimestamp.slice(0, 16),
+      bjTimestamp.slice(0, 7)
     ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
@@ -782,7 +797,7 @@ export const getResultsByDate = (date) => {
       WHERE event_type = 'algorithm'
         AND algo_mode IS NOT NULL
         AND algo_mode != ''
-        AND substr(timestamp, 1, 10) = ?
+        AND ts_day = ?
       ORDER BY timestamp DESC
     `;
     db.all(sql, [day], (err, rows) => {
@@ -798,11 +813,13 @@ export const getResultsByDate = (date) => {
 export const getDatesWithResults = () => {
   return new Promise((resolve, reject) => {
     const sql = `
-      SELECT DISTINCT substr(timestamp, 1, 10) as date
+      SELECT DISTINCT ts_day as date
       FROM system_logs
       WHERE event_type = 'algorithm'
         AND algo_mode IS NOT NULL
         AND algo_mode != ''
+        AND ts_day IS NOT NULL
+        AND ts_day != ''
       ORDER BY date DESC
     `;
     db.all(sql, [], (err, rows) => {
