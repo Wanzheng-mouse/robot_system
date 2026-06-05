@@ -7,23 +7,48 @@ import time
 from typing import Optional, Tuple, List
 
 # 导入 Robot.py 中的 RPC 类
+IMPORT_ERROR = None
 try:
     import os
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'fairino'))
     from Robot import RPC, RobotStatePkg
 except ImportError as e:
-    print(f"导入 Robot.py 失败: {e}")
+    IMPORT_ERROR = e
     RPC = None
 
 
 class RobotClient:
     """机械臂操作客户端"""
 
-    def __init__(self, ip: str = "192.168.58.2", port: int = 8080):
+    def __init__(self, ip: str = "192.168.58.4", port: int = 8080):
         self.ip = ip
         self.port = port
         self._robot = None  # RPC instance
         self._is_connected = False
+
+    def _normalize_joint_result(self, raw) -> List[float]:
+        """Normalize Fairino SDK joint payloads to exactly J1-J6 degrees."""
+        if isinstance(raw, tuple):
+            raw = list(raw)
+
+        if isinstance(raw, list):
+            # Common SDK shape: [err_code, [j1, j2, j3, j4, j5, j6]]
+            if len(raw) >= 2 and isinstance(raw[0], (int, float)) and isinstance(raw[1], (list, tuple)):
+                if int(raw[0]) != 0:
+                    raise RuntimeError(f"SDK返回错误码: {raw[0]}")
+                values = list(raw[1])
+            # Some versions return [err_code, j1, j2, j3, j4, j5, j6].
+            elif len(raw) == 7 and isinstance(raw[0], (int, float)) and int(raw[0]) == 0:
+                values = raw[1:]
+            else:
+                values = raw
+        else:
+            raise RuntimeError(f"无法识别的关节数据格式: {raw!r}")
+
+        if len(values) < 6:
+            raise RuntimeError(f"关节数据不足6个: {values!r}")
+
+        return [float(v) for v in values[:6]]
 
     def connect(self) -> Tuple[bool, str]:
         """
@@ -33,7 +58,8 @@ class RobotClient:
             Tuple[bool, str]: (是否成功, 状态信息)
         """
         if RPC is None:
-            return False, "Robot.py 未找到，请检查路径"
+            detail = f": {IMPORT_ERROR}" if IMPORT_ERROR else ""
+            return False, f"法奥 SDK 未加载，缺少 robot/fairino/Robot.py{detail}"
 
         try:
             # 创建 RPC 实例 - RPC(ip) 会自动连接
@@ -48,7 +74,7 @@ class RobotClient:
             if self._is_connected:
                 return True, f"成功连接到 {self.ip}"
             else:
-                return False, f"无法连接到 {self.ip}，请检查网络"
+                return False, f"无法连接到 {self.ip}，请检查机械臂电源、网线、控制器 IP 和网络连通性"
 
         except Exception as e:
             self._is_connected = False
@@ -109,8 +135,9 @@ class RobotClient:
             return False, [], "机械臂未连接"
 
         try:
-            joints = self._robot.GetActualJointPosDegree()
-            return True, list(joints), "获取成功"
+            raw = self._robot.GetActualJointPosDegree()
+            joints = self._normalize_joint_result(raw)
+            return True, joints, "获取成功"
         except Exception as e:
             return False, [], f"获取关节角度失败: {str(e)}"
 

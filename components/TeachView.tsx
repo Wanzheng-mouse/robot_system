@@ -148,7 +148,12 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
       try {
         const res = await fetch('/api/robot/joints');
         const data = await res.json();
-        if (data.success) setJoints(data.joints);
+        if (data.success && Array.isArray(data.joints)) {
+          const normalizedJoints = data.joints.map(Number).filter(Number.isFinite).slice(0, 6);
+          if (normalizedJoints.length === 6) {
+            setJoints(normalizedJoints);
+          }
+        }
       } catch {}
     };
 
@@ -431,12 +436,12 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
 
         {/* 控制面板 - 增强灯光与渐变 */}
         <div className="flex flex-col gap-6 overflow-y-auto pr-2 scrollbar-hide">
-          <div className="bg-gradient-to-b from-white to-indigo-50/30 rounded-[2.5rem] p-8 border border-indigo-100/50 shadow-xl shadow-indigo-500/5 flex-1 relative overflow-hidden">
+          <div className="bg-gradient-to-b from-white to-indigo-50/30 rounded-[2.5rem] p-8 border border-indigo-100/50 shadow-xl shadow-indigo-500/5 flex-1 relative overflow-hidden flex flex-col min-h-0 max-h-[calc(100vh-9rem)]">
             {/* 面板顶部光晕 */}
             <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-300/50 to-transparent" />
             <div className="absolute top-0 left-1/3 right-1/3 h-6 bg-gradient-to-b from-indigo-300/10 to-transparent pointer-events-none" />
             
-            <div className="flex items-center justify-between mb-10">
+            <div className="flex items-center justify-between mb-8 shrink-0">
               <h3 className="font-black text-slate-800 text-lg flex items-center gap-3 tracking-tight uppercase">
                 <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'var(--primary-bg)' }}>
                   <Target size={18} style={{ color: 'var(--primary)' }} />
@@ -446,7 +451,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
               <span className="text-xs font-semibold px-3 py-1 rounded-full" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>度</span>
             </div>
             
-            <div className="space-y-10">
+            <div className="space-y-10 overflow-y-auto pr-2 pb-2 min-h-0">
               {joints.map((val, i) => (
                 <div key={i} className="group">
                   <div className="flex justify-between items-end mb-4">

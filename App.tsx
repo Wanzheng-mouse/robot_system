@@ -122,15 +122,18 @@ const AppContent: React.FC<AppContentProps> = ({
 
   // 机械臂连接状态
   const [robotConnected, setRobotConnected] = useState<boolean | null>(null);
+  const [robotStatusMessage, setRobotStatusMessage] = useState<string>('正在检测机械臂连接...');
 
   // 检测机械臂连接状态
   const checkRobotConnection = async () => {
     try {
       const res = await fetch('/api/robot/status');
       const data = await res.json();
-      setRobotConnected(data.connected);
+      setRobotConnected(Boolean(data.connected));
+      setRobotStatusMessage(data.message || (data.connected ? '机械臂已连接' : '机械臂未连接'));
     } catch {
       setRobotConnected(false);
+      setRobotStatusMessage('无法请求 /api/robot/status，请检查后端服务是否运行');
     }
   };
 
@@ -330,10 +333,13 @@ const AppContent: React.FC<AppContentProps> = ({
                 {tabLabelMap[activeTab]}
               </h2>
             </div>
-            <div className={`flex items-center gap-2 px-3 py-1 rounded-full border ${
+            <div
+              title={robotStatusMessage}
+              className={`flex items-center gap-2 px-3 py-1 rounded-full border ${
                 robotConnected === null ? 'bg-slate-50 dark:bg-slate-900 border-slate-100 dark:border-slate-700' :
                 robotConnected ? 'bg-green-50 dark:bg-emerald-950/30 border-green-100 dark:border-emerald-800/60' : 'bg-red-50 dark:bg-rose-950/30 border-red-100 dark:border-rose-800/60'
-              }`}>
+              }`}
+            >
                 <div className={`w-2 h-2 rounded-full ${
                   robotConnected === null ? 'bg-slate-400' :
                   robotConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
@@ -344,6 +350,11 @@ const AppContent: React.FC<AppContentProps> = ({
                 }`}>
                   {robotConnected === null ? '检测中...' : robotConnected ? '系统在线' : '系统离线'}
                 </span>
+                {robotConnected === false && (
+                  <span className="max-w-[260px] truncate text-xs font-medium text-red-500 dark:text-rose-300">
+                    {robotStatusMessage}
+                  </span>
+                )}
               </div>
 
               {/* 系统模式切换 */}

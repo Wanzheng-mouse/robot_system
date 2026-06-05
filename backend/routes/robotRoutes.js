@@ -10,54 +10,111 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
 const router = express.Router();
+const ROBOT_IP = process.env.ROBOT_IP || '192.168.58.4';
 
 // 获取 robot 模块路径
 const getRobotPath = () => path.join(PROJECT_ROOT, 'robot');
 // 获取 algorithm/template 模块路径
 const getTemplatePath = () => path.join(PROJECT_ROOT, 'algorithm', 'template');
 
+const runRobotScript = async (script, timeoutMs = 5000) => {
+  const { spawn } = await import('child_process');
+
+  return new Promise((resolve) => {
+    const proc = spawn('python', ['-c', script], {
+      cwd: PROJECT_ROOT,
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1'
+      }
+    });
+
+    let output = '';
+    let errorOutput = '';
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    proc.stdout.on('data', (data) => { output += data.toString(); });
+    proc.stderr.on('data', (data) => {
+      const text = data.toString();
+      errorOutput += text;
+      console.error('Python stderr:', text);
+    });
+
+    proc.on('close', (code) => {
+      finish({ code, output: output.trim(), errorOutput: errorOutput.trim(), timeout: false });
+    });
+
+    proc.on('error', (error) => {
+      finish({ code: -1, output: output.trim(), errorOutput: error.message, timeout: false });
+    });
+
+    setTimeout(() => {
+      try { proc.kill(); } catch {}
+      finish({ code: -1, output: output.trim(), errorOutput: errorOutput.trim(), timeout: true });
+    }, timeoutMs);
+  });
+};
+
 // GET /api/robot/status
 router.get('/robot/status', async (req, res) => {
   try {
-    // Use robot_client.py to check connection status
-    const { spawn } = await import('child_process');
-
     const checkScript = `
 import sys
+import json
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 success, msg = robot.connect()
-print('CONNECTED' if success else 'DISCONNECTED')
+print(json.dumps({
+    'connected': success,
+    'message': msg,
+    'ip': robot.ip,
+    'status': robot.get_status()
+}, ensure_ascii=False))
 `;
 
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', checkScript], {
-        cwd: PROJECT_ROOT,
-        timeout: 5000
+    const result = await runRobotScript(checkScript, 5000);
+
+    if (result.timeout) {
+      return res.json({
+        success: false,
+        connected: false,
+        ip: ROBOT_IP,
+        message: `连接 ${ROBOT_IP} 超时，请检查机械臂电源、网线和控制器 IP`
       });
+    }
 
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-
-      proc.on('close', (code) => {
-        resolve(output.trim());
+    let status;
+    try {
+      const jsonStart = result.output.indexOf('{');
+      const jsonEnd = result.output.lastIndexOf('}');
+      if (jsonStart === -1 || jsonEnd === -1) {
+        throw new Error('Python 未返回 JSON');
+      }
+      status = JSON.parse(result.output.slice(jsonStart, jsonEnd + 1));
+    } catch (parseError) {
+      return res.json({
+        success: false,
+        connected: false,
+        ip: ROBOT_IP,
+        message: result.errorOutput || result.output || parseError.message || '机械臂状态解析失败'
       });
-
-      setTimeout(() => {
-        try { proc.kill(); } catch {}
-        resolve('TIMEOUT');
-      }, 5000);
-    });
-
-    const connected = result === 'CONNECTED';
+    }
 
     res.json({
       success: true,
-      connected,
-      message: connected ? 'Robot is connected' : 'Robot is not connected'
+      connected: Boolean(status.connected),
+      ip: status.ip || ROBOT_IP,
+      message: status.message || (status.connected ? '机械臂已连接' : '机械臂未连接'),
+      detail: status.status
     });
   } catch (error) {
     console.error('Robot status check error:', error.message);
@@ -78,7 +135,7 @@ import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, message = robot.emergency_stop()
 print(f'RESULT:{success}:{message}')
@@ -127,31 +184,47 @@ export default router;
 // GET /api/robot/joints - 获取关节角度
 router.get('/robot/joints', async (req, res) => {
   try {
-    const { spawn } = await import('child_process');
     const script = `
 import sys
+import json
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, joints, msg = robot.get_joint_positions()
-print(f'RESULT:{success}:{joints}:{msg}' if success else f'ERROR:{msg}')
+print(json.dumps({
+    'success': success,
+    'joints': joints,
+    'message': msg
+}, ensure_ascii=False))
 `;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):\[(.+)\]:(.+)/);
-    if (match) {
-      const joints = match[2].split(',').map(Number);
-      res.json({ success: true, joints, message: match[3] });
-    } else {
-      res.json({ success: false, joints: [], message: '获取关节角度失败' });
+
+    const result = await runRobotScript(script, 5000);
+    if (result.timeout) {
+      return res.json({
+        success: false,
+        joints: [],
+        message: `读取 ${ROBOT_IP} 关节角度超时`
+      });
     }
+
+    const jsonStart = result.output.indexOf('{');
+    const jsonEnd = result.output.lastIndexOf('}');
+    if (jsonStart === -1 || jsonEnd === -1) {
+      return res.json({
+        success: false,
+        joints: [],
+        message: result.errorOutput || result.output || '获取关节角度失败'
+      });
+    }
+
+    const data = JSON.parse(result.output.slice(jsonStart, jsonEnd + 1));
+    const joints = Array.isArray(data.joints) ? data.joints.map(Number).slice(0, 6) : [];
+    res.json({
+      success: Boolean(data.success) && joints.length === 6 && joints.every(Number.isFinite),
+      joints,
+      message: data.message || '获取成功'
+    });
   } catch (error) {
     res.json({ success: false, joints: [], error: error.message });
   }
@@ -165,7 +238,7 @@ router.get('/robot/tcp', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, pose, msg = robot.get_tcp_position()
 print(f'RESULT:{success}:{pose}:{msg}' if success else f'ERROR:{msg}')
@@ -199,7 +272,7 @@ router.post('/robot/move_joints', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, msg = robot.move_joints(${j1},${j2},${j3},${j4},${j5},${j6},${speed})
 print(f'RESULT:{success}:{msg}')
@@ -228,7 +301,7 @@ router.post('/robot/move_tcp', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, msg = robot.move_to_position(${x},${y},${z},${rx},${ry},${rz},${speed})
 print(f'RESULT:{success}:{msg}')
@@ -257,7 +330,7 @@ import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 import json
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, waypoints, msg = robot.load_waypoints()
 print(f'RESULT:{success}:{json.dumps(waypoints)}:{msg}' if success else f'ERROR:{msg}')
@@ -293,7 +366,7 @@ router.post('/robot/waypoints', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 # 先移动到指定关节位置
 if joints:
@@ -328,7 +401,7 @@ import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 import json
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, msg = robot.execute_trajectory(${idsStr}, ${speed})
 print(f'RESULT:{success}:{msg}')
@@ -357,7 +430,7 @@ router.post('/robot/grasp', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${gripper_position},${speed})
 print(f'RESULT:{success}:{msg}')
@@ -386,7 +459,7 @@ router.post('/robot/place', async (req, res) => {
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
+robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
 success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed})
 print(f'RESULT:{success}:{msg}')
