@@ -27,6 +27,13 @@ const formatHistoryClock = (timestamp?: string) => {
   return match ? match[0] : '--:--:--';
 };
 
+const getHistoryRunKey = (record: any) => {
+  if (typeof record?.run_started_at === 'string' && record.run_started_at) {
+    return record.run_started_at;
+  }
+  return typeof record?.timestamp === 'string' ? record.timestamp : '';
+};
+
 // JSON 解析辅助函数，提供更好的错误信息
 const parseResponse = async (response: Response, endpointName: string) => {
   const text = await response.text();
@@ -189,6 +196,12 @@ export const useMonitorLogic = (username?: string) => {
     setHistoryResults(prev => prev.filter(record => !modes.includes(record.mode)));
   };
 
+  const getCurrentRunStartedAt = () => activeRunStartedAtRef.current || getBeijingTimestamp();
+  const withRunStartedAt = (body: Record<string, any>) => ({
+    ...body,
+    run_started_at: getCurrentRunStartedAt()
+  });
+
   const handleModeChange = useCallback((mode: TaskMode) => {
     setTaskMode(mode);
     if (!isProcessing) {
@@ -295,12 +308,12 @@ export const useMonitorLogic = (username?: string) => {
   const historyTimeOptions = useMemo(() => {
     const seen = new Set<string>();
     return historyResults
-      .map(record => record.timestamp)
-      .filter((timestamp): timestamp is string => {
-        if (typeof timestamp !== 'string' || !timestamp.startsWith(selectedDate) || seen.has(timestamp)) {
+      .map(record => getHistoryRunKey(record))
+      .filter((runKey): runKey is string => {
+        if (typeof runKey !== 'string' || !runKey.startsWith(selectedDate) || seen.has(runKey)) {
           return false;
         }
-        seen.add(timestamp);
+        seen.add(runKey);
         return true;
       });
   }, [historyResults, selectedDate]);
@@ -309,7 +322,13 @@ export const useMonitorLogic = (username?: string) => {
   const displayResults = useMemo(() => {
     const visibleHistoryResults = shouldLoadHistory
       ? (selectedHistoryTime
-        ? historyResults.filter(record => typeof record.timestamp === 'string' && record.timestamp <= selectedHistoryTime)
+        ? historyResults.filter(record => {
+          const runKey = getHistoryRunKey(record);
+          if (record.run_started_at) {
+            return runKey === selectedHistoryTime;
+          }
+          return typeof record.timestamp === 'string' && record.timestamp <= selectedHistoryTime;
+        })
         : historyResults)
       : [];
 
@@ -415,7 +434,8 @@ export const useMonitorLogic = (username?: string) => {
         model: selectedDetectionModel,
         detections: manualDetections,
         selectedIndex,
-        operator: username || '未知用户'
+        operator: username || '未知用户',
+        run_started_at: getCurrentRunStartedAt()
       };
 
       try {
@@ -443,7 +463,7 @@ export const useMonitorLogic = (username?: string) => {
           const segmentRes = await fetch(`${API_BASE}/segment`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ box, method: selectedSegmentMethod, operator: username || '未知用户' })
+            body: JSON.stringify(withRunStartedAt({ box, method: selectedSegmentMethod, operator: username || '未知用户' }))
           }).then(r => parseResponse(r, '分割接口'));
 
           if (segmentRes.success) {
@@ -476,6 +496,7 @@ export const useMonitorLogic = (username?: string) => {
           result: '失败',
           metric: `分割失败: ${err instanceof Error ? err.message : String(err)} | 选择模式: ${selectionMode === 'auto' ? '全自动' : '手动'}`,
           timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
           img_base64: "",
         };
         revealCurrentResults();
@@ -497,6 +518,7 @@ export const useMonitorLogic = (username?: string) => {
           result: '失败(模拟)',
           metric: `手动选中: #${selectedIndex + 1} ${selectedTarget?.label || '未知'} | 耗时: 0.35s | 选择模式: ${selectionMode === 'auto' ? '全自动' : '手动'}`,
           timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
@@ -519,6 +541,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: ${selectedSegmentMethod}`,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 
@@ -580,7 +603,8 @@ export const useMonitorLogic = (username?: string) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: model || selectedDetectionModel,
-            operator: username || '未知用户'
+            operator: username || '未知用户',
+            run_started_at: getCurrentRunStartedAt()
           }),
           signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
         });
@@ -616,6 +640,7 @@ export const useMonitorLogic = (username?: string) => {
           result: '失败(模拟)',
           metric: modelMeta[currentModel].metric,
           timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
           img_base64: modelMeta[currentModel].img,
         };
 
@@ -633,7 +658,7 @@ export const useMonitorLogic = (username?: string) => {
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: model || selectedDetectionModel, operator: username || '未知用户' }),
+            body: JSON.stringify(withRunStartedAt({ model: model || selectedDetectionModel, operator: username || '未知用户' })),
             signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
           }).then(r => parseResponse(r, '检测接口'));
 
@@ -678,6 +703,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -705,7 +731,7 @@ export const useMonitorLogic = (username?: string) => {
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: model || selectedDetectionModel, operator: username || '未知用户' }),
+          body: JSON.stringify(withRunStartedAt({ model: model || selectedDetectionModel, operator: username || '未知用户' })),
           signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
         }).then(r => parseResponse(r, '检测接口'));
 
@@ -721,7 +747,8 @@ export const useMonitorLogic = (username?: string) => {
           body: JSON.stringify({
             model: model || selectedDetectionModel,
             detections: detectRes.results,
-            operator: username || '未知用户'
+            operator: username || '未知用户',
+            run_started_at: getCurrentRunStartedAt()
           }),
           signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
         }).then(r => parseResponse(r, '选择接口'));
@@ -776,6 +803,7 @@ export const useMonitorLogic = (username?: string) => {
           result: '失败(模拟)',
           metric: modelMeta[currentModel].detectMetric,
           timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
           img_base64: modelMeta[currentModel].detectImg,
         };
 
@@ -788,6 +816,7 @@ export const useMonitorLogic = (username?: string) => {
           result: '失败(模拟)',
           metric: `选中目标: 电子元件 | 耗时: 0.58s | 选择模式: ${selectionMode === 'auto' ? '全自动选择' : '手动选择'}`,
           timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
@@ -809,7 +838,7 @@ export const useMonitorLogic = (username?: string) => {
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: model || selectedDetectionModel, operator: username || '未知用户' }),
+            body: JSON.stringify(withRunStartedAt({ model: model || selectedDetectionModel, operator: username || '未知用户' })),
             signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
           }).then(r => parseResponse(r, '检测接口'));
 
@@ -852,6 +881,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -882,7 +912,7 @@ export const useMonitorLogic = (username?: string) => {
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: model || selectedDetectionModel, operator: username || '未知用户' })
+          body: JSON.stringify(withRunStartedAt({ model: model || selectedDetectionModel, operator: username || '未知用户' }))
         }).then(r => parseResponse(r, '检测接口'));
         detectSuccess = detectRes.success;
         if (detectRes.success) await fetchHistory(selectedDate, true);
@@ -895,7 +925,8 @@ export const useMonitorLogic = (username?: string) => {
           body: JSON.stringify({
             model: model || selectedDetectionModel,
             detections: detectRes.results,
-            operator: username || '未知用户'
+            operator: username || '未知用户',
+            run_started_at: getCurrentRunStartedAt()
           })
         }).then(r => parseResponse(r, '选择接口'));
         selectSuccess = selectRes.success;
@@ -913,7 +944,7 @@ export const useMonitorLogic = (username?: string) => {
             const response = await fetch(`${API_BASE}/segment`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ box, method: selectedSegmentMethod, operator: username || '未知用户' })
+              body: JSON.stringify(withRunStartedAt({ box, method: selectedSegmentMethod, operator: username || '未知用户' }))
             });
             const text = await response.text();
             if (!text) {
@@ -948,6 +979,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败',
             metric: `分割失败: ${err instanceof Error ? err.message : String(err)}`,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: "",
           };
           revealCurrentResults();
@@ -980,6 +1012,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: modelMeta[currentModel].detectMetric,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: modelMeta[currentModel].detectImg,
           };
 
@@ -990,6 +1023,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: `选中目标: 电子元件 | 耗时: 0.58s | 检测模型: ${currentModel.toUpperCase()}`,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
           };
 
@@ -1008,6 +1042,7 @@ export const useMonitorLogic = (username?: string) => {
             result: '失败(模拟)',
             metric: segmentMethodMeta[selectedSegmentMethod].metric,
             timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 

@@ -792,7 +792,8 @@ export const getResultsByDate = (date) => {
         algo_result as result,
         algo_metric as metric,
         algo_image  as img,
-        timestamp
+        timestamp,
+        event_data
       FROM system_logs
       WHERE event_type = 'algorithm'
         AND algo_mode IS NOT NULL
@@ -802,7 +803,23 @@ export const getResultsByDate = (date) => {
     `;
     db.all(sql, [day], (err, rows) => {
       if (err) reject(err);
-      else resolve(rows);
+      else {
+        const parsedRows = rows.map((row) => {
+          let eventData = {};
+          try {
+            eventData = row.event_data ? JSON.parse(row.event_data) : {};
+          } catch (_) {
+            eventData = {};
+          }
+
+          const { event_data, ...rest } = row;
+          return {
+            ...rest,
+            run_started_at: eventData.run_started_at || null
+          };
+        });
+        resolve(parsedRows);
+      }
     });
   });
 };

@@ -14,6 +14,13 @@ const router = express.Router()
 
 const pythonCmd = process.platform === 'win32' ? 'python' : 'python3'
 
+function getRunEventData(req) {
+  const runStartedAt = req.body?.run_started_at
+  return typeof runStartedAt === 'string' && runStartedAt
+    ? { run_started_at: runStartedAt }
+    : {}
+}
+
 // 默认测试图片路径（相对于 backend 目录）
 const DEFAULT_TEST_IMAGE = path.join(__dirname, '../../algorithm/training_output/train_2026-03-27T07-47-10/images/test/img_006.png');
 
@@ -264,6 +271,7 @@ router.post('/detect', async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
+  const runEventData = getRunEventData(req)
 
   try {
 
@@ -326,7 +334,8 @@ router.post('/detect', async (req, res) => {
       result: '成功',
       metric,
       img_base64: base64Image,
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.json({
@@ -350,7 +359,8 @@ router.post('/detect', async (req, res) => {
       mode: '目标检测',
       result: '失败',
       metric: err.message || '检测执行失败',
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.status(500).json({
@@ -369,6 +379,7 @@ router.post('/select', async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
+  const runEventData = getRunEventData(req)
 
   try {
 
@@ -449,7 +460,8 @@ router.post('/select', async (req, res) => {
       result: '成功',
       metric,
       img_base64: selectResult.visual_summary,
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.json({
@@ -471,7 +483,8 @@ router.post('/select', async (req, res) => {
       mode: '目标选择',
       result: '失败',
       metric: err.message || '目标选择失败',
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.status(500).json({
@@ -490,6 +503,7 @@ router.post('/select-manual', async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
+  const runEventData = getRunEventData(req)
 
   try {
 
@@ -555,7 +569,8 @@ router.post('/select-manual', async (req, res) => {
       result: '成功(手动)',
       metric,
       img_base64: selectResult.visual_summary,
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.json({
@@ -577,7 +592,8 @@ router.post('/select-manual', async (req, res) => {
       mode: '目标选择',
       result: '失败(手动)',
       metric: err.message || '手动目标选择失败',
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.status(500).json({
@@ -598,6 +614,7 @@ router.post('/segment', async (req, res) => {
 
   // 从请求体获取 operator，定义在 try 外面以便 catch 块使用
   const operator = req.body.operator || '未知用户'
+  const runEventData = getRunEventData(req)
 
   try {
 
@@ -659,7 +676,8 @@ router.post('/segment', async (req, res) => {
       metric:
         `Mask面积: ${segmentResult.mask_area || 0} px | 耗时: ${duration}`,
       img_base64: segmentResult.visual_summary,
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.json({
@@ -681,7 +699,8 @@ router.post('/segment', async (req, res) => {
       mode: '目标分割',
       result: '失败',
       metric: err.message || '目标分割失败',
-      operator
+      operator,
+      event_data: runEventData
     })
 
     res.status(500).json({
