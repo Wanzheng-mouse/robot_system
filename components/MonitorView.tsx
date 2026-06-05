@@ -106,6 +106,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 }) => {
   const {
     taskMode,
+    activeExecutionMode,
     isProcessing,
     processingLabel,
     displayResults,
@@ -847,8 +848,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             <div className="flex flex-col">
               <span className="text-xs font-black text-slate-300 dark:text-slate-500 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
               <div className="flex items-center gap-2">
-                {taskMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
-                <span className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight italic leading-none">{taskMode}</span>
+                {activeExecutionMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
+                <span className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight italic leading-none">{activeExecutionMode}</span>
               </div>
             </div>
           </div>

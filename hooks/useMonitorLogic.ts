@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Search, BoxSelect, Layers, Scan, Cpu, Focus,
   GitCompare, Route, Crosshair, Move, Hand, Package
@@ -95,6 +95,7 @@ const logWarning = async (category: string, message: string, operator?: string) 
 
 export const useMonitorLogic = (username?: string) => {
   const [taskMode, setTaskMode] = useState<TaskMode>('全流程自动');
+  const [activeExecutionMode, setActiveExecutionMode] = useState<TaskMode>('全流程自动');
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingLabel, setProcessingLabel] = useState('正在同步指令...');
   const [selectedDetectionModel, setSelectedDetectionModel] = useState<DetectionModel>('yolo26');
@@ -130,6 +131,12 @@ export const useMonitorLogic = (username?: string) => {
   const finishProcessing = () => {
     setIsProcessing(false);
     setProcessingLabel('正在同步指令...');
+    setActiveExecutionMode(taskMode);
+  };
+
+  const setExecutionStatus = (mode: TaskMode, label: string) => {
+    setActiveExecutionMode(mode);
+    setProcessingLabel(label);
   };
 
   const revealCurrentResults = () => {
@@ -181,6 +188,13 @@ export const useMonitorLogic = (username?: string) => {
     // 新一轮执行开始时，先清掉相关模块的旧展示，避免上一轮失败短暂覆盖当前运行状态。
     setHistoryResults(prev => prev.filter(record => !modes.includes(record.mode)));
   };
+
+  const handleModeChange = useCallback((mode: TaskMode) => {
+    setTaskMode(mode);
+    if (!isProcessing) {
+      setActiveExecutionMode(mode);
+    }
+  }, [isProcessing]);
 
   const fetchHistory = async (date: string, revealResults = false) => {
     const requestId = historyRequestIdRef.current + 1;
@@ -384,7 +398,7 @@ export const useMonitorLogic = (username?: string) => {
 
     setIsWaitingManualSelect(false);
     setIsProcessing(true);
-    setProcessingLabel((taskMode === '目标分割' || taskMode === '全流程自动') ? '正在执行手动选择...' : '正在确认目标...');
+    setExecutionStatus('目标选择', (taskMode === '目标分割' || taskMode === '全流程自动') ? '正在执行手动选择...' : '正在确认目标...');
 
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     const isSegmentFlow = taskMode === '目标分割' || taskMode === '全流程自动';
@@ -425,7 +439,7 @@ export const useMonitorLogic = (username?: string) => {
           const selectedTarget = selectRes.selected_target || manualDetections[selectedIndex];
           const box = selectedTarget.coords || selectedTarget.polygon;
 
-          setProcessingLabel('正在执行目标分割...');
+          setExecutionStatus('目标分割', '正在执行目标分割...');
           const segmentRes = await fetch(`${API_BASE}/segment`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -541,7 +555,7 @@ export const useMonitorLogic = (username?: string) => {
 
     beginActiveRun(runModes);
     setIsProcessing(true);
-    setProcessingLabel(
+    setExecutionStatus(taskMode,
       taskMode === '全流程自动' ? '正在启动全流程...' :
       taskMode === '目标检测' ? '正在执行目标检测...' :
       taskMode === '目标选择' ? '正在准备目标选择...' :
@@ -559,7 +573,7 @@ export const useMonitorLogic = (username?: string) => {
 
     if (taskMode === '目标检测') {
       try {
-        setProcessingLabel('正在执行目标检测...');
+        setExecutionStatus('目标检测', '正在执行目标检测...');
         // 修改：请求时传递选中的模型参数（真实API场景）
         const response = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
@@ -615,7 +629,7 @@ export const useMonitorLogic = (username?: string) => {
       if (selectionMode === 'manual') {
         // 手动选择模式：先执行检测，然后等待用户点击选择
         try {
-          setProcessingLabel('正在检测候选目标...');
+          setExecutionStatus('目标检测', '正在检测候选目标...');
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -687,7 +701,7 @@ export const useMonitorLogic = (username?: string) => {
       // 自动选择模式（原有逻辑）
       try {
         // 1. 前置步骤：目标检测（传递模型参数）
-        setProcessingLabel('正在执行目标检测...');
+        setExecutionStatus('目标检测', '正在执行目标检测...');
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -700,7 +714,7 @@ export const useMonitorLogic = (username?: string) => {
         }
 
         // 2. 核心步骤：目标选择（传递模型参数和检测结果，避免重复检测）
-        setProcessingLabel('正在计算目标选择...');
+        setExecutionStatus('目标选择', '正在计算目标选择...');
         const selectRes = await fetch(`${API_BASE}/select`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -791,7 +805,7 @@ export const useMonitorLogic = (username?: string) => {
       if (selectionMode === 'manual') {
         // 手动选择模式：先检测，等待用户选择，再分割
         try {
-          setProcessingLabel('正在检测候选目标...');
+          setExecutionStatus('目标检测', '正在检测候选目标...');
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -864,7 +878,7 @@ export const useMonitorLogic = (username?: string) => {
 
       try {
         // 1. 前置步骤：目标检测（传递模型参数）
-        setProcessingLabel('正在执行目标检测...');
+        setExecutionStatus('目标检测', '正在执行目标检测...');
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -874,7 +888,7 @@ export const useMonitorLogic = (username?: string) => {
         if (detectRes.success) await fetchHistory(selectedDate, true);
 
         // 2. 前置步骤：目标选择（传递模型参数和检测结果，避免重复检测）
-        setProcessingLabel('正在计算目标选择...');
+        setExecutionStatus('目标选择', '正在计算目标选择...');
         const selectRes = await fetch(`${API_BASE}/select`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -889,7 +903,7 @@ export const useMonitorLogic = (username?: string) => {
           await fetchHistory(selectedDate, true);
 
           // 3. 核心步骤：目标分割
-          setProcessingLabel('正在执行目标分割...');
+          setExecutionStatus('目标分割', '正在执行目标分割...');
           // 兼容 coords（box类型）和 polygon（obb类型）两种字段
           const selectedTarget = selectRes.selected_target;
           const box = selectedTarget.coords || selectedTarget.polygon;
@@ -1017,6 +1031,7 @@ export const useMonitorLogic = (username?: string) => {
 
   return {
     taskMode,
+    activeExecutionMode,
     isProcessing,
     processingLabel,
     displayResults,
@@ -1031,7 +1046,7 @@ export const useMonitorLogic = (username?: string) => {
     loadHistoryTime,
     resetHistoryView,
     isHistoryDefault: !shouldLoadHistory,
-    handleModeChange: setTaskMode,
+    handleModeChange,
     handleStartSystem,
     // 新增：暴露模型相关状态和方法（供组件层调用）
     selectedDetectionModel,
