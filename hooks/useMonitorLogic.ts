@@ -96,6 +96,7 @@ const logWarning = async (category: string, message: string, operator?: string) 
 export const useMonitorLogic = (username?: string) => {
   const [taskMode, setTaskMode] = useState<TaskMode>('全流程自动');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingLabel, setProcessingLabel] = useState('正在同步指令...');
   const [selectedDetectionModel, setSelectedDetectionModel] = useState<DetectionModel>('yolo26');
 
   // 新增：目标选择模式（自动/手动）
@@ -118,10 +119,22 @@ export const useMonitorLogic = (username?: string) => {
   const [shouldLoadHistory, setShouldLoadHistory] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const historyRequestIdRef = useRef(0);
+  // 记录本轮执行的开始时间和涉及模块，用来区分“当前执行结果”和“今天的旧历史记录”。
+  const activeRunStartedAtRef = useRef<string | null>(null);
+  const activeRunModesRef = useRef<string[]>([]);
 
   // 限制历史记录数量，防止内存堆积
   const MAX_HISTORY = 50;
   const trimHistory = (records: any[]): any[] => records.slice(0, MAX_HISTORY);
+
+  const finishProcessing = () => {
+    setIsProcessing(false);
+    setProcessingLabel('正在同步指令...');
+  };
+
+  const revealCurrentResults = () => {
+    setShouldLoadHistory(true);
+  };
 
   // 12个核心子模式定义 (固定的业务流水线)
   const subModes: SubMode[] = useMemo(() => [
@@ -139,7 +152,51 @@ export const useMonitorLogic = (username?: string) => {
     { id: '放置', icon: Package, label: 'Place', phase: '执行', desc: '物体码放。' },
   ], []);
 
-  const fetchHistory = async (date: string) => {
+  const filterActiveRunHistory = (records: any[]) => {
+    const runStartedAt = activeRunStartedAtRef.current;
+    const runModes = activeRunModesRef.current;
+
+    if (!runStartedAt || runModes.length === 0) {
+      return records;
+    }
+
+    return records.filter(record => {
+      if (!runModes.includes(record.mode)) {
+        return true;
+      }
+
+      if (typeof record.timestamp !== 'string') {
+        return false;
+      }
+
+      if (record.timestamp >= runStartedAt) {
+        return true;
+      }
+
+      const recordTime = new Date(record.timestamp.replace(' ', 'T'));
+      const runTime = new Date(runStartedAt.replace(' ', 'T'));
+
+      if (Number.isNaN(recordTime.getTime()) || Number.isNaN(runTime.getTime())) {
+        return false;
+      }
+
+      // 后端历史表当前保存的是 UTC 样式时间，界面显示的是北京时间；
+      // 比较本轮记录时补偿 8 小时，避免刚写入的成功结果被误判为旧记录。
+      const backendTimeOffsetMs = 8 * 60 * 60 * 1000;
+      return recordTime.getTime() + backendTimeOffsetMs >= runTime.getTime();
+    });
+  };
+
+  const beginActiveRun = (modes: string[]) => {
+    activeRunStartedAtRef.current = getBeijingTimestamp();
+    activeRunModesRef.current = modes;
+    setSelectedHistoryTime(null);
+    setShouldLoadHistory(true);
+    // 新一轮执行开始时，先清掉相关模块的旧展示，避免上一轮失败短暂覆盖当前运行状态。
+    setHistoryResults(prev => prev.filter(record => !modes.includes(record.mode)));
+  };
+
+  const fetchHistory = async (date: string, revealResults = false) => {
     const requestId = historyRequestIdRef.current + 1;
     historyRequestIdRef.current = requestId;
     setIsHistoryLoading(true);
@@ -148,7 +205,12 @@ export const useMonitorLogic = (username?: string) => {
       if (!res.ok) throw new Error('API Unavailable');
       const json = await res.json();
       if (requestId === historyRequestIdRef.current && json.success) {
-        setHistoryResults(Array.isArray(json.data) ? json.data : []);
+        const records = Array.isArray(json.data) ? json.data : [];
+        // revealResults 只在执行链路里使用：此时只展示本轮产生的结果，历史面板主动查看时仍展示完整记录。
+        setHistoryResults(revealResults ? filterActiveRunHistory(records) : records);
+        if (revealResults) {
+          setShouldLoadHistory(true);
+        }
       }
     } catch (err) {
       console.error("Fetch History Error:", err);
@@ -180,6 +242,8 @@ export const useMonitorLogic = (username?: string) => {
 
   const loadHistoryDate = (date: string) => {
     const isSameDate = date === selectedDate;
+    activeRunStartedAtRef.current = null;
+    activeRunModesRef.current = [];
     setShouldLoadHistory(true);
     setSelectedDate(date);
     setSelectedHistoryTime(null);
@@ -191,6 +255,8 @@ export const useMonitorLogic = (username?: string) => {
 
   const loadHistoryTime = (timestamp: string) => {
     const date = timestamp.slice(0, 10);
+    activeRunStartedAtRef.current = null;
+    activeRunModesRef.current = [];
     setShouldLoadHistory(true);
     setSelectedDate(date);
     setSelectedHistoryTime(timestamp);
@@ -202,6 +268,8 @@ export const useMonitorLogic = (username?: string) => {
   const resetHistoryView = () => {
     const defaultDate = getBeijingDate();
     historyRequestIdRef.current += 1;
+    activeRunStartedAtRef.current = null;
+    activeRunModesRef.current = [];
     setShouldLoadHistory(false);
     setSelectedDate(defaultDate);
     setSelectedHistoryTime(null);
@@ -220,7 +288,7 @@ export const useMonitorLogic = (username?: string) => {
     if (!shouldLoadHistory) {
       return;
     }
-    fetchHistory(selectedDate);
+    fetchHistory(selectedDate, Boolean(activeRunStartedAtRef.current));
     fetchActiveDates();
   }, [selectedDate, shouldLoadHistory]);
 
@@ -265,8 +333,9 @@ export const useMonitorLogic = (username?: string) => {
         // 包含"成功"的都算成功（如"成功"、"成功(手动)"等）
         const isSuccess = record.result && record.result.startsWith('成功');
         const status = isSuccess ? 'completed' as const : 'failed' as const;
-        const imageSource = typeof record.img_base64 === 'string' ? record.img_base64.trim() : '';
-        // 历史算法结果可能没有 img_base64，先归一化为空字符串再判断前缀，避免抽屉展开重渲染时空值调用 startsWith 崩溃。
+        const rawImage = record.img_base64 ?? record.img;
+        const imageSource = typeof rawImage === 'string' ? rawImage.trim() : '';
+        // 历史算法结果可能返回 img 或 img_base64，先归一化为空字符串再判断前缀，避免抽屉展开重渲染时空值调用 startsWith 崩溃。
         const displayImage = imageSource
           ? (imageSource.startsWith('data:') || imageSource.startsWith('http')
             ? imageSource
@@ -295,7 +364,7 @@ export const useMonitorLogic = (username?: string) => {
         status: 'pending' as const
       };
     });
-  }, [historyResults, selectedHistoryTime, shouldLoadHistory, subModes, selectionMode]);
+  }, [historyResults, selectedHistoryTime, subModes, selectionMode]);
 
   const [joints, setJoints] = useState([
     { label: 'J1', value: 0 }, { label: 'J2', value: 0 }, { label: 'J3', value: 0 },
@@ -329,9 +398,10 @@ export const useMonitorLogic = (username?: string) => {
 
     setIsWaitingManualSelect(false);
     setIsProcessing(true);
+    setProcessingLabel((taskMode === '目标分割' || taskMode === '全流程自动') ? '正在执行手动选择...' : '正在确认目标...');
 
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-    const isSegmentFlow = taskMode === '目标分割';
+    const isSegmentFlow = taskMode === '目标分割' || taskMode === '全流程自动';
 
     console.log('========== [目标分割] 手动选择后调用分割 ==========');
     console.log('isSegmentFlow:', isSegmentFlow);
@@ -362,13 +432,14 @@ export const useMonitorLogic = (username?: string) => {
           }
 
       if (selectRes.success) {
-        await fetchHistory(selectedDate);
+        await fetchHistory(selectedDate, true);
 
         // 如果是目标分割流程，选择完成后继续执行分割
         if (isSegmentFlow) {
           const selectedTarget = selectRes.selected_target || manualDetections[selectedIndex];
           const box = selectedTarget.coords || selectedTarget.polygon;
 
+          setProcessingLabel('正在执行目标分割...');
           const segmentRes = await fetch(`${API_BASE}/segment`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -376,7 +447,7 @@ export const useMonitorLogic = (username?: string) => {
           }).then(r => parseResponse(r, '分割接口'));
 
           if (segmentRes.success) {
-            await fetchHistory(selectedDate);
+            await fetchHistory(selectedDate, true);
           } else {
             throw new Error(segmentRes.message || 'Segmentation failed');
           }
@@ -407,6 +478,7 @@ export const useMonitorLogic = (username?: string) => {
           timestamp: getBeijingTimestamp(),
           img_base64: "",
         };
+        revealCurrentResults();
         setHistoryResults(prev => trimHistory([
           failedSegment,
           ...prev.filter(r => r.mode !== '目标分割')
@@ -428,6 +500,7 @@ export const useMonitorLogic = (username?: string) => {
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
+        revealCurrentResults();
         setHistoryResults(prev => trimHistory([
           mockSelect,
           ...prev.filter(r => r.mode !== '目标选择')
@@ -449,6 +522,7 @@ export const useMonitorLogic = (username?: string) => {
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 
+          revealCurrentResults();
           setHistoryResults(prev => trimHistory([
             mockSegment,
             ...prev.filter(r => r.mode !== '目标分割')
@@ -459,7 +533,7 @@ export const useMonitorLogic = (username?: string) => {
       setManualDetections(null);
       setManualDetectImage(null);
     } finally {
-      setIsProcessing(false);
+      finishProcessing();
     }
   };
 
@@ -468,12 +542,26 @@ export const useMonitorLogic = (username?: string) => {
     setIsWaitingManualSelect(false);
     setManualDetections(null);
     setManualDetectImage(null);
-    setIsProcessing(false);
+    finishProcessing();
   };
 
   // 修改：接收模型参数 model?: DetectionModel
   const handleStartSystem = async (model?: DetectionModel) => {
+    const runModes =
+      taskMode === '目标检测' ? ['目标检测'] :
+      taskMode === '目标选择' ? ['目标检测', '目标选择'] :
+      taskMode === '目标分割' || taskMode === '全流程自动' ? ['目标检测', '目标选择', '目标分割'] :
+      [taskMode];
+
+    beginActiveRun(runModes);
     setIsProcessing(true);
+    setProcessingLabel(
+      taskMode === '全流程自动' ? '正在启动全流程...' :
+      taskMode === '目标检测' ? '正在执行目标检测...' :
+      taskMode === '目标选择' ? '正在准备目标选择...' :
+      taskMode === '目标分割' ? '正在准备目标分割...' :
+      '正在同步指令...'
+    );
 
     // 如果传入了模型参数，更新本地选中的模型
     if (model) {
@@ -485,6 +573,7 @@ export const useMonitorLogic = (username?: string) => {
 
     if (taskMode === '目标检测') {
       try {
+        setProcessingLabel('正在执行目标检测...');
         // 修改：请求时传递选中的模型参数（真实API场景）
         const response = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
@@ -497,7 +586,7 @@ export const useMonitorLogic = (username?: string) => {
         });
         const res = await response.json();
         if (res.success) {
-          await fetchHistory(selectedDate);
+          await fetchHistory(selectedDate, true);
         } else {
           throw new Error(res.message || 'Detection failed');
         }
@@ -530,15 +619,17 @@ export const useMonitorLogic = (username?: string) => {
           img_base64: modelMeta[currentModel].img,
         };
 
+        revealCurrentResults();
         setHistoryResults(prev => trimHistory([mockRecord, ...prev.filter(r => r.mode !== '目标检测')]));
       } finally {
-        setIsProcessing(false);
+        finishProcessing();
       }
     } else if (taskMode === '目标选择') {
       // 判断是自动选择还是手动选择
       if (selectionMode === 'manual') {
         // 手动选择模式：先执行检测，然后等待用户点击选择
         try {
+          setProcessingLabel('正在检测候选目标...');
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -547,14 +638,14 @@ export const useMonitorLogic = (username?: string) => {
           }).then(r => parseResponse(r, '检测接口'));
 
           if (detectRes.success) {
-            await fetchHistory(selectedDate);
+            await fetchHistory(selectedDate, true);
 
             // 保存检测结果和图像，等待用户手动选择
             if (detectRes.results && detectRes.results.length > 0) {
               setManualDetections(detectRes.results);
               setManualDetectImage(detectRes.visual_summary || null);
               setIsWaitingManualSelect(true);
-              setIsProcessing(false);
+              finishProcessing();
               return; // 不关闭 isProcessing，等用户选择后再关闭
             } else {
               console.warn('检测结果为空，无法进行手动选择');
@@ -590,6 +681,7 @@ export const useMonitorLogic = (username?: string) => {
             img_base64: modelMeta[currentModel].detectImg,
           };
 
+          revealCurrentResults();
           setHistoryResults(prev => trimHistory([mockDetect, ...prev.filter(r => r.mode !== '目标检测')]));
 
           // 模拟检测结果供手动选择
@@ -601,7 +693,7 @@ export const useMonitorLogic = (username?: string) => {
           setManualDetections(mockDetections);
           setManualDetectImage(modelMeta[currentModel].detectImg);
           setIsWaitingManualSelect(true);
-          setIsProcessing(false);
+          finishProcessing();
           return;
         }
       }
@@ -609,6 +701,7 @@ export const useMonitorLogic = (username?: string) => {
       // 自动选择模式（原有逻辑）
       try {
         // 1. 前置步骤：目标检测（传递模型参数）
+        setProcessingLabel('正在执行目标检测...');
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -617,10 +710,11 @@ export const useMonitorLogic = (username?: string) => {
         }).then(r => parseResponse(r, '检测接口'));
 
         if (detectRes.success) {
-          await fetchHistory(selectedDate);
+          await fetchHistory(selectedDate, true);
         }
 
         // 2. 核心步骤：目标选择（传递模型参数和检测结果，避免重复检测）
+        setProcessingLabel('正在计算目标选择...');
         const selectRes = await fetch(`${API_BASE}/select`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -633,7 +727,7 @@ export const useMonitorLogic = (username?: string) => {
         }).then(r => parseResponse(r, '选择接口'));
 
         if (selectRes.success) {
-          await fetchHistory(selectedDate);
+          await fetchHistory(selectedDate, true);
 
           // 检查是否需要更新 metric 为选择策略
           const latestRecord = historyResults.find(r => r.mode === '目标选择');
@@ -697,19 +791,21 @@ export const useMonitorLogic = (username?: string) => {
           img_base64: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         };
 
+        revealCurrentResults();
         setHistoryResults(prev => trimHistory([
           mockSelect,
           mockDetect,
           ...prev.filter(r => r.mode !== '目标选择' && r.mode !== '目标检测')
         ]));
       } finally {
-        setIsProcessing(false);
+        finishProcessing();
       }
-    } else if (taskMode === '目标分割') {
-      // 目标分割流程：检测 → 选择（自动/手动）→ 分割
+    } else if (taskMode === '目标分割' || taskMode === '全流程自动') {
+      // 目标分割/全流程自动：检测 → 选择（自动/手动）→ 分割
       if (selectionMode === 'manual') {
         // 手动选择模式：先检测，等待用户选择，再分割
         try {
+          setProcessingLabel('正在检测候选目标...');
           const detectRes = await fetch(`${API_BASE}/detect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -718,14 +814,14 @@ export const useMonitorLogic = (username?: string) => {
           }).then(r => parseResponse(r, '检测接口'));
 
           if (detectRes.success) {
-            await fetchHistory(selectedDate);
+            await fetchHistory(selectedDate, true);
 
             // 保存检测结果和图像，等待用户手动选择
             if (detectRes.results && detectRes.results.length > 0) {
               setManualDetections(detectRes.results);
               setManualDetectImage(detectRes.visual_summary || null);
               setIsWaitingManualSelect(true);
-              setIsProcessing(false);
+              finishProcessing();
               return; // 等用户选择后再继续分割
             } else {
               throw new Error('检测结果为空');
@@ -759,6 +855,7 @@ export const useMonitorLogic = (username?: string) => {
             img_base64: modelMeta[currentModel].detectImg,
           };
 
+          revealCurrentResults();
           setHistoryResults(prev => trimHistory([mockDetect, ...prev.filter(r => r.mode !== '目标检测')]));
 
           // 模拟检测结果供手动选择
@@ -770,7 +867,7 @@ export const useMonitorLogic = (username?: string) => {
           setManualDetections(mockDetections);
           setManualDetectImage(modelMeta[currentModel].detectImg);
           setIsWaitingManualSelect(true);
-          setIsProcessing(false);
+          finishProcessing();
           return;
         }
       }
@@ -781,15 +878,17 @@ export const useMonitorLogic = (username?: string) => {
 
       try {
         // 1. 前置步骤：目标检测（传递模型参数）
+        setProcessingLabel('正在执行目标检测...');
         const detectRes = await fetch(`${API_BASE}/detect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: model || selectedDetectionModel, operator: username || '未知用户' })
         }).then(r => parseResponse(r, '检测接口'));
         detectSuccess = detectRes.success;
-        if (detectRes.success) await fetchHistory(selectedDate);
+        if (detectRes.success) await fetchHistory(selectedDate, true);
 
         // 2. 前置步骤：目标选择（传递模型参数和检测结果，避免重复检测）
+        setProcessingLabel('正在计算目标选择...');
         const selectRes = await fetch(`${API_BASE}/select`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -801,9 +900,10 @@ export const useMonitorLogic = (username?: string) => {
         }).then(r => parseResponse(r, '选择接口'));
         selectSuccess = selectRes.success;
         if (selectRes.success) {
-          await fetchHistory(selectedDate);
+          await fetchHistory(selectedDate, true);
 
           // 3. 核心步骤：目标分割
+          setProcessingLabel('正在执行目标分割...');
           // 兼容 coords（box类型）和 polygon（obb类型）两种字段
           const selectedTarget = selectRes.selected_target;
           const box = selectedTarget.coords || selectedTarget.polygon;
@@ -825,7 +925,7 @@ export const useMonitorLogic = (username?: string) => {
           }
 
           if (segmentRes.success) {
-            await fetchHistory(selectedDate);
+            await fetchHistory(selectedDate, true);
           } else {
             throw new Error(segmentRes.message || 'Segmentation failed');
           }
@@ -850,6 +950,7 @@ export const useMonitorLogic = (username?: string) => {
             timestamp: getBeijingTimestamp(),
             img_base64: "",
           };
+          revealCurrentResults();
           setHistoryResults(prev => trimHistory([
             failedSegment,
             ...prev.filter(r => r.mode !== '目标分割')
@@ -910,6 +1011,7 @@ export const useMonitorLogic = (username?: string) => {
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
 
+          revealCurrentResults();
           setHistoryResults(prev => trimHistory([
             mockSegment,
             mockSelect,
@@ -918,18 +1020,19 @@ export const useMonitorLogic = (username?: string) => {
           ]));
         }
       } finally {
-        setIsProcessing(false);
+        finishProcessing();
       }
     } else {
       // 其他模式目前仅做模拟展示
       await delay(800);
-      setIsProcessing(false);
+      finishProcessing();
     }
   };
 
   return {
     taskMode,
     isProcessing,
+    processingLabel,
     displayResults,
     joints,
     subModes,

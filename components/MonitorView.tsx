@@ -107,6 +107,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const {
     taskMode,
     isProcessing,
+    processingLabel,
     displayResults,
     joints,
     subModes,
@@ -811,7 +812,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               className="flex items-center gap-3 px-8 py-3 bg-indigo-600 text-white rounded-2xl font-black hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-600/20 text-xs disabled:opacity-70"
             >
               {isProcessing ? <Loader2 className="animate-spin" size={16} /> : <Play size={16} fill="currentColor" />}
-              {isProcessing ? '正在同步指令...' : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? '生产模式下禁止执行' : '启动算法模块'}
+              {isProcessing ? processingLabel : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? '生产模式下禁止执行' : '启动算法模块'}
             </button>
 
             <div className="w-px h-8 bg-slate-100 dark:bg-slate-800" />

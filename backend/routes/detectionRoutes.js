@@ -89,6 +89,61 @@ async function getActiveModelWeightPath(type, modelName) {
 /* ===============================
    统一 Python 执行函数
 ================================ */
+// Python 推理库有时会把进度、警告或超长 base64 前缀写到 stdout，
+// 因此不能假设 stdout 一定是纯 JSON；这里优先直接解析，失败后再提取最后一个完整 JSON 对象。
+function parsePythonJson(stdout) {
+  const text = stdout.trim()
+  if (!text) {
+    throw new Error('Python 没有返回数据')
+  }
+
+  try {
+    return JSON.parse(text)
+  } catch {}
+
+  let start = -1
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let lastJson = null
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inString = false
+      }
+      continue
+    }
+
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      if (depth === 0) {
+        start = i
+      }
+      depth += 1
+    } else if (ch === '}') {
+      depth -= 1
+      if (depth === 0 && start >= 0) {
+        lastJson = text.slice(start, i + 1)
+        start = -1
+      }
+    }
+  }
+
+  if (!lastJson) {
+    throw new Error(`未找到 JSON 对象，stdout 末尾: ${text.slice(-200)}`)
+  }
+
+  return JSON.parse(lastJson)
+}
+
 function runPython(scriptPath, args = [], timeoutMs = 60000) {
 
   return new Promise((resolve, reject) => {
@@ -122,11 +177,7 @@ function runPython(scriptPath, args = [], timeoutMs = 60000) {
 
       try {
 
-        if (!stdout) {
-          throw new Error('Python 没有返回数据')
-        }
-
-        const result = JSON.parse(stdout)
+        const result = parsePythonJson(stdout)
 
         resolve(result)
 
@@ -134,7 +185,8 @@ function runPython(scriptPath, args = [], timeoutMs = 60000) {
 
         console.error('[Python Error] stderr:', stderr.slice(-500))
         console.error('[Python Error] stdout:', stdout.slice(-500))
-        reject(new Error(`Python JSON 解析失败: ${err.message}`))
+        const stderrHint = stderr.trim() ? `；stderr: ${stderr.trim().slice(-300)}` : ''
+        reject(new Error(`Python JSON 解析失败: ${err.message}${stderrHint}`))
 
       }
 
@@ -187,11 +239,7 @@ function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs =
 
       try {
 
-        if (!stdout) {
-          throw new Error('Python 没有返回数据')
-        }
-
-        const result = JSON.parse(stdout)
+        const result = parsePythonJson(stdout)
 
         resolve(result)
 
@@ -199,7 +247,8 @@ function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs =
 
         console.error('[Python Error] stderr:', stderr.slice(-500))
         console.error('[Python Error] stdout:', stdout.slice(-500))
-        reject(new Error(`Python JSON 解析失败: ${err.message}`))
+        const stderrHint = stderr.trim() ? `；stderr: ${stderr.trim().slice(-300)}` : ''
+        reject(new Error(`Python JSON 解析失败: ${err.message}${stderrHint}`))
 
       }
 
@@ -366,13 +415,15 @@ router.post('/select', async (req, res) => {
       detectionsToUse = detectResult.results
     }
 
-    const selectResult = await runPython(
+    const stdinPayload = JSON.stringify({
+      detections: detectionsToUse,
+      model: selectedModel
+    })
+
+    const selectResult = await runPythonWithStdin(
       selectScript,
-      [
-        localImagePath,
-        JSON.stringify(detectionsToUse),
-        selectedModel
-      ],
+      [localImagePath, '--stdin'],
+      stdinPayload,
       120000 // CPU 推理较慢，超时设为 120 秒
     )
 
@@ -425,7 +476,7 @@ router.post('/select', async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: '目标选择失败'
+      message: err.message || '目标选择失败'
     })
 
   }
@@ -635,7 +686,7 @@ router.post('/segment', async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: '目标分割失败'
+      message: err.message || '目标分割失败'
     })
 
   }
