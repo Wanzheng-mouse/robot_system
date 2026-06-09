@@ -1705,7 +1705,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
-                className="absolute top-0 right-0 h-full w-[500px] bg-[#0F172A] border-l border-slate-800 shadow-2xl flex flex-col pointer-events-auto p-16 z-overlay-drawer"
+                className="absolute top-0 right-0 h-full w-[500px] bg-[#0F172A] border-l border-slate-800 shadow-2xl flex flex-col pointer-events-auto p-16 z-overlay-drawer overflow-hidden"
               >
                 <div className="flex items-center justify-between mb-16">
                    <div>
@@ -1720,7 +1720,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                    </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto pr-4 space-y-6">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden pr-4 space-y-6">
                   <button 
                     onClick={() => handleModeChange('全流程自动')}
                     className={`w-full relative p-8 rounded-[3rem] border-2 transition-all duration-500 flex flex-col gap-6 overflow-hidden ${
@@ -1735,9 +1735,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       }`}>
                         <Zap size={36} className={taskMode === '全流程自动' ? 'fill-current' : ''} />
                       </div>
-                      <div className="text-left">
-                         <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>全流程自动推理模式</span>
-                         <span className={`text-xs font-bold uppercase tracking-[0.2em] ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
+                      <div className="text-left min-w-0">
+                         <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 truncate ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>全流程自动推理模式</span>
+                         <span className={`text-xs font-bold uppercase tracking-[0.2em] block truncate ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
                       </div>
                     </div>
                     <p className={`text-left text-sm font-medium leading-relaxed relative z-elevated ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
@@ -1763,20 +1763,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               }`}>
                                 <mode.icon size={26} />
                               </div>
-                              <div className="text-left flex-1">
+                              <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标检测' && (
                                 <>
                                   <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2">
+                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0">
                                     {selectedDetectionModel === 'yolo26' ? 'yolo26' : 'XNet'}
                                   </span>
                                 </>
@@ -1842,20 +1842,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               }`}>
                                 <mode.icon size={26} />
                               </div>
-                              <div className="text-left flex-1">
+                              <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标选择' && (
                                 <>
                                   <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2" title={`selectionMode值: ${selectionMode}`}>
+                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0" title={`selectionMode值: ${selectionMode}`}>
                                     {selectionMode === 'auto' ? '全自动' : '手动'}
                                   </span>
                                 </>
@@ -1921,20 +1921,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               }`}>
                                 <mode.icon size={26} />
                               </div>
-                              <div className="text-left flex-1">
+                              <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
                                    {mode.id}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
                                  </div>
                               </div>
                               {taskMode === '目标分割' && (
                                 <>
                                   <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2">
+                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0 max-w-24 truncate">
                                     {selectedSegmentMethod}
                                   </span>
                                 </>
@@ -2045,14 +2045,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             }`}>
                               <mode.icon size={26} />
                             </div>
-                            <div className="text-left flex-1">
+                            <div className="text-left flex-1 min-w-0">
                                <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
                                  {mode.id}
                                </span>
                                <div className="flex items-center gap-3">
                                   <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                   <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
+                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
                                </div>
                             </div>
                             {taskMode === mode.id && <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />}
