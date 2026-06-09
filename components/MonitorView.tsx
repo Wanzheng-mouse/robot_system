@@ -76,7 +76,8 @@ const selectionModeOptions = [
 
 const segmentMethodOptions = [
   { id: 'SAM' as SegmentMethod, name: 'SAM', desc: 'Segment Anything Model，高精度语义分割' },
-  { id: 'GrabCut' as SegmentMethod, name: 'GrabCut', desc: 'OpenCV 传统分割算法，速度快' }
+  { id: 'GrabCut' as SegmentMethod, name: 'GrabCut', desc: 'OpenCV 传统分割算法，速度快' },
+  { id: 'Registration' as SegmentMethod, name: '点云配准分割', desc: 'FPFH + RANSAC + GICP 点云模板分割' }
 ];
 
 const formatBeijingClock = (date = new Date()) => {
@@ -580,7 +581,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   };
 
   const isSegmentMethod = (value: string): value is SegmentMethod => {
-    return ['SAM', 'GrabCut'].includes(value);
+    return ['SAM', 'GrabCut', 'Registration'].includes(value);
   };
 
   const handleSegmentMethodSelect = (methodId: string) => {

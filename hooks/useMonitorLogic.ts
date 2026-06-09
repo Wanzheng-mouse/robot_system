@@ -8,6 +8,16 @@ const API_BASE = '/api';
 
 // CPU 推理超时阈值（120 秒，CPU 推理较慢）
 const CPU_TIMEOUT_MS = 120000;
+const DEFAULT_REGISTRATION_SEGMENT_CONFIG = {
+  scenePcdPath: 'algorithm/segment/scene.pcd',
+  templatePcdPath: 'algorithm/segment/template.pcd',
+  intrinsic: [
+    [615.0, 0, 320.0],
+    [0, 615.0, 240.0],
+    [0, 0, 1]
+  ],
+  imageShape: [480, 640]
+};
 
 const getBeijingTimestamp = (date = new Date()) => {
   const utc = date.getTime() + date.getTimezoneOffset() * 60000;
@@ -59,7 +69,7 @@ export type DetectionModel = 'yolo26' | 'XNet';
 export type SelectionMode = 'auto' | 'manual';
 
 // 新增：目标分割方法
-export type SegmentMethod = 'SAM' | 'GrabCut';
+export type SegmentMethod = 'SAM' | 'GrabCut' | 'Registration';
 
 export interface SubMode {
   id: TaskMode;
@@ -201,6 +211,20 @@ export const useMonitorLogic = (username?: string) => {
     ...body,
     run_started_at: getCurrentRunStartedAt()
   });
+
+  const buildSegmentPayload = (box: any) => {
+    const basePayload: Record<string, any> = {
+      box,
+      method: selectedSegmentMethod,
+      operator: username || '未知用户'
+    };
+
+    if (selectedSegmentMethod === 'Registration') {
+      Object.assign(basePayload, DEFAULT_REGISTRATION_SEGMENT_CONFIG);
+    }
+
+    return withRunStartedAt(basePayload);
+  };
 
   const handleModeChange = useCallback((mode: TaskMode) => {
     setTaskMode(mode);
@@ -463,7 +487,7 @@ export const useMonitorLogic = (username?: string) => {
           const segmentRes = await fetch(`${API_BASE}/segment`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(withRunStartedAt({ box, method: selectedSegmentMethod, operator: username || '未知用户' }))
+            body: JSON.stringify(buildSegmentPayload(box))
           }).then(r => parseResponse(r, '分割接口'));
 
           if (segmentRes.success) {
@@ -534,7 +558,9 @@ export const useMonitorLogic = (username?: string) => {
           const mockMaskArea = Math.floor(30000 + Math.random() * 40000);
           const mockSegTime = selectedSegmentMethod === 'SAM'
             ? (0.8 + Math.random() * 0.8).toFixed(2)
-            : (0.2 + Math.random() * 0.3).toFixed(2);
+            : selectedSegmentMethod === 'Registration'
+              ? (2.5 + Math.random() * 1.5).toFixed(2)
+              : (0.2 + Math.random() * 0.3).toFixed(2);
           const mockSegment = {
             id: Date.now(),
             mode: '目标分割',
@@ -944,7 +970,7 @@ export const useMonitorLogic = (username?: string) => {
             const response = await fetch(`${API_BASE}/segment`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(withRunStartedAt({ box, method: selectedSegmentMethod, operator: username || '未知用户' }))
+              body: JSON.stringify(buildSegmentPayload(box))
             });
             const text = await response.text();
             if (!text) {
@@ -1031,10 +1057,13 @@ export const useMonitorLogic = (username?: string) => {
           const mockMaskArea = Math.floor(30000 + Math.random() * 40000);
           const mockSegTime = selectedSegmentMethod === 'SAM'
             ? (0.8 + Math.random() * 0.8).toFixed(2)
-            : (0.2 + Math.random() * 0.3).toFixed(2);
+            : selectedSegmentMethod === 'Registration'
+              ? (2.5 + Math.random() * 1.5).toFixed(2)
+              : (0.2 + Math.random() * 0.3).toFixed(2);
           const segmentMethodMeta = {
             'SAM': { metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: SAM` },
-            'GrabCut': { metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: GrabCut` }
+            'GrabCut': { metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: GrabCut` },
+            'Registration': { metric: `Mask面积: ${mockMaskArea} px | 耗时: ${mockSegTime}s | 分割方法: 点云配准` }
           };
           const mockSegment = {
             id: Date.now(),

@@ -23,6 +23,15 @@ function getRunEventData(req) {
 
 // 默认测试图片路径（相对于 backend 目录）
 const DEFAULT_TEST_IMAGE = path.join(__dirname, '../../algorithm/training_output/train_2026-03-27T07-47-10/images/test/img_006.png');
+const PROJECT_ROOT = path.resolve(__dirname, '../..');
+const DEFAULT_SEGMENT_SCENE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/scene.pcd');
+const DEFAULT_SEGMENT_TEMPLATE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/template.pcd');
+const DEFAULT_SEGMENT_INTRINSIC = [
+  [615.0, 0, 320.0],
+  [0, 615.0, 240.0],
+  [0, 0, 1]
+];
+const DEFAULT_SEGMENT_IMAGE_SHAPE = [480, 640];
 
 // 预置模型路径映射（兼容 fallback）
 // 使用相对于 backend 目录的路径
@@ -263,6 +272,50 @@ function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs =
 
   })
 
+}
+
+function resolveProjectPath(inputPath, fallbackPath) {
+  const rawPath = typeof inputPath === 'string' && inputPath.trim()
+    ? inputPath.trim()
+    : fallbackPath
+  const resolved = path.isAbsolute(rawPath)
+    ? path.resolve(rawPath)
+    : path.resolve(PROJECT_ROOT, rawPath)
+
+  if (resolved !== PROJECT_ROOT && !resolved.startsWith(PROJECT_ROOT + path.sep)) {
+    throw new Error(`文件路径必须位于项目目录内: ${rawPath}`)
+  }
+
+  return resolved
+}
+
+function normalizeIntrinsic(value) {
+  if (!Array.isArray(value) || value.length !== 3) {
+    return DEFAULT_SEGMENT_INTRINSIC
+  }
+
+  const valid = value.every((row) =>
+    Array.isArray(row) &&
+    row.length === 3 &&
+    row.every((item) => Number.isFinite(Number(item)))
+  )
+
+  return valid ? value.map((row) => row.map(Number)) : DEFAULT_SEGMENT_INTRINSIC
+}
+
+function normalizeImageShape(value) {
+  if (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isFinite(Number(value[0])) &&
+    Number.isFinite(Number(value[1])) &&
+    Number(value[0]) > 0 &&
+    Number(value[1]) > 0
+  ) {
+    return [Number(value[0]), Number(value[1])]
+  }
+
+  return DEFAULT_SEGMENT_IMAGE_SHAPE
 }
 /* ===============================
    目标检测接口
@@ -618,49 +671,112 @@ router.post('/segment', async (req, res) => {
 
   try {
 
-    const { box, method = 'SAM' } = req.body
+    const {
+      box,
+      method = 'SAM',
+      scenePcdPath,
+      templatePcdPath,
+      scene_pcd,
+      template_pcd,
+      intrinsic,
+      imageShape,
+      image_shape,
+      imagePath,
+      image_path,
+      params
+    } = req.body
 
-    if (!box || !Array.isArray(box)) {
-      return res.status(400).json({
-        success: false,
-        message: '缺少有效的分割区域(box)'
-      })
-    }
-
-    const validMethods = ['SAM', 'GrabCut']
+    const validMethods = ['SAM', 'GrabCut', 'Registration']
     const selectedMethod = validMethods.includes(method) ? method : 'SAM'
 
-    // 从数据库获取激活分割模型的权重路径
-    const samWeightResult = await getActiveModelWeightPath('segment', 'SAM');
-    if (samWeightResult.error) {
-      return res.status(400).json({ success: false, message: samWeightResult.error });
-    }
-    let samWeightPath = samWeightResult.path;
-    // fallback 到预置 SAM 权重
-    if (!samWeightPath) {
-      samWeightPath = path.join(__dirname, '../../algorithm/weights/SAM/sam3.pt');
-    }
-
     const localImagePath = DEFAULT_TEST_IMAGE
+    let segmentResult
 
-    const segmentScript = path.join(
-      __dirname,
-      '../../algorithm/segment/TargetSegment.py'
-    )
+    if (selectedMethod === 'Registration') {
+      // 点云配准分割运行环境：
+      // 1. 这里调用的是后端进程可访问的 Python（Windows 下通常是 python）。
+      // 2. 需要在同一个 Python 环境安装核心依赖：
+      //    python -m pip install open3d scipy opencv-python numpy
+      // 4. 默认点云文件位置为 algorithm/segment/scene.pcd 和 algorithm/segment/template.pcd。
+      const registrationScript = path.join(
+        __dirname,
+        '../../algorithm/segment/RegistrationSegmentCLI.py'
+      )
 
-    const segmentResult = await runPython(
-      segmentScript,
-      [
-        localImagePath,
-        JSON.stringify(box),
-        selectedMethod,
-        samWeightPath
-      ],
-      300000 // 分割操作较慢，超时设为 5 分钟
-    )
+      const payload = {
+        scene_pcd: resolveProjectPath(scene_pcd || scenePcdPath, DEFAULT_SEGMENT_SCENE_PCD),
+        template_pcd: resolveProjectPath(template_pcd || templatePcdPath, DEFAULT_SEGMENT_TEMPLATE_PCD),
+        image_path: resolveProjectPath(image_path || imagePath, localImagePath),
+        intrinsic: normalizeIntrinsic(intrinsic),
+        image_shape: normalizeImageShape(image_shape || imageShape),
+        params: params || {}
+      }
+
+      if (!fs.existsSync(payload.scene_pcd)) {
+        return res.status(400).json({
+          success: false,
+          message: `点云场景文件不存在: ${payload.scene_pcd}`
+        })
+      }
+
+      if (!fs.existsSync(payload.template_pcd)) {
+        return res.status(400).json({
+          success: false,
+          message: `点云模板文件不存在: ${payload.template_pcd}`
+        })
+      }
+
+      segmentResult = await runPythonWithStdin(
+        registrationScript,
+        ['--stdin'],
+        JSON.stringify(payload),
+        300000 // 点云配准较慢，超时设为 5 分钟
+      )
+
+      if (!segmentResult.success && /No module named ['"]open3d['"]/.test(segmentResult.error || '')) {
+        segmentResult.message = '点云配准分割缺少 Python 依赖 open3d，请在后端 Python 环境执行: python -m pip install open3d scipy opencv-python numpy'
+      }
+    } else {
+      if (!box || !Array.isArray(box)) {
+        return res.status(400).json({
+          success: false,
+          message: '缺少有效的分割区域(box)'
+        })
+      }
+
+      // 从数据库获取激活分割模型的权重路径
+      const samWeightResult = await getActiveModelWeightPath('segment', 'SAM');
+      if (samWeightResult.error) {
+        return res.status(400).json({ success: false, message: samWeightResult.error });
+      }
+      let samWeightPath = samWeightResult.path;
+      // fallback 到预置 SAM 权重
+      if (!samWeightPath) {
+        samWeightPath = path.join(__dirname, '../../algorithm/weights/SAM/sam3.pt');
+      }
+
+      const segmentScript = path.join(
+        __dirname,
+        '../../algorithm/segment/TargetSegment.py'
+      )
+
+      segmentResult = await runPython(
+        segmentScript,
+        [
+          localImagePath,
+          JSON.stringify(box),
+          selectedMethod,
+          samWeightPath
+        ],
+        300000 // 分割操作较慢，超时设为 5 分钟
+      )
+    }
 
     if (!segmentResult.success) {
-      return res.status(400).json(segmentResult)
+      return res.status(400).json({
+        ...segmentResult,
+        message: segmentResult.message || segmentResult.error || '目标分割失败'
+      })
     }
 
     const duration =
@@ -674,7 +790,9 @@ router.post('/segment', async (req, res) => {
       mode: '目标分割',
       result: '成功',
       metric:
-        `Mask面积: ${segmentResult.mask_area || 0} px | 耗时: ${duration}`,
+        segmentResult.metric
+          ? `${segmentResult.metric} | 耗时: ${duration}`
+          : `Mask面积: ${segmentResult.mask_area || 0} px | 耗时: ${duration}`,
       img_base64: segmentResult.visual_summary,
       operator,
       event_data: runEventData
