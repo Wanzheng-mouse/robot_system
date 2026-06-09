@@ -211,6 +211,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [isDetectingCameras, setIsDetectingCameras] = useState(false);
   const [showGlobalCameraSelector, setShowGlobalCameraSelector] = useState(false);
   const [showLocalCameraSelector, setShowLocalCameraSelector] = useState(false);
+  const cameraOverlayVisibilityClass = isDrawerOpen
+    ? 'opacity-0'
+    : 'opacity-100';
 
   // 任务执行状态
   const [currentStep, setCurrentStep] = useState<'idle' | 'detect' | 'select' | 'segment' | 'execute' | 'complete'>('idle');
@@ -1005,10 +1008,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 视频容器 */}
                     <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(16, 185, 129, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor" style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className={`absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className={`absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className={`absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-global)' }} />
+                      <div className={`absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-global)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -1020,7 +1023,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           streamType="color"
                         />
                       </div>
-                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-elevated">
+                      <div className={`absolute top-4 left-4 right-4 flex items-center justify-between z-elevated transition-opacity duration-200 ${cameraOverlayVisibilityClass}`}>
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-global)' }} />
                           <span>全局相机</span>
@@ -1122,10 +1125,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     {/* 视频容器 */}
                     <div className="relative w-full aspect-[4/3] max-w-[800px] mx-auto overflow-hidden rounded-3xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-lg" style={{ boxShadow: '0 4px 14px 0 rgba(124, 58, 237, 0.1)' }}>
                       {/* 四角装饰 */}
-                      <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
-                      <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor" style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className={`absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 rounded-tl-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className={`absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 rounded-tr-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className={`absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 rounded-bl-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-local)' }} />
+                      <div className={`absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 rounded-br-3xl z-decor transition-opacity duration-200 ${cameraOverlayVisibilityClass}`} style={{ borderColor: 'var(--camera-local)' }} />
 
                       <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center">
                         <CameraStream
@@ -1137,7 +1140,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           streamType={selectedStreamType}
                         />
                       </div>
-                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-elevated">
+                      <div className={`absolute top-4 left-4 right-4 flex items-center justify-between z-elevated transition-opacity duration-200 ${cameraOverlayVisibilityClass}`}>
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-local)' }} />
                           <span>局部相机</span>
