@@ -13,6 +13,11 @@ const __dirname = path.dirname(__filename)
 const router = express.Router()
 
 const pythonCmd = process.platform === 'win32' ? 'python' : 'python3'
+const pythonEnv = {
+  ...process.env,
+  PYTHONIOENCODING: 'utf-8',
+  PYTHONUTF8: '1'
+}
 
 function getRunEventData(req) {
   const runStartedAt = req.body?.run_started_at
@@ -167,7 +172,7 @@ function runPython(scriptPath, args = [], timeoutMs = 60000) {
 
   return new Promise((resolve, reject) => {
 
-    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args])
+    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
 
     let stdout = ''
     let stderr = ''
@@ -223,7 +228,7 @@ function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs =
 
   return new Promise((resolve, reject) => {
 
-    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args])
+    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
 
     let stdout = ''
     let stderr = ''

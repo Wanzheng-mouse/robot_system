@@ -94,6 +94,24 @@ const formatBeijingClock = (date = new Date()) => {
   return `${hh}:${mm}:${ss}`;
 };
 
+const metricKeyFallbacks: Record<string, string[]> = {
+  '目标分割': ['Mask面积', 'Fitness', 'RMSE', '模板', '耗时'],
+  '姿态估计': ['相似度', '位置', 'RX', 'RY', 'RZ', '估计方法', '耗时'],
+};
+
+const normalizeMetricKey = (mode: string, key: string, index: number) => {
+  if (!key.includes('�')) return key;
+
+  const normalizedKey = key
+    .replace(/mask/i, 'Mask')
+    .replace(/[^a-zA-Z0-9%]+/g, '');
+
+  if (/^mask$/i.test(normalizedKey)) return 'Mask面积';
+  if (/^g$/i.test(normalizedKey)) return '模板';
+
+  return metricKeyFallbacks[mode]?.[index] || key.replace(/�+/g, '').trim() || '指标';
+};
+
 const MonitorView: React.FC<MonitorViewProps> = ({
   currentTask,
   systemStatus,
@@ -1635,7 +1653,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 sm:gap-x-4 gap-y-2 sm:gap-y-3">
                                {res.metric.split('|').map((item: string, mIdx: number) => {
                                  const parts = item.trim().split(':');
-                                 const key = parts[0]?.trim() || '';
+                                 const rawKey = parts[0]?.trim() || '';
+                                 const key = normalizeMetricKey(res.mode, rawKey, mIdx);
                                  const value = parts.slice(1).join(':').trim() || '';
                                  const isPercent = value.includes('%');
                                  const numVal = parseFloat(value);
