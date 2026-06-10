@@ -467,7 +467,8 @@ export const seedRegistry = () => {
     ['algorithm', 'detect',    '目标检测', 'info',   10],
     ['algorithm', 'select',    '算法模块', 'info',   20],
     ['algorithm', 'segment',   '目标分割', 'info',   30],
-    ['algorithm', 'result',    '算法结果', 'success', 40],
+    ['algorithm', 'pose',      '姿态估计', 'info',   40],
+    ['algorithm', 'result',    '算法结果', 'success', 50],
     ['algorithm', 'general',   '其他算法', 'info',   99],
 
     ['alarm',     'fault',     '设备告警', 'warn',   10],

@@ -30,6 +30,13 @@ algorithm/training_output/
 algorithm/weights/
 
 # ====================
+# 模板库与运行时点云（本地大文件，不上传）
+# ====================
+algorithm/pose/templates/
+algorithm/segment/templates/
+algorithm/segment/generated_scene/
+
+# ====================
 # YOLO 算法包（通过 pip install ultralytics 安装）
 # ====================
 algorithm/detection/ultralytics/

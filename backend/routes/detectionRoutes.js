@@ -24,14 +24,17 @@ function getRunEventData(req) {
 // 默认测试图片路径（相对于 backend 目录）
 const DEFAULT_TEST_IMAGE = path.join(__dirname, '../../algorithm/training_output/train_2026-03-27T07-47-10/images/test/img_006.png');
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
-const DEFAULT_SEGMENT_SCENE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/scene.pcd');
-const DEFAULT_SEGMENT_TEMPLATE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/template.pcd');
+const DEFAULT_SEGMENT_SCENE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/templates/lib_controller/lib-2/xy_0_cloud.ply');
+const DEFAULT_SEGMENT_TEMPLATE_PCD = path.join(PROJECT_ROOT, 'algorithm/segment/templates/lib_controller/lib-2/xy_0_cloud.ply');
+const DEFAULT_SEGMENT_TEMPLATE_DIR = path.join(PROJECT_ROOT, 'algorithm/segment/templates/lib_controller/lib-2');
+const GENERATED_SCENE_PCD_DIR = path.join(PROJECT_ROOT, 'algorithm/segment/generated_scene');
 const DEFAULT_SEGMENT_INTRINSIC = [
   [615.0, 0, 320.0],
   [0, 615.0, 240.0],
   [0, 0, 1]
 ];
 const DEFAULT_SEGMENT_IMAGE_SHAPE = [480, 640];
+const DEFAULT_POSE_TEMPLATE_DIR = path.join(PROJECT_ROOT, 'algorithm/pose/templates');
 
 // 预置模型路径映射（兼容 fallback）
 // 使用相对于 backend 目录的路径
@@ -316,6 +319,11 @@ function normalizeImageShape(value) {
   }
 
   return DEFAULT_SEGMENT_IMAGE_SHAPE
+}
+
+function createScenePcdPath() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  return path.join(GENERATED_SCENE_PCD_DIR, `scene_${stamp}.ply`)
 }
 /* ===============================
    目标检测接口
@@ -678,11 +686,15 @@ router.post('/segment', async (req, res) => {
       templatePcdPath,
       scene_pcd,
       template_pcd,
+      templateDir,
+      template_dir,
       intrinsic,
       imageShape,
       image_shape,
       imagePath,
       image_path,
+      depthPath,
+      depth_path,
       params
     } = req.body
 
@@ -697,18 +709,76 @@ router.post('/segment', async (req, res) => {
       // 1. 这里调用的是后端进程可访问的 Python（Windows 下通常是 python）。
       // 2. 需要在同一个 Python 环境安装核心依赖：
       //    python -m pip install open3d scipy opencv-python numpy
-      // 4. 默认点云文件位置为 algorithm/segment/scene.pcd 和 algorithm/segment/template.pcd。
+      // 3. 默认点云文件使用整理后的 algorithm/segment/templates 模板库内的 .ply 文件。
       const registrationScript = path.join(
         __dirname,
         '../../algorithm/segment/RegistrationSegmentCLI.py'
       )
+      const scenePointCloudScript = path.join(
+        __dirname,
+        '../../algorithm/segment/ScenePointCloud.py'
+      )
+
+      const explicitScenePcd = scene_pcd || scenePcdPath
+      const normalizedIntrinsic = normalizeIntrinsic(intrinsic)
+      const normalizedImageShape = normalizeImageShape(image_shape || imageShape)
+      const resolvedImagePath = resolveProjectPath(image_path || imagePath, localImagePath)
+      let resolvedScenePcd = explicitScenePcd
+        ? resolveProjectPath(explicitScenePcd, DEFAULT_SEGMENT_SCENE_PCD)
+        : ''
+      let scenePointCloudInfo = null
+
+      if (!resolvedScenePcd) {
+        if (!fs.existsSync(scenePointCloudScript)) {
+          return res.status(404).json({
+            success: false,
+            message: '场景点云生成算法文件不存在'
+          })
+        }
+
+        const generatedScenePayload = {
+          image_path: resolvedImagePath,
+          depth_path: depth_path || depthPath
+            ? resolveProjectPath(depth_path || depthPath, '')
+            : '',
+          output_pcd: createScenePcdPath(),
+          box,
+          intrinsic: normalizedIntrinsic,
+          image_shape: normalizedImageShape
+        }
+
+        const generatedScene = await runPythonWithStdin(
+          scenePointCloudScript,
+          ['--stdin'],
+          JSON.stringify(generatedScenePayload),
+          120000
+        )
+
+        if (!generatedScene.success) {
+          return res.status(400).json({
+            ...generatedScene,
+            message: generatedScene.message || generatedScene.error || '场景点云生成失败'
+          })
+        }
+
+        resolvedScenePcd = generatedScene.scene_pcd
+        scenePointCloudInfo = {
+          scene_pcd: generatedScene.scene_pcd,
+          points: generatedScene.points,
+          source: generatedScene.source,
+          bounds: generatedScene.bounds
+        }
+      }
 
       const payload = {
-        scene_pcd: resolveProjectPath(scene_pcd || scenePcdPath, DEFAULT_SEGMENT_SCENE_PCD),
-        template_pcd: resolveProjectPath(template_pcd || templatePcdPath, DEFAULT_SEGMENT_TEMPLATE_PCD),
-        image_path: resolveProjectPath(image_path || imagePath, localImagePath),
-        intrinsic: normalizeIntrinsic(intrinsic),
-        image_shape: normalizeImageShape(image_shape || imageShape),
+        scene_pcd: resolvedScenePcd,
+        template_pcd: template_pcd || templatePcdPath
+          ? resolveProjectPath(template_pcd || templatePcdPath, DEFAULT_SEGMENT_TEMPLATE_PCD)
+          : '',
+        template_dir: resolveProjectPath(template_dir || templateDir, DEFAULT_SEGMENT_TEMPLATE_DIR),
+        image_path: resolvedImagePath,
+        intrinsic: normalizedIntrinsic,
+        image_shape: normalizedImageShape,
         params: params || {}
       }
 
@@ -719,10 +789,17 @@ router.post('/segment', async (req, res) => {
         })
       }
 
-      if (!fs.existsSync(payload.template_pcd)) {
+      if (payload.template_pcd && !fs.existsSync(payload.template_pcd)) {
         return res.status(400).json({
           success: false,
           message: `点云模板文件不存在: ${payload.template_pcd}`
+        })
+      }
+
+      if (!payload.template_pcd && !fs.existsSync(payload.template_dir)) {
+        return res.status(400).json({
+          success: false,
+          message: `点云模板库目录不存在: ${payload.template_dir}`
         })
       }
 
@@ -735,6 +812,12 @@ router.post('/segment', async (req, res) => {
 
       if (!segmentResult.success && /No module named ['"]open3d['"]/.test(segmentResult.error || '')) {
         segmentResult.message = '点云配准分割缺少 Python 依赖 open3d，请在后端 Python 环境执行: python -m pip install open3d scipy opencv-python numpy'
+      }
+
+      if (scenePointCloudInfo) {
+        segmentResult.scene_pcd = scenePointCloudInfo.scene_pcd
+        segmentResult.scene_pcd_points = scenePointCloudInfo.points
+        segmentResult.scene_pcd_source = scenePointCloudInfo.source
       }
     } else {
       if (!box || !Array.isArray(box)) {
@@ -795,7 +878,15 @@ router.post('/segment', async (req, res) => {
           : `Mask面积: ${segmentResult.mask_area || 0} px | 耗时: ${duration}`,
       img_base64: segmentResult.visual_summary,
       operator,
-      event_data: runEventData
+      event_data: {
+        ...runEventData,
+        scene_pcd: segmentResult.scene_pcd || null,
+        scene_pcd_points: segmentResult.scene_pcd_points || null,
+        scene_pcd_source: segmentResult.scene_pcd_source || null,
+        template_dir: segmentResult.template_dir || null,
+        best_template: segmentResult.best_template || null,
+        templates_evaluated: segmentResult.templates_evaluated || null
+      }
     })
 
     res.json({
@@ -824,6 +915,129 @@ router.post('/segment', async (req, res) => {
     res.status(500).json({
       success: false,
       message: err.message || '目标分割失败'
+    })
+
+  }
+
+})
+
+/* ===============================
+   姿态估计接口
+   ================================ */
+router.post('/pose', async (req, res) => {
+
+  const startTime = Date.now()
+  const operator = req.body.operator || '未知用户'
+  const runEventData = getRunEventData(req)
+
+  try {
+
+    const {
+      target,
+      box,
+      selectedTarget,
+      imagePath,
+      image_path,
+      templateDir,
+      template_dir,
+      maskSuffix,
+      mask_suffix,
+      method
+    } = req.body
+
+    const localImagePath = resolveProjectPath(image_path || imagePath, DEFAULT_TEST_IMAGE)
+    const poseScript = path.join(
+      __dirname,
+      '../../algorithm/pose/PoseEstimator.py'
+    )
+
+    if (!fs.existsSync(poseScript)) {
+      return res.status(404).json({
+        success: false,
+        message: '姿态估计算法文件不存在'
+      })
+    }
+
+    if (!fs.existsSync(localImagePath)) {
+      return res.status(404).json({
+        success: false,
+        message: `图片路径不存在: ${localImagePath}`
+      })
+    }
+
+    const payload = {
+      image_path: localImagePath,
+      template_dir: resolveProjectPath(template_dir || templateDir, DEFAULT_POSE_TEMPLATE_DIR),
+      mask_suffix: mask_suffix || maskSuffix || '_mask.png',
+      method: method || 'ImageSimilarity',
+      target: target || selectedTarget || box || null
+    }
+
+    const poseResult = await runPythonWithStdin(
+      poseScript,
+      ['--stdin'],
+      JSON.stringify(payload),
+      120000
+    )
+
+    if (!poseResult.success) {
+      return res.status(400).json({
+        ...poseResult,
+        message: poseResult.message || poseResult.error || '姿态估计失败'
+      })
+    }
+
+    const duration =
+      ((Date.now() - startTime) / 1000).toFixed(2) + 's'
+
+    const metric =
+      poseResult.metric
+        ? `${poseResult.metric} | 耗时: ${duration}`
+        : `相似度: ${poseResult.similarity || 0} | 耗时: ${duration}`
+
+    await logService.writeAlgorithmResult({
+      level: 'success',
+      sub_type: 'pose',
+      category: '姿态估计',
+      algo_name: '姿态估计',
+      mode: '姿态估计',
+      result: '成功',
+      metric,
+      img_base64: poseResult.visual_summary,
+      operator,
+      event_data: {
+        ...runEventData,
+        pose: poseResult.pose || null,
+        method: poseResult.method || method || 'ImageSimilarity',
+        best_template: poseResult.best_template || null,
+        match_box: poseResult.match_box || null
+      }
+    })
+
+    res.json({
+      ...poseResult,
+      duration
+    })
+
+  } catch (err) {
+
+    console.error('姿态估计接口异常:', err)
+
+    await logService.writeAlgorithmResult({
+      level: 'error',
+      sub_type: 'pose',
+      category: '姿态估计',
+      algo_name: '姿态估计',
+      mode: '姿态估计',
+      result: '失败',
+      metric: err.message || '姿态估计失败',
+      operator,
+      event_data: runEventData
+    })
+
+    res.status(500).json({
+      success: false,
+      message: err.message || '姿态估计失败'
     })
 
   }

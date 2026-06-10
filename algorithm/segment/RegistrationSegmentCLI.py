@@ -60,6 +60,45 @@ def normalize_path(value):
     return os.path.abspath(os.path.expanduser(value.strip()))
 
 
+def collect_template_paths(template_dir, template_path):
+    if template_dir:
+        if not os.path.isdir(template_dir):
+            raise FileNotFoundError(f"template_dir not found: {template_dir}")
+
+        paths = []
+        for root, _, files in os.walk(template_dir):
+            for filename in files:
+                if filename.lower().endswith((".ply", ".pcd")):
+                    paths.append(os.path.join(root, filename))
+        return sorted(paths)
+
+    if template_path:
+        if not os.path.exists(template_path):
+            raise FileNotFoundError(f"template_pcd not found: {template_path}")
+        return [template_path]
+
+    return []
+
+
+def is_better_match(candidate, current):
+    if current is None:
+        return True
+
+    _, candidate_result, candidate_area, _ = candidate
+    _, current_result, current_area, _ = current
+    candidate_score = (
+        float(candidate_result.fitness),
+        -float(candidate_result.inlier_rmse),
+        int(candidate_area),
+    )
+    current_score = (
+        float(current_result.fitness),
+        -float(current_result.inlier_rmse),
+        int(current_area),
+    )
+    return candidate_score > current_score
+
+
 class RegistrationSegmentation:
     """
     Point-cloud registration based segmentation.
@@ -250,14 +289,21 @@ def main():
 
         scene_path = normalize_path(payload.get("scene_pcd") or payload.get("scenePcdPath"))
         template_path = normalize_path(payload.get("template_pcd") or payload.get("templatePcdPath"))
+        template_dir = normalize_path(payload.get("template_dir") or payload.get("templateDir"))
         image_path = normalize_path(payload.get("image_path") or payload.get("imagePath"))
 
         if not os.path.exists(scene_path):
             output({"success": False, "error": f"scene_pcd not found: {scene_path}"})
             return
 
-        if not os.path.exists(template_path):
-            output({"success": False, "error": f"template_pcd not found: {template_path}"})
+        try:
+            template_paths = collect_template_paths(template_dir, template_path)
+        except FileNotFoundError as exc:
+            output({"success": False, "error": str(exc)})
+            return
+
+        if not template_paths:
+            output({"success": False, "error": "No point-cloud templates found"})
             return
 
         intrinsic = np.asarray(payload.get("intrinsic"), dtype=np.float64)
@@ -277,14 +323,9 @@ def main():
         image_shape = (int(image_shape[0]), int(image_shape[1]))
 
         scene_pcd = o3d.io.read_point_cloud(scene_path)
-        template_pcd = o3d.io.read_point_cloud(template_path)
 
         if len(scene_pcd.points) == 0:
             output({"success": False, "error": f"scene_pcd has no points: {scene_path}"})
-            return
-
-        if len(template_pcd.points) == 0:
-            output({"success": False, "error": f"template_pcd has no points: {template_path}"})
             return
 
         params = payload.get("params") or {}
@@ -296,8 +337,37 @@ def main():
             kernel_size=int(params.get("kernel_size", 15)),
         )
 
-        mask, result = segmentor.segment(scene_pcd, template_pcd, intrinsic, image_shape)
-        mask_area = int(np.count_nonzero(mask))
+        best_match = None
+        failed_templates = []
+        for current_template_path in template_paths:
+            try:
+                template_pcd = o3d.io.read_point_cloud(current_template_path)
+                if len(template_pcd.points) == 0:
+                    failed_templates.append(
+                        {"template_pcd": current_template_path, "error": "template_pcd has no points"}
+                    )
+                    continue
+
+                mask, result = segmentor.segment(scene_pcd, template_pcd, intrinsic, image_shape)
+                mask_area = int(np.count_nonzero(mask))
+                candidate = (mask, result, mask_area, current_template_path)
+                if is_better_match(candidate, best_match):
+                    best_match = candidate
+            except Exception as exc:
+                failed_templates.append({"template_pcd": current_template_path, "error": str(exc)})
+
+        if best_match is None:
+            output(
+                {
+                    "success": False,
+                    "error": "No template could be registered",
+                    "templates_evaluated": len(template_paths),
+                    "failed_templates": failed_templates[:10],
+                }
+            )
+            return
+
+        mask, result, mask_area, best_template_path = best_match
         visual_summary = encode_visual(mask, image_path)
 
         output(
@@ -309,10 +379,14 @@ def main():
                 "mask_area": mask_area,
                 "fitness": float(result.fitness),
                 "rmse": float(result.inlier_rmse),
+                "template_dir": template_dir or None,
+                "best_template": best_template_path,
+                "templates_evaluated": len(template_paths),
                 "metric": (
                     f"Mask面积: {mask_area} px | "
                     f"Fitness: {float(result.fitness):.4f} | "
-                    f"RMSE: {float(result.inlier_rmse):.6f}"
+                    f"RMSE: {float(result.inlier_rmse):.6f} | "
+                    f"模板: {os.path.basename(best_template_path)}"
                 ),
                 "visual_summary": visual_summary,
                 "transform": np.asarray(result.transformation).tolist(),

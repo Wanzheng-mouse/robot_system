@@ -35,11 +35,12 @@ import {
   Video,
   LayoutDashboard,
   Camera,
-  RotateCcw
+  RotateCcw,
+  Scan
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Task, RoleType, SystemMode } from '../types';
-import { useMonitorLogic, TaskMode, DetectionModel, SelectionMode, SegmentMethod } from '../hooks/useMonitorLogic';
+import { useMonitorLogic, TaskMode, DetectionModel, SelectionMode, SegmentMethod, PoseMethod } from '../hooks/useMonitorLogic';
 import CameraStream from './CameraStream';
 import RobotModel3D from './RobotModel3D';
 
@@ -78,6 +79,10 @@ const segmentMethodOptions = [
   { id: 'SAM' as SegmentMethod, name: 'SAM', desc: 'Segment Anything Model，高精度语义分割' },
   { id: 'GrabCut' as SegmentMethod, name: 'GrabCut', desc: 'OpenCV 传统分割算法，速度快' },
   { id: 'Registration' as SegmentMethod, name: '点云配准分割', desc: 'FPFH + RANSAC + GICP 点云模板分割' }
+];
+
+const poseMethodOptions = [
+  { id: 'ImageSimilarity' as PoseMethod, name: '图像相似性姿态估计', desc: '目标分割后，基于分割 ROI 与模板 mask 的 NCC 相似度匹配，输出目标中心位置与角度' }
 ];
 
 const formatBeijingClock = (date = new Date()) => {
@@ -130,6 +135,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     setSelectionMode,
     selectedSegmentMethod,
     setSelectedSegmentMethod,
+    selectedPoseMethod,
+    setSelectedPoseMethod,
     manualDetections,
     manualDetectImage,
     isWaitingManualSelect,
@@ -142,6 +149,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [isModelSelectorOpen, setIsModelSelectorOpen] = useState(false);
   const [isSelectionModeOpen, setIsSelectionModeOpen] = useState(false);
   const [isSegmentMethodOpen, setIsSegmentMethodOpen] = useState(false);
+  const [isPoseMethodOpen, setIsPoseMethodOpen] = useState(false);
   const [isHistoryPanelOpen, setIsHistoryPanelOpen] = useState(false);
   // 记录溯源记录下拉区域，用来判断用户点击的是面板内部还是外部。
   const historyPanelRef = useRef<HTMLDivElement>(null);
@@ -555,6 +563,18 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
   const handleSubModeClick = (modeId: string) => {
     handleModeChange(modeId as TaskMode);
+    if (modeId !== '目标检测') {
+      setIsModelSelectorOpen(false);
+    }
+    if (modeId !== '目标选择' && modeId !== '目标分割') {
+      setIsSelectionModeOpen(false);
+    }
+    if (modeId !== '目标分割') {
+      setIsSegmentMethodOpen(false);
+    }
+    if (modeId !== '姿态估计') {
+      setIsPoseMethodOpen(false);
+    }
     if (modeId === '目标检测') {
       setIsModelSelectorOpen(true);
     }
@@ -566,6 +586,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       // 目标分割流程：直接弹出分割方法选择，关闭其他面板
       setIsSelectionModeOpen(false);
       setIsSegmentMethodOpen(true);
+    }
+    if (modeId === '姿态估计') {
+      setIsSelectionModeOpen(false);
+      setIsSegmentMethodOpen(false);
+      setIsPoseMethodOpen(true);
     }
   };
 
@@ -599,6 +624,24 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
   const handleSegmentMethodQuit = () => {
     setIsSegmentMethodOpen(false);
+  };
+
+  const isPoseMethod = (value: string): value is PoseMethod => {
+    return value === 'ImageSimilarity';
+  };
+
+  const handlePoseMethodSelect = (methodId: string) => {
+    if (isPoseMethod(methodId)) {
+      setSelectedPoseMethod(methodId);
+    } else {
+      console.warn(`非法的姿态估计方法：${methodId}，默认使用图像相似性`);
+      setSelectedPoseMethod('ImageSimilarity');
+    }
+    setIsPoseMethodOpen(false);
+  };
+
+  const handlePoseMethodQuit = () => {
+    setIsPoseMethodOpen(false);
   };
 
   // 计算 object-contain 的实际渲染区域
@@ -1609,6 +1652,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                    '选中目标': 'from-rose-400 to-pink-500',
                                    '手动选中': 'from-rose-400 to-pink-500',
                                    '选择模式': 'from-amber-400 to-orange-500',
+                                   '相似度': 'from-fuchsia-400 to-pink-500',
+                                   '位置': 'from-sky-400 to-cyan-500',
+                                   'RZ': 'from-purple-400 to-indigo-500',
+                                   '估计方法': 'from-indigo-400 to-blue-500',
                                  };
                                  const barColor = colorMap[key] || 'from-slate-300 to-slate-400';
                                  const dotColorMap: Record<string, string> = {
@@ -1621,6 +1668,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                    '选中目标': 'bg-rose-400',
                                    '手动选中': 'bg-rose-400',
                                    '选择模式': 'bg-amber-400',
+                                   '相似度': 'bg-fuchsia-400',
+                                   '位置': 'bg-sky-400',
+                                   'RZ': 'bg-purple-400',
+                                   '估计方法': 'bg-indigo-400',
                                  };
                                  const dotColor = dotColorMap[key] || 'bg-slate-400';
 
@@ -2027,6 +2078,86 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                       </div>
                                       {selectedSegmentMethod === opt.id && (
                                         <CheckCircle2 size={20} className="text-emerald-500" />
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+                          </>
+                        ) : mode.id === '姿态估计' ? (
+                          <>
+                            <button
+                              onClick={() => handleSubModeClick(mode.id)}
+                              className={`w-full flex items-center gap-6 p-6 rounded-[2.25rem] border transition-all duration-300 ${
+                                taskMode === mode.id
+                                  ? 'bg-white/15 border-indigo-500 text-white shadow-xl scale-[1.01]'
+                                  : 'border-white/5 text-slate-500 hover:bg-white/5'
+                              }`}
+                            >
+                              <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${
+                                taskMode === mode.id ? 'bg-indigo-600 text-white rotate-6 shadow-xl' : 'bg-slate-800 text-slate-500'
+                              }`}>
+                                <mode.icon size={26} />
+                              </div>
+                              <div className="text-left flex-1 min-w-0">
+                                 <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
+                                   {mode.id}
+                                 </span>
+                                 <div className="flex items-center gap-3">
+                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
+                                    <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                 </div>
+                              </div>
+                              {taskMode === '姿态估计' && (
+                                <>
+                                  <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
+                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0 max-w-28 truncate">
+                                    {poseMethodOptions.find(opt => opt.id === selectedPoseMethod)?.name || '图像相似性姿态估计'}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+
+                            {/* 姿态估计的方法选择器 */}
+                            {isPoseMethodOpen && taskMode === '姿态估计' && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
+                              >
+                                <div className="flex items-center justify-between mb-6">
+                                  <div className="flex items-center gap-4">
+                                    <Scan size={26} className="text-indigo-400" />
+                                    <span className="text-base font-black uppercase tracking-widest">选择姿态估计方法</span>
+                                  </div>
+                                  <button
+                                    onClick={handlePoseMethodQuit}
+                                    className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
+                                  >
+                                    <ArrowLeft size={18} />
+                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 gap-4">
+                                  {poseMethodOptions.map((opt) => (
+                                    <button
+                                      key={opt.id}
+                                      onClick={() => handlePoseMethodSelect(opt.id)}
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                    >
+                                      <div className="flex items-center gap-4 min-w-0">
+                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400 shrink-0">
+                                          <Scan size={20} />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <span className="text-sm font-black text-white">{opt.name}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 leading-relaxed">{opt.desc}</span>
+                                        </div>
+                                      </div>
+                                      {selectedPoseMethod === opt.id && (
+                                        <CheckCircle2 size={20} className="text-emerald-500 shrink-0" />
                                       )}
                                     </button>
                                   ))}

@@ -8,15 +8,15 @@ const API_BASE = '/api';
 
 // CPU 推理超时阈值（120 秒，CPU 推理较慢）
 const CPU_TIMEOUT_MS = 120000;
+const DEFAULT_REGISTRATION_TEMPLATE_DIR = 'algorithm/segment/templates/lib_controller/lib-2';
 const DEFAULT_REGISTRATION_SEGMENT_CONFIG = {
-  scenePcdPath: 'algorithm/segment/scene.pcd',
-  templatePcdPath: 'algorithm/segment/template.pcd',
+  template_dir: DEFAULT_REGISTRATION_TEMPLATE_DIR,
   intrinsic: [
     [615.0, 0, 320.0],
     [0, 615.0, 240.0],
     [0, 0, 1]
   ],
-  imageShape: [480, 640]
+  image_shape: [480, 640]
 };
 
 const getBeijingTimestamp = (date = new Date()) => {
@@ -71,6 +71,9 @@ export type SelectionMode = 'auto' | 'manual';
 // 新增：目标分割方法
 export type SegmentMethod = 'SAM' | 'GrabCut' | 'Registration';
 
+// 新增：姿态估计方法
+export type PoseMethod = 'ImageSimilarity';
+
 export interface SubMode {
   id: TaskMode;
   icon: any;
@@ -122,6 +125,9 @@ export const useMonitorLogic = (username?: string) => {
 
   // 新增：目标分割方法（SAM/GrabCut）
   const [selectedSegmentMethod, setSelectedSegmentMethod] = useState<SegmentMethod>('SAM');
+
+  // 新增：姿态估计方法
+  const [selectedPoseMethod, setSelectedPoseMethod] = useState<PoseMethod>('ImageSimilarity');
 
   // 新增：手动选择相关状态
   const [manualDetections, setManualDetections] = useState<any[] | null>(null);
@@ -225,6 +231,12 @@ export const useMonitorLogic = (username?: string) => {
 
     return withRunStartedAt(basePayload);
   };
+
+  const buildPosePayload = (target: any) => withRunStartedAt({
+    target,
+    method: selectedPoseMethod,
+    operator: username || '未知用户'
+  });
 
   const handleModeChange = useCallback((mode: TaskMode) => {
     setTaskMode(mode);
@@ -441,10 +453,11 @@ export const useMonitorLogic = (username?: string) => {
 
     setIsWaitingManualSelect(false);
     setIsProcessing(true);
-    setExecutionStatus('目标选择', (taskMode === '目标分割' || taskMode === '全流程自动') ? '正在执行手动选择...' : '正在确认目标...');
+    setExecutionStatus('目标选择', (taskMode === '目标分割' || taskMode === '姿态估计' || taskMode === '全流程自动') ? '正在执行手动选择...' : '正在确认目标...');
 
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-    const isSegmentFlow = taskMode === '目标分割' || taskMode === '全流程自动';
+    const isSegmentFlow = taskMode === '目标分割' || taskMode === '姿态估计' || taskMode === '全流程自动';
+    const shouldRunPoseAfterSegment = taskMode === '姿态估计' || taskMode === '全流程自动';
 
     console.log('========== [目标分割] 手动选择后调用分割 ==========');
     console.log('isSegmentFlow:', isSegmentFlow);
@@ -452,6 +465,7 @@ export const useMonitorLogic = (username?: string) => {
 
     // 用于存储选择接口响应，在 catch 块中也需要访问
     let selectRes: any = null;
+    let segmentSuccess = false;
 
     try {
       const requestBody = {
@@ -478,7 +492,7 @@ export const useMonitorLogic = (username?: string) => {
       if (selectRes.success) {
         await fetchHistory(selectedDate, true);
 
-        // 如果是目标分割流程，选择完成后继续执行分割
+        // 如果是目标分割/姿态估计流程，选择完成后继续执行分割；姿态估计必须在分割成功后执行。
         if (isSegmentFlow) {
           const selectedTarget = selectRes.selected_target || manualDetections[selectedIndex];
           const box = selectedTarget.coords || selectedTarget.polygon;
@@ -491,7 +505,22 @@ export const useMonitorLogic = (username?: string) => {
           }).then(r => parseResponse(r, '分割接口'));
 
           if (segmentRes.success) {
+            segmentSuccess = true;
             await fetchHistory(selectedDate, true);
+            if (shouldRunPoseAfterSegment) {
+              setExecutionStatus('姿态估计', '正在执行姿态估计...');
+              const poseRes = await fetch(`${API_BASE}/pose`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(buildPosePayload(selectedTarget))
+              }).then(r => parseResponse(r, '姿态估计接口'));
+
+              if (poseRes.success) {
+                await fetchHistory(selectedDate, true);
+              } else {
+                throw new Error(poseRes.message || poseRes.error || 'Pose estimation failed');
+              }
+            }
           } else {
             throw new Error(segmentRes.message || 'Segmentation failed');
           }
@@ -507,7 +536,26 @@ export const useMonitorLogic = (username?: string) => {
       // 判断是选择失败还是分割失败
       const isSegmentOnlyFailed = selectRes && selectRes.success && isSegmentFlow;
 
-      if (isSegmentOnlyFailed) {
+      if (segmentSuccess && shouldRunPoseAfterSegment) {
+        console.error("姿态估计接口异常:", err);
+        logWarning('姿态估计', `姿态估计接口失败: ${err instanceof Error ? err.message : String(err)}`, username);
+
+        await delay(500);
+        const failedPose = {
+          id: Date.now(),
+          mode: '姿态估计',
+          result: '失败',
+          metric: `姿态估计失败: ${err instanceof Error ? err.message : String(err)}`,
+          timestamp: getBeijingTimestamp(),
+          run_started_at: getCurrentRunStartedAt(),
+          img_base64: "",
+        };
+        revealCurrentResults();
+        setHistoryResults(prev => trimHistory([
+          failedPose,
+          ...prev.filter(r => r.mode !== '姿态估计')
+        ]));
+      } else if (isSegmentOnlyFailed) {
         // 选择成功但分割失败：只显示分割错误，不覆盖已有的选择结果
         console.error("分割接口异常:", err);
         logWarning('目标分割', `分割接口超时或失败: ${err instanceof Error ? err.message : String(err)}`, username);
@@ -576,6 +624,24 @@ export const useMonitorLogic = (username?: string) => {
             mockSegment,
             ...prev.filter(r => r.mode !== '目标分割')
           ]));
+
+          if (shouldRunPoseAfterSegment) {
+            await delay(600);
+            const mockPose = {
+              id: Date.now() + 1,
+              mode: '姿态估计',
+              result: '失败(模拟)',
+              metric: '相似度: 92.8% | 位置: (320.0, 240.0) | RZ: 0 deg | 耗时: 0.31s',
+              timestamp: getBeijingTimestamp(),
+              run_started_at: getCurrentRunStartedAt(),
+              img_base64: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=800",
+            };
+            revealCurrentResults();
+            setHistoryResults(prev => trimHistory([
+              mockPose,
+              ...prev.filter(r => r.mode !== '姿态估计')
+            ]));
+          }
         }
       }
 
@@ -599,7 +665,9 @@ export const useMonitorLogic = (username?: string) => {
     const runModes =
       taskMode === '目标检测' ? ['目标检测'] :
       taskMode === '目标选择' ? ['目标检测', '目标选择'] :
-      taskMode === '目标分割' || taskMode === '全流程自动' ? ['目标检测', '目标选择', '目标分割'] :
+      taskMode === '目标分割' ? ['目标检测', '目标选择', '目标分割'] :
+      taskMode === '姿态估计' ? ['目标检测', '目标选择', '目标分割', '姿态估计'] :
+      taskMode === '全流程自动' ? ['目标检测', '目标选择', '目标分割', '姿态估计'] :
       [taskMode];
 
     beginActiveRun(runModes);
@@ -609,6 +677,7 @@ export const useMonitorLogic = (username?: string) => {
       taskMode === '目标检测' ? '正在执行目标检测...' :
       taskMode === '目标选择' ? '正在准备目标选择...' :
       taskMode === '目标分割' ? '正在准备目标分割...' :
+      taskMode === '姿态估计' ? '正在准备姿态估计...' :
       '正在同步指令...'
     );
 
@@ -855,6 +924,138 @@ export const useMonitorLogic = (username?: string) => {
       } finally {
         finishProcessing();
       }
+    } else if (taskMode === '姿态估计') {
+      // 姿态估计：检测 → 选择 → 分割 → 姿态估计
+      let detectSuccess = false;
+      let selectSuccess = false;
+      let segmentSuccess = false;
+
+      try {
+        setExecutionStatus('目标检测', '正在执行目标检测...');
+        const detectRes = await fetch(`${API_BASE}/detect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(withRunStartedAt({ model: model || selectedDetectionModel, operator: username || '未知用户' })),
+          signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
+        }).then(r => parseResponse(r, '检测接口'));
+        detectSuccess = detectRes.success;
+        if (detectRes.success) await fetchHistory(selectedDate, true);
+
+        setExecutionStatus('目标选择', '正在计算目标选择...');
+        const selectRes = await fetch(`${API_BASE}/select`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: model || selectedDetectionModel,
+            detections: detectRes.results,
+            operator: username || '未知用户',
+            run_started_at: getCurrentRunStartedAt()
+          }),
+          signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
+        }).then(r => parseResponse(r, '选择接口'));
+        selectSuccess = selectRes.success;
+        if (selectRes.success) await fetchHistory(selectedDate, true);
+
+        setExecutionStatus('目标分割', '正在执行目标分割...');
+        const selectedTarget = selectRes.selected_target;
+        const box = selectedTarget.coords || selectedTarget.polygon;
+        const segmentRes = await fetch(`${API_BASE}/segment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildSegmentPayload(box))
+        }).then(r => parseResponse(r, '分割接口'));
+
+        if (segmentRes.success) {
+          segmentSuccess = true;
+          await fetchHistory(selectedDate, true);
+        } else {
+          throw new Error(segmentRes.message || segmentRes.error || 'Segmentation failed');
+        }
+
+        setExecutionStatus('姿态估计', '正在执行姿态估计...');
+        const poseRes = await fetch(`${API_BASE}/pose`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildPosePayload(selectRes.selected_target)),
+          signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
+        }).then(r => parseResponse(r, '姿态估计接口'));
+
+        if (poseRes.success) {
+          await fetchHistory(selectedDate, true);
+        } else {
+          throw new Error(poseRes.message || poseRes.error || 'Pose estimation failed');
+        }
+      } catch (err) {
+        const segmentOnlyFailed = detectSuccess && selectSuccess;
+        const poseOnlyFailed = segmentSuccess;
+
+        if (poseOnlyFailed) {
+          console.error("姿态估计接口异常:", err);
+          logWarning('姿态估计', `姿态估计接口失败: ${err instanceof Error ? err.message : String(err)}`, username);
+          const failedPose = {
+            id: Date.now(),
+            mode: '姿态估计',
+            result: '失败',
+            metric: `姿态估计失败: ${err instanceof Error ? err.message : String(err)}`,
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "",
+          };
+          revealCurrentResults();
+          setHistoryResults(prev => trimHistory([
+            failedPose,
+            ...prev.filter(r => r.mode !== '姿态估计')
+          ]));
+        } else if (segmentOnlyFailed) {
+          console.error("分割接口异常:", err);
+          logWarning('目标分割', `姿态估计前置分割失败: ${err instanceof Error ? err.message : String(err)}`, username);
+          const failedSegment = {
+            id: Date.now(),
+            mode: '目标分割',
+            result: '失败',
+            metric: `分割失败: ${err instanceof Error ? err.message : String(err)}`,
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "",
+          };
+          revealCurrentResults();
+          setHistoryResults(prev => trimHistory([
+            failedSegment,
+            ...prev.filter(r => r.mode !== '目标分割')
+          ]));
+        } else {
+          console.warn("姿态估计前置流程不可用，切换至模拟演示模式:", err);
+          logWarning('姿态估计', `姿态估计前置流程不可用，切换至模拟模式: ${err instanceof Error ? err.message : String(err)}`, username);
+          await delay(800);
+
+          const mockSegment = {
+            id: Date.now() - 1,
+            mode: '目标分割',
+            result: '失败(模拟)',
+            metric: `Mask面积: ${Math.floor(30000 + Math.random() * 40000)} px | 耗时: 0.86s | 分割方法: ${selectedSegmentMethod}`,
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
+          };
+          const mockPose = {
+            id: Date.now(),
+            mode: '姿态估计',
+            result: '失败(模拟)',
+            metric: '相似度: 93.6% | 位置: (320.0, 240.0) | RZ: 0 deg | 耗时: 0.31s',
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=800",
+          };
+          revealCurrentResults();
+          setHistoryResults(prev => trimHistory([
+            mockPose,
+            mockSegment,
+            ...prev.filter(r => r.mode !== '姿态估计' && r.mode !== '目标分割')
+          ]));
+        }
+      } finally {
+        finishProcessing();
+      }
     } else if (taskMode === '目标分割' || taskMode === '全流程自动') {
       // 目标分割/全流程自动：检测 → 选择（自动/手动）→ 分割
       if (selectionMode === 'manual') {
@@ -931,6 +1132,7 @@ export const useMonitorLogic = (username?: string) => {
       // 自动选择模式（或手动选择完成后的分割流程）
       let detectSuccess = false;
       let selectSuccess = false;
+      let segmentSuccess = false;
 
       try {
         // 1. 前置步骤：目标检测（传递模型参数）
@@ -982,7 +1184,22 @@ export const useMonitorLogic = (username?: string) => {
           }
 
           if (segmentRes.success) {
+            segmentSuccess = true;
             await fetchHistory(selectedDate, true);
+            if (taskMode === '全流程自动') {
+              setExecutionStatus('姿态估计', '正在执行姿态估计...');
+              const poseRes = await fetch(`${API_BASE}/pose`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(buildPosePayload(selectedTarget))
+              }).then(r => parseResponse(r, '姿态估计接口'));
+
+              if (poseRes.success) {
+                await fetchHistory(selectedDate, true);
+              } else {
+                throw new Error(poseRes.message || poseRes.error || 'Pose estimation failed');
+              }
+            }
           } else {
             throw new Error(segmentRes.message || 'Segmentation failed');
           }
@@ -993,7 +1210,26 @@ export const useMonitorLogic = (username?: string) => {
         // 判断是哪个步骤失败
         const segmentOnlyFailed = detectSuccess && selectSuccess;
 
-        if (segmentOnlyFailed) {
+        if (segmentSuccess && taskMode === '全流程自动') {
+          console.error("姿态估计接口异常:", err);
+          logWarning('姿态估计', `姿态估计接口失败: ${err instanceof Error ? err.message : String(err)}`, username);
+          await delay(500);
+
+          const failedPose = {
+            id: Date.now(),
+            mode: '姿态估计',
+            result: '失败',
+            metric: `姿态估计失败: ${err instanceof Error ? err.message : String(err)}`,
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "",
+          };
+          revealCurrentResults();
+          setHistoryResults(prev => trimHistory([
+            failedPose,
+            ...prev.filter(r => r.mode !== '姿态估计')
+          ]));
+        } else if (segmentOnlyFailed) {
           // 检测和选择都成功了，但分割失败：只显示分割错误
           console.error("分割接口异常:", err);
           logWarning('目标分割', `分割接口失败: ${err instanceof Error ? err.message : String(err)}`, username);
@@ -1074,13 +1310,23 @@ export const useMonitorLogic = (username?: string) => {
             run_started_at: getCurrentRunStartedAt(),
             img_base64: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?auto=format&fit=crop&q=80&w=800",
           };
+          const mockPose = {
+            id: Date.now() + 1,
+            mode: '姿态估计',
+            result: '失败(模拟)',
+            metric: '相似度: 92.4% | 位置: (320.0, 240.0) | RZ: 0 deg | 耗时: 0.31s',
+            timestamp: getBeijingTimestamp(),
+            run_started_at: getCurrentRunStartedAt(),
+            img_base64: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=800",
+          };
 
           revealCurrentResults();
           setHistoryResults(prev => trimHistory([
+            ...(taskMode === '全流程自动' ? [mockPose] : []),
             mockSegment,
             mockSelect,
             mockDetect,
-            ...prev.filter(r => r.mode !== '目标分割' && r.mode !== '目标选择' && r.mode !== '目标检测')
+            ...prev.filter(r => r.mode !== '姿态估计' && r.mode !== '目标分割' && r.mode !== '目标选择' && r.mode !== '目标检测')
           ]));
         }
       } finally {
@@ -1121,6 +1367,8 @@ export const useMonitorLogic = (username?: string) => {
     // 新增：暴露目标分割方法相关状态和方法
     selectedSegmentMethod,
     setSelectedSegmentMethod,
+    selectedPoseMethod,
+    setSelectedPoseMethod,
     manualDetections,
     manualDetectImage,
     isWaitingManualSelect,
