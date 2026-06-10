@@ -39,8 +39,10 @@
 
 #### Step 1：访问系统
 
-打开浏览器，访问系统地址：
+开发环境打开浏览器访问前端地址；生产环境可直接访问后端托管地址：
 ```
+http://localhost:5173
+# 生产环境或后端托管静态资源时：
 http://localhost:3000
 ```
 
@@ -120,19 +122,19 @@ http://localhost:3000
 
 ```
 robot_system/
-├── frontend/            # React 前端（Vite）
-│   ├── src/
-│   │   ├── components/  # 前端组件
-│   │   └── ...
-│   └── package.json
+├── App.tsx              # React 主应用入口
+├── components/          # 前端组件
+├── hooks/               # 前端业务 Hook
 ├── backend/             # Express 后端
 │   ├── routes/          # API 路由
 │   ├── db/              # 数据库模型
 │   ├── services/        # 业务服务
 │   ├── server.ts        # 服务入口
 │   └── package.json
+├── algorithm/           # Python 视觉算法与相机脚本
+├── docs/                # 项目文档
 ├── .env.local           # 环境变量
-└── package.json         # 根目录（前端）
+└── package.json         # 根目录前端依赖与开发脚本
 ```
 
 ### 三、环境配置
@@ -190,8 +192,6 @@ npm install
 
 # 3. 启动后端服务
 npm run start
-# 或使用 tsx 直接运行
-npx tsx server.ts
 ```
 
 #### 验证启动
@@ -212,8 +212,9 @@ npx tsx server.ts
 开发时需要同时运行前端和后端：
 
 ```bash
-# 终端 1：启动后端
-cd backend && npm run start
+# 终端 1：启动后端（任选一种）
+npm run dev:backend
+# 或 cd backend && npm run start
 
 # 终端 2：启动前端
 npm run dev
@@ -1592,6 +1593,9 @@ Step 6：点击「激活」→ 进入候选池 → 模型管理页面可应用
 | 文档 | 说明 |
 |------|------|
 | [项目 README](../README.md) | 系统简介、快速开始 |
+| [系统架构](./system-architecture.md) | 当前前端、后端、算法和实时通道架构 |
+| [API 索引](./api-reference.md) | REST API、WebSocket、SSE 接口清单 |
+| [项目结构](./project-structure.md) | 当前仓库目录和文件职责 |
 | [组件文档](../docs/components/) | 各组件详细技术文档 |
 
 ---
@@ -1599,7 +1603,7 @@ Step 6：点击「激活」→ 进入候选池 → 模型管理页面可应用
 <div align="center">
 
 **文档版本**：v1.4
-**最后更新**：2026-05-30
+**最后更新**：2026-06-10
 **适用版本**：IPRIS Robot System v1.4
 
 ---

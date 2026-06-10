@@ -319,7 +319,7 @@ while (stream.frameBuffer.length >= 4) {
 
   ┌─────────────────────┐
   │   建立 WebSocket    │
-  │ ws://localhost:3000 │
+  │ ws(s)://当前页面host │
   │ /ws/camera          │
   │ ?id=0&type=webcam   │
   └──────────┬──────────┘
@@ -372,7 +372,8 @@ while (stream.frameBuffer.length >= 4) {
 **关键代码**:
 ```typescript
 // 1. 建立 WebSocket 连接
-const wsUrl = `ws://localhost:3000/ws/camera?id=${cameraIndex}&type=${cameraType}`;
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsUrl = `${protocol}//${window.location.host}/ws/camera?id=${cameraIndex}&type=${cameraType}`;
 const socket = new WebSocket(wsUrl);
 socket.binaryType = 'blob';  // 关键：接收二进制数据
 
@@ -480,9 +481,9 @@ const handleFrame = (blob: Blob) => {
          ▼
   WebSocket URL 构建
          │
-         │ ws://localhost:3000/ws/camera?id=${index}&type=${type}
-         │                                    &serial=${serial}
-         │                                    &stream=${streamType}
+         │ ws(s)://当前页面host/ws/camera?id=${index}&type=${type}
+         │                                      &serial=${serial}
+         │                                      &stream=${streamType}
          ▼
   后端 (cameraService.ts)
          │
@@ -659,7 +660,7 @@ PYTHON_PATH=D:\Your\Actual\Python\Path\python.exe
 | `/api/cameras` 超时或 ENOENT | Python 未安装或不在 PATH | 确认 `python` 命令可用 |
 | 相机列表为空 | OpenCV 未安装 | `pip install opencv-python` |
 | RealSense 未检测到 | pyrealsense2 未安装 | `pip install pyrealsense2` |
-| WebSocket 连接失败 | 后端未启动 | 运行 `npm run server` |
+| WebSocket 连接失败 | 后端未启动或 Vite `/ws` 代理不可用 | 运行 `npm run dev:backend`，并检查 `http://localhost:3000/api/health` |
 | 视频流卡顿 | 网络延迟/FPS过高 | 降低 `time.sleep()` 或分辨率 |
 | Canvas 黑屏 | 帧未收到/渲染失败 | 检查浏览器控制台日志 |
 | 下拉框不显示 | z-index 被覆盖 | 检查 `z-[9999]` 层级设置 |

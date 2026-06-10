@@ -39,7 +39,8 @@ interface CameraStreamProps {
 ### 3.1 WebSocket 连接
 
 ```typescript
-const wsUrl = `ws://localhost:3000/ws/camera?id=${cameraIndex}&type=${cameraType}`;
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsUrl = `${protocol}//${window.location.host}/ws/camera?id=${cameraIndex}&type=${cameraType}`;
 const socket = new WebSocket(wsUrl);
 socket.binaryType = 'blob';  // 关键：接收二进制数据
 ```
@@ -121,7 +122,7 @@ img.onload = () => {
 
 ### 5.3 后端依赖
 
-CameraStream 需要后端 `cameraService.ts` 正常运行才能接收视频流。
+CameraStream 需要后端 `cameraService.ts` 正常运行才能接收视频流。开发环境中浏览器连接当前 Vite host，`vite.config.ts` 会把 `/ws` 代理到 `ws://localhost:3000`。
 
 ---
 

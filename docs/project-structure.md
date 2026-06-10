@@ -1,291 +1,261 @@
-# IPRIS Robot System - 项目结构
+# IPRIS Robot System 项目结构
 
-本文档展示完整的项目目录结构及其说明。
+本文档记录当前仓库的实际目录结构和职责边界。系统采用“根目录 React 前端 + `backend/` Express 后端 + `algorithm/` Python 算法”的组织方式。
 
----
+## 1. 顶层结构
 
-## 🏗️ 完整目录结构
-
-```
-robot_system/                    # 项目根目录
-│
-├── .env.local                  # ⚠️ 本地环境变量（不上传）
-├── .gitignore                  # ✅ Git 忽略配置
-│
-├── App.tsx                     # ✅ React 主应用入口
-├── index.tsx                   # ✅ React DOM 挂载
-├── index.html                  # ✅ HTML 入口
-├── index.css                   # ✅ 全局样式（Tailwind）
-├── types.ts                    # ✅ TypeScript 类型定义
-├── metadata.json               # ✅ 应用元数据
-├── package.json                # ✅ 前端依赖配置
-├── package-lock.json           # ✅ 依赖版本锁定
-├── tsconfig.json               # ✅ TypeScript 配置
-├── vite.config.ts              # ✅ Vite 构建配置
-├── start-dev.bat               # ✅ Windows 启动脚本
-├── start-dev.sh                # ✅ Linux/Mac 启动脚本
-│
-├── components/                 # ✅ React UI 组件目录
-│   ├── LoginView.tsx          # 登录页面
-│   ├── MonitorView.tsx        # 实时监控面板（含任务执行横幅）
-│   ├── TaskView.tsx           # 任务管理界面
-│   ├── TeachView.tsx          # 示教器控制界面
-│   ├── ConfigView.tsx         # 系统配置界面
-│   ├── LogView.tsx            # 诊断日志界面
-│   ├── Sidebar.tsx            # 侧边栏导航
-│   ├── CameraStream.tsx       # 摄像头画面组件
-│   ├── RobotModel3D.tsx       # Three.js 3D 机械臂可视化
-│   ├── NoticeModal.tsx        # 通知弹窗
-│   ├── TemplateBuilder.tsx    # 数据采集模板构建工具
-│   ├── AlgorithmTrainingPanel.tsx  # 算法训练流水线面板
-│   │
-│   └── Canvas/                # 中央画布（用户菜单统一弹层）★
-│       ├── CentralCanvas.tsx  #   统一画布壳（背景/ESC/X/z-account-panel）
-│       └── Panels.tsx         #   3 个面板（消息中心/改密/退出登录）
-│
-├── hooks/                      # ✅ React 自定义 Hooks
-│   ├── useMonitorLogic.ts     # 监控业务逻辑（检测/选择/分割）
-│   ├── useTaskLogic.ts        # 任务状态管理（创建/启动/完成/失败）
-│   ├── useModelManagement.ts  # 模型管理逻辑
-│   ├── useTrainingLogic.ts    # 训练流水线逻辑
-│   └── useLogLogic.ts        # 日志获取与筛选
-│
-├── docs/                       # ✅ 文档目录
-│   ├── user-manual.md         # 用户使用手册
-│   └── git-guide.md           # Git 协作指南
-│
-├── backend/                   # ✅ Express.js 后端服务
-│   ├── server.ts              # Express 主入口（中间件 + 路由）
-│   ├── vitePlugin.ts         # Vite 开发插件
-│   ├── package.json          # 后端依赖配置
-│   ├── package-lock.json     # 后端依赖版本锁定
-│   │
-│   ├── routes/               # API 路由
-│   │   ├── userRoutes.js     # 用户认证路由
-│   │   ├── robotRoutes.js    # 机械臂控制路由（关节/TCP/轨迹）
-│   │   ├── detectionRoutes.js  # YOLO 检测路由
-│   │   ├── systemRoutes.js   # 系统指标/健康检查路由
-│   │   ├── logRoutes.js      # 日志查询路由
-│   │   ├── modelRoutes.js    # 模型管理路由
-│   │   ├── taskRoutes.js     # 任务管理路由
-│   │   └── trainingRoutes.js # 训练流水线路由
-│   │
-│   ├── services/             # 服务模块
-│   │   └── cameraService.ts  # 摄像头 WebSocket 流服务
-│   │
-│   ├── db/                  # SQLite 数据访问层
-│   │   ├── database.js      # 数据库初始化
-│   │   ├── userModel.js     # 用户数据模型
-│   │   ├── logModel.js      # 日志数据模型
-│   │   ├── modelModel.js    # 模型数据模型
-│   │   ├── taskModel.js     # 任务数据模型
-│   │   └── trainingModel.js # 训练数据模型
-│   │
-│   ├── users.db             # ⚠️ 用户数据库（不上传，运行自动生成）
-│   ├── models.db             # ⚠️ 模型数据库（不上传，运行自动生成）
-│   ├── tasks.db             # ⚠️ 任务数据库（不上传，运行自动生成）
-│   ├── system_logs.db        # ⚠️ 系统日志数据库（不上传，运行自动生成）
-│   ├── training.db           # ⚠️ 训练数据库（不上传，运行自动生成）
-│   ├── algorithm_results.db  # ⚠️ 算法结果数据库（不上传，运行自动生成）
-│   │
-│   └── node_modules/        # ❌ 后端依赖（不上传，npm install 安装）
-│
-├── algorithm/               # ✅ Python 算法模块
-│   ├── detection/
-│   │   └── YOLODetector.py  # YOLO 目标检测
-│   │
-│   ├── selection/
-│   │   └── TargetSelection.py  # 目标选择算法（灰度质心）
-│   │
-│   ├── segment/
-│   │   ├── TargetSegment.py    # SAM 图像分割
-│   │   ├── 同源合成数据生成v4.py   # 数据增强脚本
-│   │   └── 基于SAM的自动标注.py    # 自动标注脚本
-│   │
-│   ├── camera/
-│   │   └── RealTimeCamera.py   # 实时摄像头采集
-│   │
-│   ├── template/
-│   │   ├── Simple.py           # 简单模板
-│   │   ├── cluster.py          # 图像聚类模板
-│   │   └── fairino/            # 飞科林机器人模板
-│   │       ├── Robot.py        # Python SDK
-│   │       ├── Robot.c         # C 绑定
-│   │       ├── setup.py        # 安装脚本
-│   │       └── README.txt     # 说明文档
-│   │
-│   ├── validateModel.py       # 模型验证脚本
-│   │
-│   ├── weights/              # ❌ 模型权重（不上传，需手动下载）
-│   │   ├── YOLO/             # YOLO 模型权重
-│   │   └── SAM/              # SAM 模型权重（~3.4GB）
-│   │
-│   ├── training_data/       # ❌ 训练数据（不上传，本地采集）
-│   │
-│   ├── training_output/     # ❌ 训练输出（不上传，本地生成）
-│   │
-│   ├── __pycache__/         # ❌ Python 缓存（不上传）
-│   │
-│   └── detection/ultralytics/  # ❌ ultralytics 包（不上传，pip install）
-│
-├── XNet/                    # ❌ 扩展神经网络研究模块（不上传）
-│   ├── SAM/                 # SAM 模型
-│   ├── ultralytics/         # ultralytics
-│   ├── yolo11n.pt           # YOLO 模型权重
-│   ├── prepare_and_train.py
-│   ├── train.py
-│   └── test.py
-│
-├── dist/                    # ❌ 构建输出（不上传，npm run build 生成）
-│
-├── .claude/                 # ❌ Claude Code 配置（工具专用）
-│
-└── README.md                # ✅ 项目说明文档
+```text
+robot_system/
+├── App.tsx
+├── index.tsx
+├── index.html
+├── index.css
+├── types.ts
+├── package.json
+├── vite.config.ts
+├── components/
+├── hooks/
+├── backend/
+├── algorithm/
+├── robot/
+├── docs/
+├── dist/
+└── .vscode/
 ```
 
----
+| 路径 | 是否提交 | 说明 |
+|---|---|---|
+| `App.tsx`, `index.tsx`, `components/`, `hooks/` | 是 | React 前端源码 |
+| `backend/` | 是 | Express API、WebSocket、SQLite 数据访问层 |
+| `algorithm/` | 是 | Python 视觉算法、相机采集、训练/标注辅助脚本 |
+| `robot/` | 是 | 机械臂客户端脚本 |
+| `docs/` | 是 | 系统、API、组件和用户文档 |
+| `dist/` | 否 | `npm run build` 生成的前端产物 |
+| `node_modules/`, `backend/node_modules/` | 否 | 前后端依赖 |
+| `backend/*.db` | 否 | 后端运行时 SQLite 数据库 |
 
-## 📋 文件状态说明
+## 2. 前端目录
 
-| 标记 | 含义 | 处理方式 |
-|------|------|----------|
-| ✅ | 上传到 GitHub | 直接同步 |
-| ❌ | 不上传 GitHub | 本地生成或安装 |
-| ⚠️ | 敏感文件不上传 | 本地配置文件 |
+前端源码位于仓库根目录，不在 `frontend/` 子目录。
 
----
+```text
+robot_system/
+├── App.tsx
+├── index.tsx
+├── index.html
+├── index.css
+├── types.ts
+├── components/
+│   ├── LoginView.tsx
+│   ├── MonitorView.tsx
+│   ├── TaskView.tsx
+│   ├── TeachView.tsx
+│   ├── ConfigView.tsx
+│   ├── LogView.tsx
+│   ├── CameraStream.tsx
+│   ├── RobotModel3D.tsx
+│   ├── TemplateBuilder.tsx
+│   ├── AlgorithmTrainingPanel.tsx
+│   ├── Canvas/
+│   └── MessageCenter/
+└── hooks/
+    ├── useMonitorLogic.ts
+    ├── useTaskLogic.ts
+    ├── useModelManagement.ts
+    ├── useTrainingLogic.ts
+    ├── useLogLogic.ts
+    └── useMessageCenter.ts
+```
 
-## 📦 新电脑首次配置
+| 文件/目录 | 职责 |
+|---|---|
+| `App.tsx` | 应用状态、页面切换、登录态、系统状态轮询 |
+| `components/MonitorView.tsx` | 实时监控、相机选择、算法执行进度 |
+| `components/CameraStream.tsx` | `/ws/camera` 视频流渲染 |
+| `components/TeachView.tsx` | 机械臂示教、关节/TCP 控制、路点轨迹 |
+| `components/TaskView.tsx` | 任务列表与状态管理 UI |
+| `components/ConfigView.tsx` | 参数、模型、训练、模板配置入口 |
+| `components/LogView.tsx` | 诊断日志查询、统计和实时流 |
+| `components/Canvas/` | 用户菜单、改密、消息中心等统一弹层 |
+| `components/MessageCenter/` | 告警/任务/系统消息中心 |
+| `hooks/` | API 调用、WebSocket、轮询和业务状态封装 |
 
-克隆仓库后，按以下顺序安装依赖：
+## 3. 后端目录
 
-### 1. 安装前端依赖
+```text
+backend/
+├── server.ts
+├── package.json
+├── routes/
+│   ├── userRoutes.js
+│   ├── detectionRoutes.js
+│   ├── systemRoutes.js
+│   ├── logRoutes.js
+│   ├── modelRoutes.js
+│   ├── taskRoutes.js
+│   ├── trainingRoutes.js
+│   ├── cameraRoutes.js
+│   └── robotRoutes.js
+├── services/
+│   ├── logService.js
+│   └── cameraService.ts
+├── middleware/
+│   ├── auth.js
+│   └── rateLimit.js
+└── db/
+    ├── database.js
+    ├── userModel.js
+    ├── logModel.js
+    ├── modelModel.js
+    ├── taskModel.js
+    ├── trainingModel.js
+    ├── migrateLogV3.js
+    ├── migrateLogV3_2.js
+    └── migrations/
+        └── 001_password_hash.js
+```
+
+| 文件/目录 | 职责 |
+|---|---|
+| `server.ts` | Express 入口、数据库初始化、路由挂载、生产静态资源、WebSocket 初始化 |
+| `routes/` | REST API，按业务域拆分 |
+| `services/logService.js` | 日志写入与 `/ws/logs` 广播 |
+| `services/cameraService.ts` | 相机 Python 进程管理与 `/ws/camera` 二进制帧广播 |
+| `middleware/auth.js` | 登录态与管理员权限校验 |
+| `middleware/rateLimit.js` | 登录、改密限流 |
+| `db/` | SQLite 连接、schema 初始化、迁移与数据访问 |
+
+后端默认监听 `3000`。如果端口被占用，`server.ts` 会向后尝试到 `3009`，但开发代理仍固定到 `3000`，因此本地联调时应确保后端实际运行在 `3000`。
+
+## 4. 算法目录
+
+```text
+algorithm/
+├── detection/
+│   └── YOLODetector.py
+├── selection/
+│   └── TargetSelection.py
+├── segment/
+│   ├── TargetSegment.py
+│   ├── ScenePointCloud.py
+│   ├── RegistrationSegmentCLI.py
+│   ├── 同源合成数据生成v4.py
+│   └── 基于SAM的自动标注.py
+├── pose/
+│   └── PoseEstimator.py
+├── camera/
+│   └── RealTimeCamera.py
+├── template/
+│   ├── Simple.py
+│   └── cluster.py
+└── validateModel.py
+```
+
+| 模块 | 用途 |
+|---|---|
+| `detection/` | YOLO 目标检测 |
+| `selection/` | 自动目标选择 |
+| `segment/` | SAM/点云/配准分割相关脚本 |
+| `pose/` | 位姿估计 |
+| `camera/` | 相机枚举和实时帧输出 |
+| `template/` | 模板采集、聚类和脚本模板 |
+| `validateModel.py` | 模型验证 |
+
+算法脚本通常由后端 `child_process` 调用。Python、OpenCV、ultralytics、pyrealsense2、SAM 权重等依赖需要在本机算法环境中准备。
+
+## 5. 文档目录
+
+```text
+docs/
+├── system-architecture.md
+├── api-reference.md
+├── project-structure.md
+├── user-manual.md
+├── camera-streaming.md
+├── diagnostic-logs.md
+├── segmentation-algorithm.md
+├── template-builder.md
+├── auto-annotation.md
+├── git-guide.md
+└── components/
+```
+
+| 文档 | 内容 |
+|---|---|
+| `system-architecture.md` | 总体架构、运行链路、关键边界 |
+| `api-reference.md` | REST API、WebSocket、SSE 索引 |
+| `project-structure.md` | 当前目录结构与文件职责 |
+| `user-manual.md` | 面向使用者的操作手册 |
+| `camera-streaming.md` | 相机枚举和视频流细节 |
+| `diagnostic-logs.md` | 日志系统设计、schema、查询与 UI |
+| `components/` | 各前端组件说明 |
+
+## 6. 依赖与启动
+
+依赖分成两套安装位置：
 
 ```bash
-npm install
-```
-
-### 2. 安装后端依赖
-
-```bash
-cd backend
-npm install
-cd ..
-```
-
-### 3. 安装 Python 算法依赖
-
-```bash
-# 基础依赖
-pip install opencv-python
-
-# YOLO 检测（包含 ultralytics）
-pip install ultralytics
-
-# SAM 分割（如需要）
-# SAM 模型权重需从 https://github.com/facebookresearch/segment-anything 下载
-```
-
-### 4. 数据库初始化
-
-数据库文件（*.db）会在后端首次运行时自动创建，无需手动初始化。
-
----
-
-## 🗂️ 目录用途详解
-
-### 前端目录 (`/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `App.tsx` | 主应用组件，包含路由、权限控制、任务状态管理 |
-| `components/` | 所有 UI 组件，按功能模块划分 |
-| `components/Canvas/CentralCanvas.tsx` | 统一中央画布壳（用户菜单 3 类弹层共用）★ v1.0.0 |
-| `components/Canvas/Panels.tsx` | 画布承载的 3 个面板（消息/改密/退出登录）★ v1.0.0 |
-| `hooks/` | 业务逻辑 Hook，封装 API 调用和数据处理 |
-| `types.ts` | 共享的 TypeScript 类型定义 |
-
-### 后端目录 (`backend/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `server.ts` | Express 服务器主入口，配置中间件和路由 |
-| `routes/` | API 路由处理，按功能模块划分 |
-| `services/` | 公共服务，如摄像头流媒体服务 |
-| `db/` | SQLite 数据库的数据访问层 |
-
-### 算法目录 (`algorithm/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `detection/` | YOLO 目标检测模块 |
-| `selection/` | 目标选择算法（灰度质心计算） |
-| `segment/` | SAM 图像分割模块 |
-| `camera/` | 摄像头采集和视频流服务 |
-| `template/` | 机器人控制模板 |
-
----
-
-## ⚙️ 环境变量
-
-克隆后需要创建 `.env.local` 文件：
-
-```bash
-# 复制示例配置
-cp .env.local.example .env.local
-```
-
-或手动创建：
-
-```bash
-# .env.local
-GEMINI_API_KEY=your_api_key_here
-```
-
----
-
-## 🐛 常见问题
-
-### Q: 缺少依赖报错
-
-```bash
-# 前端缺失
+# 根目录：前端、Vite、共享开发脚本
 npm install
 
-# 后端缺失
+# backend/：后端运行依赖
+npm run install-backend
+# 等价于
 cd backend && npm install
-
-# Python 缺失
-pip install ultralytics opencv-python torch
 ```
 
-### Q: 摄像头无法使用
+常用命令：
 
-1. 检查摄像头是否正常连接
-2. 修改后端配置 `CAMERA_INDEX`（默认 0）
-3. 检查摄像头权限
+```bash
+# 前端开发服务，默认 http://localhost:5173
+npm run dev
 
-### Q: 数据库初始化失败
+# 后端开发服务，默认 http://localhost:3000
+npm run dev:backend
 
-删除 `backend/*.db` 文件，后端会自动重新创建。
+# 或在 backend/ 内启动
+cd backend && npm run start
 
----
+# 类型检查
+npm run lint
 
-## 📂 相关文档
+# 构建前端到 dist/
+npm run build
+```
 
-| 文档 | 路径 | 说明 |
-|------|------|------|
-| 用户手册 | `docs/user-manual.md` | 详细功能操作指南 |
-| Git 协作指南 | `docs/git-guide.md` | 多电脑同步操作说明 |
-| 相机视频流 | `docs/camera-streaming.md` | 视频流架构与实现详解 |
-| 分割算法 | `docs/segmentation-algorithm.md` | SAM/GrabCut 分割算法说明 |
-| 模板库模块 | `docs/template-builder.md` | TemplateBuilder 技术文档 |
-| 自动标注方案 | `docs/auto-annotation.md` | 基于 SAM 的 YOLO 数据集标注 |
-| README | `README.md` | 项目概览和技术栈 |
-| 组件文档 | `docs/components/` | 各页面组件详细技术文档 |
-| 中央画布 | `docs/components/central-canvas.md` | 用户菜单统一弹层架构（Props/规格/动画/扩展指南）★ |
-| 密码面板 | `docs/components/password-panel.md` | 画布内的修改密码面板（替代旧 change-password-modal.md）★ |
+Vite 代理配置位于 `vite.config.ts`：
 
----
+```text
+/api -> http://localhost:3000
+/ws  -> ws://localhost:3000
+```
 
-**最后更新**：2026-06-01
+## 7. 运行时产物
+
+这些文件或目录由运行、构建、训练或本地环境生成，不应作为源码提交：
+
+| 产物 | 来源 |
+|---|---|
+| `dist/` | `npm run build` |
+| `node_modules/` | 根目录 `npm install` |
+| `backend/node_modules/` | 后端 `npm install` |
+| `backend/*.db` | 后端 SQLite 自动创建 |
+| `algorithm/training_data/` | 训练数据上传或采集 |
+| `algorithm/training_output/` | 模型训练输出 |
+| `algorithm/weights/` | 手动下载或训练产生的权重 |
+| `__pycache__/` | Python 缓存 |
+
+## 8. 快速定位
+
+| 要查的问题 | 先看这里 |
+|---|---|
+| 页面怎么调用 API | `hooks/` 和对应 `components/*.tsx` |
+| API 路径在哪里 | `backend/routes/*.js` |
+| 登录态、退出、改密 | `backend/routes/userRoutes.js`, `backend/middleware/auth.js` |
+| 日志写入和实时推送 | `backend/services/logService.js`, `backend/db/logModel.js` |
+| 相机枚举失败 | `backend/routes/cameraRoutes.js`, `algorithm/camera/RealTimeCamera.py` |
+| 相机 WebSocket 无画面 | `components/CameraStream.tsx`, `backend/services/cameraService.ts` |
+| 训练进度/SSE | `hooks/useTrainingLogic.ts`, `backend/routes/trainingRoutes.js` |
+| Vite 代理错误 | `vite.config.ts`, `backend/server.ts`, `http://localhost:3000/api/health` |
+
+最后更新：2026-06-10
