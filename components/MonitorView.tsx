@@ -1646,7 +1646,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                            {res.status === 'pending' ? (
                              <p className="text-sm sm:text-base md:text-lg font-bold italic opacity-50">{res.metric}</p>
                            ) : (
-                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 sm:gap-x-4 gap-y-2 sm:gap-y-3">
+                             <div className="flex flex-col gap-2 sm:gap-3">
                                {res.metric.split('|').map((item: string, mIdx: number) => {
                                  const parts = item.trim().split(':');
                                  const rawKey = parts[0]?.trim() || '';
@@ -1691,14 +1691,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                  const dotColor = dotColorMap[key] || 'bg-slate-400';
 
                                  return (
-                                  <div key={mIdx} className="flex flex-col gap-1 sm:gap-1.5">
-                                    <div className="flex items-center gap-1 sm:gap-1.5">
-                                      <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0">
+                                  <div key={mIdx} className="flex flex-col gap-1 sm:gap-1.5 min-w-0">
+                                    <div className="flex items-start gap-1 sm:gap-1.5 min-w-0">
+                                      <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0 pt-0.5">
                                         <span className={`w-0.5 sm:w-1 h-0.5 sm:h-1 rounded-full ${dotColor}`} />
                                         {key}
                                       </span>
-                                      <span className="text-xs sm:text-sm text-slate-300">:</span>
-                                      <span className="text-sm sm:text-base font-black text-slate-700 tracking-tight truncate">{value}</span>
+                                      <span className="text-xs sm:text-sm text-slate-300 shrink-0 pt-0.5">:</span>
+                                      <span className="text-sm sm:text-base font-black text-slate-700 tracking-tight break-words min-w-0">{value}</span>
                                     </div>
                                      {isPercent && hasNumber && (
                                        <div className="w-full h-0.5 sm:h-1 bg-slate-100 rounded-full overflow-hidden">
