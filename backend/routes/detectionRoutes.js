@@ -947,7 +947,10 @@ router.post('/pose', async (req, res) => {
       template_dir,
       maskSuffix,
       mask_suffix,
-      method
+      method,
+      segmentation,
+      segmentResult,
+      segment_result
     } = req.body
 
     const localImagePath = resolveProjectPath(image_path || imagePath, DEFAULT_TEST_IMAGE)
@@ -975,7 +978,8 @@ router.post('/pose', async (req, res) => {
       template_dir: resolveProjectPath(template_dir || templateDir, DEFAULT_POSE_TEMPLATE_DIR),
       mask_suffix: mask_suffix || maskSuffix || '_mask.png',
       method: method || 'ImageSimilarity',
-      target: target || selectedTarget || box || null
+      target: target || selectedTarget || box || null,
+      segmentation: segmentation || segment_result || segmentResult || null
     }
 
     const poseResult = await runPythonWithStdin(

@@ -68,6 +68,41 @@ def bbox_from_target(target, image_shape):
     return [x1, y1, x2, y2]
 
 
+def decode_mask_base64(mask_base64, image_shape):
+    if not mask_base64:
+        return None
+    if isinstance(mask_base64, str) and "," in mask_base64:
+        mask_base64 = mask_base64.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(mask_base64)
+        data = np.frombuffer(raw, dtype=np.uint8)
+        mask = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+    except Exception:
+        return None
+    if mask is None:
+        return None
+    h, w = image_shape[:2]
+    if mask.shape[:2] != (h, w):
+        mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
+    return (mask > 127).astype(np.uint8)
+
+
+def bbox_from_mask(mask, image_shape, fallback=None):
+    if mask is None or not np.any(mask):
+        if fallback is None:
+            return bbox_from_target(None, image_shape)
+        return bbox_from_target(fallback, image_shape)
+    ys, xs = np.where(mask == 1)
+    h, w = image_shape[:2]
+    x1 = int(max(0, min(xs.min(), w - 1)))
+    y1 = int(max(0, min(ys.min(), h - 1)))
+    x2 = int(max(0, min(xs.max() + 1, w)))
+    y2 = int(max(0, min(ys.max() + 1, h)))
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError("分割区域无效，无法估计姿态")
+    return [x1, y1, x2, y2]
+
+
 def make_rect_mask(shape):
     return np.ones(shape, dtype=np.uint8)
 
@@ -104,10 +139,12 @@ def load_templates(template_dir, mask_suffix="_mask.png"):
     return templates
 
 
-def normalized_cross_correlation(window, template, mask):
+def normalized_cross_correlation(window, template, mask, search_window_mask=None):
     if window.shape != template.shape:
         return -1.0
     valid = mask == 1
+    if search_window_mask is not None:
+        valid = valid & (search_window_mask == 1)
     if not np.any(valid):
         return -1.0
 
@@ -123,7 +160,7 @@ def normalized_cross_correlation(window, template, mask):
     return float(np.sum(t_centered * w_centered) / denom)
 
 
-def match_template(search_gray, template_gray, template_mask):
+def match_template(search_gray, template_gray, template_mask, search_mask=None):
     sh, sw = search_gray.shape[:2]
     th, tw = template_gray.shape[:2]
     if th > sh or tw > sw:
@@ -138,7 +175,13 @@ def match_template(search_gray, template_gray, template_mask):
     best_xy = (0, 0)
     for y in range(0, sh - th + 1):
         for x in range(0, sw - tw + 1):
-            score = normalized_cross_correlation(search_gray[y:y + th, x:x + tw], template_gray, template_mask)
+            search_window_mask = search_mask[y:y + th, x:x + tw] if search_mask is not None else None
+            score = normalized_cross_correlation(
+                search_gray[y:y + th, x:x + tw],
+                template_gray,
+                template_mask,
+                search_window_mask
+            )
             if score > best_score:
                 best_score = score
                 best_xy = (x, y)
@@ -171,11 +214,21 @@ def estimate_rotation_from_name(filename):
     return pose
 
 
-def estimate_pose(image_path, target=None, template_dir=DEFAULT_TEMPLATE_DIR, mask_suffix="_mask.png", method="ImageSimilarity"):
+def estimate_pose(
+    image_path,
+    target=None,
+    template_dir=DEFAULT_TEMPLATE_DIR,
+    mask_suffix="_mask.png",
+    method="ImageSimilarity",
+    segmentation=None
+):
     image = read_image(image_path)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    x1, y1, x2, y2 = bbox_from_target(target, image.shape)
+    segmentation = segmentation if isinstance(segmentation, dict) else {}
+    segment_mask = decode_mask_base64(segmentation.get("mask_base64"), image.shape)
+    x1, y1, x2, y2 = bbox_from_mask(segment_mask, image.shape, target) if segment_mask is not None else bbox_from_target(target, image.shape)
     search_gray = gray[y1:y2, x1:x2]
+    search_mask = segment_mask[y1:y2, x1:x2] if segment_mask is not None else None
 
     templates = load_templates(template_dir, mask_suffix)
     if not templates:
@@ -185,7 +238,7 @@ def estimate_pose(image_path, target=None, template_dir=DEFAULT_TEMPLATE_DIR, ma
 
     matches = []
     for template in templates:
-        score, (mx, my), (mw, mh) = match_template(search_gray, template["image"], template["mask"])
+        score, (mx, my), (mw, mh) = match_template(search_gray, template["image"], template["mask"], search_mask)
         matches.append({**template, "score": score, "match": [mx, my, mw, mh]})
     best = max(matches, key=lambda item: item["score"])
     mx, my, mw, mh = best["match"]
@@ -206,6 +259,10 @@ def estimate_pose(image_path, target=None, template_dir=DEFAULT_TEMPLATE_DIR, ma
     }
 
     vis = image.copy()
+    if segment_mask is not None:
+        overlay = vis.copy()
+        overlay[segment_mask == 1] = [0, 255, 0]
+        cv2.addWeighted(overlay, 0.25, vis, 0.75, 0, vis)
     cv2.rectangle(vis, (px1, py1), (px2, py2), (255, 0, 255), 2)
     cv2.drawMarker(vis, (int(cx), int(cy)), (0, 255, 255), cv2.MARKER_CROSS, 24, 2)
     cv2.putText(
@@ -231,6 +288,8 @@ def estimate_pose(image_path, target=None, template_dir=DEFAULT_TEMPLATE_DIR, ma
         "best_template": best_name,
         "similarity": round(float(score), 4),
         "match_box": [int(px1), int(py1), int(px2), int(py2)],
+        "pose_source": "segmentation_mask" if segment_mask is not None else "target_box",
+        "segmentation_mask_area": segmentation.get("mask_area"),
         "metric": (
             f"相似度: {score * 100:.1f}% | "
             f"位置: ({pose['x']}, {pose['y']}) | "
@@ -255,8 +314,16 @@ def main():
         mask_suffix = payload.get("mask_suffix") or "_mask.png"
         method = payload.get("method") or "ImageSimilarity"
         target = payload.get("target") or payload.get("box")
+        segmentation = payload.get("segmentation") or payload.get("segment_result") or payload.get("segmentResult")
 
-        output(estimate_pose(image_path, target=target, template_dir=template_dir, mask_suffix=mask_suffix, method=method))
+        output(estimate_pose(
+            image_path,
+            target=target,
+            template_dir=template_dir,
+            mask_suffix=mask_suffix,
+            method=method,
+            segmentation=segmentation
+        ))
     except Exception as exc:
         output({"success": False, "message": str(exc), "error": str(exc)})
 

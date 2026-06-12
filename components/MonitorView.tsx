@@ -803,11 +803,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   };
 
   const handleRunSystem = () => {
-    if (taskMode === '目标检测') {
-      handleStartSystem(selectedDetectionModel);
-    } else {
-      handleStartSystem();
-    }
+    handleStartSystem(selectedDetectionModel);
   };
 
   return (

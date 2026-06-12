@@ -232,8 +232,9 @@ export const useMonitorLogic = (username?: string) => {
     return withRunStartedAt(basePayload);
   };
 
-  const buildPosePayload = (target: any) => withRunStartedAt({
+  const buildPosePayload = (target: any, segmentation?: any) => withRunStartedAt({
     target,
+    segmentation,
     method: selectedPoseMethod,
     operator: username || '未知用户'
   });
@@ -512,7 +513,7 @@ export const useMonitorLogic = (username?: string) => {
               const poseRes = await fetch(`${API_BASE}/pose`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(buildPosePayload(selectedTarget))
+                body: JSON.stringify(buildPosePayload(selectedTarget, segmentRes))
               }).then(r => parseResponse(r, '姿态估计接口'));
 
               if (poseRes.success) {
@@ -976,7 +977,7 @@ export const useMonitorLogic = (username?: string) => {
         const poseRes = await fetch(`${API_BASE}/pose`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildPosePayload(selectRes.selected_target)),
+          body: JSON.stringify(buildPosePayload(selectRes.selected_target, segmentRes)),
           signal: AbortSignal.timeout(CPU_TIMEOUT_MS)
         }).then(r => parseResponse(r, '姿态估计接口'));
 
@@ -1191,7 +1192,7 @@ export const useMonitorLogic = (username?: string) => {
               const poseRes = await fetch(`${API_BASE}/pose`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(buildPosePayload(selectedTarget))
+                body: JSON.stringify(buildPosePayload(selectedTarget, segmentRes))
               }).then(r => parseResponse(r, '姿态估计接口'));
 
               if (poseRes.success) {
