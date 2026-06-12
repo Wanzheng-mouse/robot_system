@@ -54,6 +54,29 @@ def encode_visual(mask, image_path=None):
     return f"data:{mime};base64,{base64.b64encode(buffer).decode('utf-8')}"
 
 
+def encode_mask_base64(mask):
+    import cv2
+
+    ok, buffer = cv2.imencode(".png", mask)
+    if not ok:
+        raise RuntimeError("Failed to encode segmentation mask")
+    return base64.b64encode(buffer).decode("utf-8")
+
+
+def bbox_from_mask(mask):
+    import numpy as np
+
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0 or len(ys) == 0:
+        return None
+    return [
+        int(xs.min()),
+        int(ys.min()),
+        int(xs.max()) + 1,
+        int(ys.max()) + 1,
+    ]
+
+
 def normalize_path(value):
     if not isinstance(value, str) or not value.strip():
         return ""
@@ -369,6 +392,8 @@ def main():
 
         mask, result, mask_area, best_template_path = best_match
         visual_summary = encode_visual(mask, image_path)
+        mask_base64 = encode_mask_base64(mask)
+        mask_box = bbox_from_mask(mask)
 
         output(
             {
@@ -377,6 +402,8 @@ def main():
                 "result": "分割成功",
                 "method": "Registration",
                 "mask_area": mask_area,
+                "mask_box": mask_box,
+                "mask_base64": mask_base64,
                 "fitness": float(result.fitness),
                 "rmse": float(result.inlier_rmse),
                 "template_dir": template_dir or None,
