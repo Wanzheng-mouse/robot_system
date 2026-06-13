@@ -39,8 +39,37 @@ cd ..
 如需运行目标检测/分割算法，需要安装：
 
 ```bash
-pip install ultralytics opencv-python torch
+pip install opencv-python torch
 ```
+
+> ⚠️ **不要通过 `pip install ultralytics` 安装官方包！** 本项目使用**本地修改过的 ultralytics 包**（vendored 在 `algorithm/detection/ultralytics/`），必须按下一节说明单独配置。
+
+### 4.1 配置修改过的 ultralytics 包（必须）
+
+项目内的 `ultralytics` 包是经过定制修改的副本（当前版本 `8.3.228`），代码会优先导入此本地副本：
+
+- 导入位置：[algorithm/detection/YOLODetector.py:14](algorithm/detection/YOLODetector.py#L14)、[algorithm/segment/TargetSegment.py:15](algorithm/segment/TargetSegment.py#L15)
+- 包所在目录：[algorithm/detection/ultralytics/](algorithm/detection/ultralytics/)（已在 `.gitignore` 中忽略，**不会随仓库同步**）
+
+#### 配置步骤
+
+1. **获取修改过的 ultralytics 包**：从项目负责人、内网共享、U 盘等渠道获取修改过的 `ultralytics` 源码目录。
+2. **放到指定位置**：将源码目录放到 `algorithm/detection/ultralytics/`（最终路径应为 `algorithm/detection/ultralytics/__init__.py`）。
+3. **以可编辑模式安装到 Python 环境**：
+
+   ```bash
+   pip install -e algorithm/detection/ultralytics/
+   ```
+
+4. **验证安装**：
+
+   ```bash
+   python -c "import ultralytics; print(ultralytics.__version__)"
+   ```
+
+   期望输出：`8.3.228`（与项目负责人提供的版本一致）。
+
+> 如果不配置此包，`from ultralytics import YOLO` / `SAM` 将失败，或静默加载到官方版本导致行为不一致。
 
 ### 5. 配置环境变量
 
