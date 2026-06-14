@@ -416,7 +416,12 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       {/* 参数配置 */}
       {activeConfigSub === 'param' && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm min-h-[520px] w-full max-w-[1600px] relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-8 text-slate-100 pointer-events-none">
+          <div
+            className="absolute top-0 right-0 p-8 pointer-events-none"
+            style={{ color: 'var(--decor-icon-color)' }}
+            aria-hidden="true"
+            role="presentation"
+          >
             <Settings size={160} strokeWidth={0.5} />
           </div>
 
@@ -494,7 +499,12 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       {/* 模型配置 */}
       {activeConfigSub === 'model' && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm min-h-[520px] w-full max-w-[1600px] relative overflow-hidden">
-          <div className="absolute bottom-0 left-0 p-8 text-slate-100 pointer-events-none">
+          <div
+            className="absolute bottom-0 left-0 p-8 pointer-events-none"
+            style={{ color: 'var(--decor-icon-color)' }}
+            aria-hidden="true"
+            role="presentation"
+          >
             <FileCheck size={150} strokeWidth={0.5} />
           </div>
 

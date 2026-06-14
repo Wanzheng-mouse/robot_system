@@ -336,7 +336,12 @@ const TaskView: React.FC<TaskViewProps> = ({
                 exit={{ opacity: 0, y: -10 }}
                 className="bg-gradient-to-br from-indigo-900 to-violet-900 rounded-2xl p-5 text-white relative overflow-hidden shadow-lg shadow-indigo-600/20"
               >
-                <div className="absolute top-0 right-0 p-12 text-white/5 pointer-events-none">
+                <div
+                  className="absolute top-0 right-0 p-12 pointer-events-none"
+                  style={{ color: 'var(--decor-icon-color)' }}
+                  aria-hidden="true"
+                  role="presentation"
+                >
                   <Zap size={180} strokeWidth={1} />
                 </div>
                 <div className="relative z-elevated">
