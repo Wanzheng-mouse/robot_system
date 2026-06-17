@@ -123,8 +123,8 @@ class RobotClient:
             return False, "机械臂未连接"
 
         try:
-            # 调用 Robot.py 的急停方法
-            self._robot.EmgcStop()
+            # 调用 Robot.py 的停止运动方法（StopMotion 通过 XML-RPC 向控制器下发停止指令）
+            self._robot.StopMotion()
             return True, "急停已触发"
         except Exception as e:
             return False, f"急停异常: {str(e)}"
