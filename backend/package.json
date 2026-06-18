@@ -1,0 +1,27 @@
+{
+  "name": "ipris-robot-backend",
+  "version": "1.0.0",
+  "description": "IPRIS 机械臂系统后端服务",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "tsx server.ts"
+  },
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "body-parser": "^1.20.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.1",
+    "express-session": "^1.18.1",
+    "multer": "^2.1.1",
+    "sqlite3": "^5.1.7",
+    "systeminformation": "^5.31.4",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "tsx": "^4.22.1"
+  }
+}

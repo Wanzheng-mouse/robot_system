@@ -1,0 +1,10 @@
+[project]
+requires = ["nodejs-24"]
+
+[dev]
+build = ["sh", "-c", "pnpm install && cd backend && pnpm install"]
+run = ["sh", "-c", "(cd ${COZE_WORKSPACE_PATH}/backend && npx tsx server.ts &) && npx vite --host 0.0.0.0 --port ${DEPLOY_RUN_PORT}"]
+
+[deploy]
+build = ["sh", "-c", "pnpm install && cd backend && pnpm install && pnpm run build"]
+run = ["sh", "-c", "(cd ${COZE_WORKSPACE_PATH}/backend && npx tsx server.ts &) && npx vite --host 0.0.0.0 --port ${DEPLOY_RUN_PORT}"]

@@ -1,91 +1,99 @@
-node_modules
-dist
-.DS_Store
-*.swp
-.git/*
-__pycache__/
-*.pyc
-.venv/*
-*.o
-*.a
-/vendor
-*.egg-info/
-/.env
+# ====================
+# 依赖（通过 npm install/pip install 本地安装）
+# ====================
+node_modules/
+backend/node_modules/
+
+# ====================
+# 构建输出
+# ====================
+dist/
+build/
+
+# ====================
+# 数据库（本地数据，每次运行生成）
+# ====================
+*.db
+
+# ====================
+# 环境变量（包含敏感信息）
+# ====================
 .env
-.cozeproj/reduction
+.env.local
+.env.*.local
 
-# JS/TS bundlers & build outputs
-.next
-.nuxt
-.turbo
-.vercel
-.parcel-cache
-.cache
-coverage
-storybook-static
+# ====================
+# 训练数据与输出（本地生成）
+# ====================
+algorithm/training_data/
+algorithm/training_output/
+algorithm/weights/
 
-# Package manager artifacts
-.pnp*
-.npm
+# ====================
+# 模板库与运行时点云（本地大文件，不上传）
+# ====================
+algorithm/pose/templates/
+algorithm/segment/templates/
+algorithm/segment/generated_scene/
 
-# Python tooling
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.tox/
+# ====================
+# YOLO 算法包（通过 pip install ultralytics 安装）
+# ====================
+algorithm/detection/ultralytics/
 
-# Go tooling
-bin/
-*.test
+# ====================
+# 大模型权重
+# ====================
+*.pt
+*.pth
+*.onnx
+*.engine
+*.bin
 
-# Editor / IDE
+# ====================
+# XNet 研究模块（使用说明已在上游项目）
+# ====================
+XNet/
+
+# ====================
+# Python 缓存
+# ====================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+
+# ====================
+# 法奥机械臂内置 SDK（本地使用，不上传）
+# ====================
+robot/fairino/
+
+# ====================
+# Python 构建产物
+# ====================
+algorithm/template/fairino/build/
+algorithm/template/fairino/dist/
+algorithm/template/fairino/*.egg-info/
+
+# ====================
+# IDE 配置（个性化，无需同步）
+# ====================
 .vscode/
 .idea/
-*.iml
 
-# OS / misc
+# ====================
+# Claude Code 配置（工具专用）
+# ====================
+.claude/
+
+# ====================
+# 系统文件
+# ====================
+.DS_Store
 Thumbs.db
-ehthumbs.db
 
-# Logs
-output.log
+# ====================
+# 日志文件
+# ====================
 *.log
-*.log.*
-logs/
-
-# 视频文件
-*.mp4
-*.avi
-*.mov
-*.wmv
-*.flv
-*.mkv
-*.webm
-*.m4v
-*.mpeg
-*.mpg
-*.3gp
-*.f4v
-*.rmvb
-*.vob
-
-# 归档文件
-*.iso
-*.dmg
-*.rar
-*.zip
-*.gz
-
-# 文档类也默认加入
-*.pdf
-*.docx
-*.doc
-*.xlsx
-*.xls
-*.ppt
-*.pptx
-*.xlsx
-*.csv
-
-# Preview files
-.preview
+npm-debug.log*
