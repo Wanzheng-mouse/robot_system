@@ -1,0 +1,20 @@
+{
+  "elements": [
+    {
+      "type": "html",
+      "options": {
+        "path": ".cozeproj/prototype/web/home.html"
+      },
+      "title": "监控面板-正常态",
+      "size": "web"
+    },
+    {
+      "type": "html",
+      "options": {
+        "path": ".cozeproj/prototype/web/emergency-stopped.html"
+      },
+      "title": "监控面板-紧急中止态",
+      "size": "web"
+    }
+  ]
+}
