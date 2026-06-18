@@ -1,7 +1,9 @@
 import express from 'express';
 import path from 'path';
+import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { processRegistry } from '../services/processRegistry.js';
 
 // 获取当前文件的目录 (backend/routes/)
 const __filename = fileURLToPath(import.meta.url);
@@ -19,10 +21,9 @@ const getRobotPath = () => path.join(PROJECT_ROOT, 'robot');
 const getTemplatePath = () => path.join(PROJECT_ROOT, 'algorithm', 'template');
 
 const runRobotScript = async (script, timeoutMs = 5000) => {
-  const { spawn } = await import('child_process');
 
   return new Promise((resolve) => {
-    const proc = spawn('python', ['-c', script], {
+    const proc = processRegistry.spawn('robot', 'python', ['-c', script], {
       cwd: PROJECT_ROOT,
       env: {
         ...process.env,
@@ -136,8 +137,24 @@ print(json.dumps({
 
 router.post('/robot/emergency-stop', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { spawn } = await import('child_process');
+    // 1. 杀掉所有正在运行的算法子进程
+    const killResult = await processRegistry.killAll();
+    console.log(`[EmergencyStop] 已终止 ${killResult.totalKilled} 个算法进程`);
 
+    // 2. 通过 WebSocket 广播紧急中止通知
+    try {
+      const { logService } = await import('../services/logService.js');
+      logService.broadcast(JSON.stringify({
+        type: 'emergency_stop',
+        message: '系统紧急中止：所有算法进程已终止',
+        killedProcesses: killResult.totalKilled,
+        timestamp: Date.now()
+      }));
+    } catch (e) {
+      console.log('[EmergencyStop] WebSocket 广播失败（非致命）:', e.message);
+    }
+
+    // 3. 停止机械臂
     const stopScript = `
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
@@ -169,16 +186,21 @@ print(f'RESULT:{success}:{message}')
       }, 5000);
     });
 
-    // Parse result like "RESULT:True:急停已触发"
+    // 4. 解析机械臂停止结果
     const match = result.match(/RESULT:(True|False):(.+)/);
-    if (match) {
-      res.json({
-        success: match[1] === 'True',
-        message: match[2]
-      });
-    } else {
-      res.json({ success: false, message: '急停执行失败' });
-    }
+    const robotSuccess = match ? match[1] === 'True' : false;
+    const robotMessage = match ? match[2] : '急停执行失败';
+
+    res.json({
+      success: true,
+      message: `已终止 ${killResult.totalKilled} 个算法进程，机械臂${robotSuccess ? '已停止' : '停止失败'}`,
+      details: {
+        processesKilled: killResult.totalKilled,
+        killDetails: killResult.details,
+        robotStopped: robotSuccess,
+        robotMessage: robotMessage
+      }
+    });
   } catch (error) {
     console.error('Emergency stop error:', error.message);
     res.json({ success: false, message: error.message });
@@ -365,7 +387,7 @@ print('CLUSTER_DONE')
       const clusterTimeoutMs = useSam ? 600000 : 120000;
 
       const clusterResult = await new Promise((resolve) => {
-        const proc = spawn('python', ['-c', clusterScript], {
+        const proc = processRegistry.spawn('robot', 'python', ['-c', clusterScript], {
           cwd: PROJECT_ROOT,
           timeout: clusterTimeoutMs
         });
@@ -419,7 +441,7 @@ print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
     // D2P 处理较慢（逐像素反投影），超时延长到 15 分钟
     const buildTimeoutMs = 900000;
     const buildOutput = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', buildScript], {
+      const proc = processRegistry.spawn('robot', 'python', ['-c', buildScript], {
         cwd: PROJECT_ROOT,
         timeout: buildTimeoutMs
       });
@@ -541,7 +563,7 @@ success, pose, msg = robot.get_tcp_position()
 print(f'RESULT:{success}:{pose}:{msg}' if success else f'ERROR:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -575,7 +597,7 @@ success, msg = robot.move_joints(${j1},${j2},${j3},${j4},${j5},${j6},${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -604,7 +626,7 @@ success, msg = robot.move_to_position(${x},${y},${z},${rx},${ry},${rz},${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -633,7 +655,7 @@ success, waypoints, msg = robot.load_waypoints()
 print(f'RESULT:{success}:{json.dumps(waypoints)}:{msg}' if success else f'ERROR:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -673,7 +695,7 @@ success, msg = robot.save_waypoint('${name}')
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 10000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 10000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -704,7 +726,7 @@ success, msg = robot.execute_trajectory(${idsStr}, ${speed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 60000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 60000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -733,7 +755,7 @@ success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${grippe
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -762,7 +784,7 @@ success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed}
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
@@ -870,7 +892,7 @@ print('CLUSTER_DONE')
     // 直接聚类超时保持原有的 2 分钟
     const timeoutMs = useSam ? 600000 : 120000;
     const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], {
+      const proc = processRegistry.spawn('robot', 'python', ['-c', script], {
         cwd: PROJECT_ROOT,
         timeout: timeoutMs
       });

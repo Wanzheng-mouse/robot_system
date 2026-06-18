@@ -13,6 +13,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { processRegistry } from '../services/processRegistry.js';
 
 const router = express.Router();
 
@@ -25,7 +26,7 @@ const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
 function validateModelWeight(filePath, expectedType) {
   return new Promise((resolve) => {
     const scriptPath = path.join(__dirname, '../../algorithm/validateModel.py');
-    const proc = spawn(pythonCmd, ['-u', scriptPath, filePath, expectedType]);
+    const proc = processRegistry.spawn('model', pythonCmd, ['-u', scriptPath, filePath, expectedType]);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {

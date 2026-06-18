@@ -18,6 +18,7 @@ import { ChildProcess, spawn } from 'child_process';
 import { EventEmitter } from 'events';
 import { WebSocket } from 'ws';
 import { FrameParser } from './frameParser';
+import { processRegistry } from '../services/processRegistry.js';
 
 /** 相机流类型（阶段 1 单流版本；阶段 4 会扩展为多流） */
 export type StreamType = 'color_jpeg';
@@ -149,7 +150,7 @@ export class CameraWorker extends EventEmitter {
     console.log(
       `[worker ${this.spec.workerKey}] spawning: ${this.spec.cmd} ${this.spec.args.join(' ')}`
     );
-    const proc = spawn(this.spec.cmd, this.spec.args, {
+    const proc = processRegistry.spawn('camera', this.spec.cmd, this.spec.args, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.proc = proc;

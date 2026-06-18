@@ -12,6 +12,7 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { processRegistry } from '../services/processRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,7 +75,7 @@ export class DeviceRegistry {
     const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
 
     return new Promise<DeviceEntry[]>((resolve) => {
-      const proc = spawn(pythonCmd, ['-u', pythonScriptPath, '--list']);
+      const proc = processRegistry.spawn('camera', pythonCmd, ['-u', pythonScriptPath, '--list']);
       let stdout = '';
       let stderr = '';
       let resolved = false;

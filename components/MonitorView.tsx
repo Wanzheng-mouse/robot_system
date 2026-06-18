@@ -188,6 +188,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [isPoseMethodOpen, setIsPoseMethodOpen] = useState(false);
   const [isIkMethodOpen, setIsIkMethodOpen] = useState(false);
   const [isHistoryPanelOpen, setIsHistoryPanelOpen] = useState(false);
+  // 紧急中止相关状态
+  const [showEmergencyConfirm, setShowEmergencyConfirm] = useState(false);
+  const [isEmergencyStopping, setIsEmergencyStopping] = useState(false);
+  const [emergencyToast, setEmergencyToast] = useState<{ show: boolean; success: boolean; message: string }>({ show: false, success: false, message: '' });
   // 记录溯源记录下拉区域，用来判断用户点击的是面板内部还是外部。
   const historyPanelRef = useRef<HTMLDivElement>(null);
   const [selectionModeSource, setSelectionModeSource] = useState<string>('');
@@ -925,16 +929,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           </div>
 
           <button
-            onClick={async () => {
-              if (!confirm('确定要执行紧急停止吗？')) return;
-              try {
-                const res = await fetch('/api/robot/emergency-stop', { method: 'POST' });
-                const data = await res.json();
-                alert(data.success ? '急停已触发' : `急停失败: ${data.message}`);
-              } catch {
-                alert('急停请求失败');
-              }
-            }}
+            onClick={() => setShowEmergencyConfirm(true)}
             className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all"
           >
             <Square size={12} fill="currentColor" /> 紧急中止
@@ -2691,6 +2686,104 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           background: rgba(255, 255, 255, 0.2);
         }
       `}</style>
+
+      {/* 紧急中止确认弹窗 */}
+      <AnimatePresence>
+        {showEmergencyConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm"
+            onClick={() => !isEmergencyStopping && setShowEmergencyConfirm(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4 border border-rose-100 dark:border-rose-900/30"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-full bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center flex-shrink-0">
+                  <AlertCircle size={20} className="text-rose-600 dark:text-rose-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-800 dark:text-slate-100">确认紧急中止</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">此操作不可撤销</p>
+                </div>
+              </div>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
+                所有正在运行的算法进程将被立即终止，机械臂将停止运动。确认要执行吗？
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowEmergencyConfirm(false)}
+                  disabled={isEmergencyStopping}
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 transition-all disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  onClick={async () => {
+                    setIsEmergencyStopping(true);
+                    try {
+                      const res = await fetch('/api/robot/emergency-stop', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                      });
+                      const data = await res.json();
+                      setShowEmergencyConfirm(false);
+                      setEmergencyToast({
+                        show: true,
+                        success: data.success,
+                        message: data.message || (data.success ? '紧急中止完成' : '紧急中止失败'),
+                      });
+                    } catch {
+                      setShowEmergencyConfirm(false);
+                      setEmergencyToast({ show: true, success: false, message: '紧急中止请求失败' });
+                    } finally {
+                      setIsEmergencyStopping(false);
+                      setTimeout(() => setEmergencyToast((t) => ({ ...t, show: false })), 4000);
+                    }
+                  }}
+                  disabled={isEmergencyStopping}
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-rose-500 text-white hover:bg-rose-600 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isEmergencyStopping ? (
+                    <><Loader2 size={14} className="animate-spin" /> 执行中...</>
+                  ) : (
+                    <><Square size={12} fill="currentColor" /> 确认中止</>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 紧急中止结果 Toast */}
+      <AnimatePresence>
+        {emergencyToast.show && (
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="fixed top-6 left-1/2 -translate-x-1/2 z-[101] flex items-center gap-3 px-5 py-3 rounded-xl shadow-2xl border"
+            style={{
+              backgroundColor: emergencyToast.success ? 'rgb(240 253 244)' : 'rgb(254 242 242)',
+              borderColor: emergencyToast.success ? 'rgb(134 239 172)' : 'rgb(252 165 165)',
+            }}
+          >
+            {emergencyToast.success ? (
+              <CheckCircle2 size={18} className="text-green-600 flex-shrink-0" />
+            ) : (
+              <AlertCircle size={18} className="text-rose-600 flex-shrink-0" />
+            )}
+            <span className="text-sm font-bold text-slate-700">{emergencyToast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

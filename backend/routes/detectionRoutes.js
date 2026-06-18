@@ -7,6 +7,7 @@ import { createDatabase } from '../db/database.js'
 import * as logModel from '../db/logModel.js'
 import { logService } from '../services/logService.js'
 import { requireAuth } from '../middleware/auth.js'
+import { processRegistry } from '../services/processRegistry.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -297,7 +298,7 @@ function runPython(scriptPath, args = [], timeoutMs = 60000) {
 
   return new Promise((resolve, reject) => {
 
-    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
+    const pythonProcess = processRegistry.spawn('detection', pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
 
     let stdout = ''
     let stderr = ''
@@ -353,7 +354,7 @@ function runPythonWithStdin(scriptPath, args = [], stdinData = null, timeoutMs =
 
   return new Promise((resolve, reject) => {
 
-    const pythonProcess = spawn(pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
+    const pythonProcess = processRegistry.spawn('detection', pythonCmd, ['-u', scriptPath, ...args], { env: pythonEnv })
 
     let stdout = ''
     let stderr = ''

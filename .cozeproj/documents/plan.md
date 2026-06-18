@@ -1,7 +1,7 @@
 # 紧急中止功能完善计划
 
 ## 概述
-在监控界面的"紧急中止"按钮增加完整功能：点击后不仅停止机械臂，还要杀掉后端所有正在运行的算法子进程（检测、训练、相机采集等），并通过 WebSocket 广播中止状态给所有前端客户端，前端同步更新 UI 显示中止态。平台：web。
+在监控界面的"紧急中止"按钮增加完整功能：点击后确认 → 后端杀掉所有正在运行的算法子进程（检测、训练、相机采集等）+ 停止机械臂 → 前端显示 Toast 提示。不需要独立的"中止态"页面，中止完成后页面恢复正常显示。平台：web。
 
 ## 技术方案
 
@@ -9,8 +9,8 @@
 |------|------|------|
 | 子进程追踪 | 全局 ProcessRegistry 单例 | 所有 spawn 调用统一注册/注销，紧急中止时遍历杀进程 |
 | 进程杀除策略 | SIGTERM → 500ms → SIGKILL | 优雅退出 + 兜底强杀 |
-| 状态广播 | WebSocket logService 频道 | 已有 WS 基础设施，复用 logService 的 broadcast 能力 |
-| 前端状态 | React Context/全局 state | 已有 App 级 state 管理模式，无需引入新状态库 |
+| 状态广播 | WebSocket logService 频道 | 已有 WS 基础设施，复用 broadcast 能力 |
+| 前端反馈 | Toast 提示 | 点击确认后显示"所有算法已紧急中止"，不需要页面状态切换 |
 
 ## 功能模块
 
@@ -37,30 +37,24 @@
 改造 `robotRoutes.js` 的 `/robot/emergency-stop`：
 1. 调用 `processRegistry.killAll()` 杀掉所有算法子进程
 2. 调用 robot_client Python 急停（保留原有逻辑）
-3. 通过 `logService.broadcast()` 广播 `{ type: 'emergency_stop', status: 'activated' }`
-4. 返回杀除摘要给前端
+3. 通过 `logService.broadcast()` 广播 `{ type: 'emergency_stop' }`
+4. 返回杀除摘要给前端（杀掉了几个进程、机械臂是否停止成功）
 
-### 4. 前端中止状态管理
-- App 级新增 `emergencyStopped: boolean` 状态
-- WebSocket 收到 `emergency_stop` 消息时设置 `emergencyStopped = true`
-- 监控页面在中止态下：禁用启动按钮、显示红色横幅警告、紧急中止按钮变为"解除中止"
-- 解除中止：前端调用新接口 `/api/robot/emergency-reset`，重置状态
-
-### 5. 解除中止接口
-新增 `POST /api/robot/emergency-reset`（requireAuth + requireAdmin）：
-- 重置后端中止标记
-- 广播 `{ type: 'emergency_stop', status: 'reset' }`
-- 前端收到后恢复 UI
+### 4. 前端交互
+- 点击"紧急中止"按钮 → 弹出确认弹窗
+- 确认后调用 `POST /api/robot/emergency-stop`
+- 收到成功响应后显示 Toast："已终止 N 个算法进程，机械臂已停止"
+- 不切换页面状态，用户可重新启动算法
 
 ## 是否有原型设计
 是（设计引导工具已开启）
 
 ## 实施步骤
-1. 阶段一：原型设计 — 加载 design-canvas 技能，设计紧急中止相关 UI 状态（红色警告横幅、按钮状态切换、中止态整体布局）
+1. 阶段一：原型设计 — 设计监控面板正常态 + 紧急中止确认弹窗 + Toast 提示（已完成）
 2. 阶段二：创建 ProcessRegistry 全局子进程注册中心 — `backend/services/processRegistry.ts`
 3. 阶段二：改造现有 spawn 调用接入 ProcessRegistry — `detectionRoutes.js`、`trainingRoutes.js`、`cameraService.ts`、`robotRoutes.js`
-4. 阶段二：改造 emergency-stop 接口并新增 emergency-reset 接口 — `robotRoutes.js`
-5. 阶段二：前端紧急中止状态管理与 UI 响应 — `MonitorView.tsx`、`App.tsx`
+4. 阶段二：改造 emergency-stop 接口 — `robotRoutes.js`
+5. 阶段二：前端紧急中止按钮交互（确认弹窗 + Toast） — `MonitorView.tsx`
 
 ## 页面规格
 
@@ -85,15 +79,10 @@
 - 内容：所有正在运行的算法进程将被终止，机械臂将立即停止运动。
 - 操作：确认（执行中止）、取消（关闭弹窗）
 
-**状态**：
-- 紧急中止态：页面顶部显示红色警告横幅"系统已紧急中止"，所有启动/执行按钮禁用，紧急中止按钮变为"解除中止"（灰色）
-
 **交互说明**
 
 | 元素 | 动作 | 响应 | 传参 | 备注 |
 |------|------|------|------|------|
-| 紧急中止按钮 | 点击 | 弹出 @modal(confirm-emergency-stop) | — | 正常态 |
-| 确认中止 | 点击 | POST /api/robot/emergency-stop → 显示中止态 | — | 弹窗内 |
-| 解除中止按钮 | 点击 | POST /api/robot/emergency-reset → 恢复正常态 | — | 中止态 |
-| 启动/执行按钮 | 点击 | 无响应（disabled） | — | 仅中止态 |
-| 红色警告横幅 | — | 静态展示"系统已紧急中止 — 所有算法进程已终止" | — | 仅中止态 |
+| 紧急中止按钮 | 点击 | 弹出 @modal(confirm-emergency-stop) | — | — |
+| 确认中止 | 点击 | POST /api/robot/emergency-stop → 关闭弹窗 → 显示 Toast"已终止N个算法进程" | — | 弹窗内 |
+| 取消 | 点击 | 关闭弹窗 | — | 弹窗内 |

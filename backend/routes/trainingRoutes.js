@@ -9,6 +9,7 @@ import * as modelModel from '../db/modelModel.js';
 import * as logModel from '../db/logModel.js';
 import { logService } from '../services/logService.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { processRegistry } from '../services/processRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -776,7 +777,7 @@ router.post('/training/start', requireAuth, requireAdmin, async (req, res) => {
     // 启动 Python 子进程
     const scriptPath = path.join(__dirname, '../../XNet/prepare_and_train.py');
     const pythonOpts = process.platform === 'win32' ? ['-u'] : [];
-    const trainProcess = spawn(pythonCmd, [...pythonOpts, scriptPath,
+    const trainProcess = processRegistry.spawn('training', pythonCmd, [...pythonOpts, scriptPath,
       TRAINING_DATA_DIR,
       outputDir,
       String(epochs),
