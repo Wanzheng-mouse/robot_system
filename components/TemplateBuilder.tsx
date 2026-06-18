@@ -158,12 +158,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   const [buildResult, setBuildResult] = useState<{
     clusters: number;
     totalRgb: number;
-    totalPcd: number;
     totalTargetPcd: number;
     totalSkippedDepth: number;
     totalMaskFail: number;
-    clusterStats: Record<string, {rgb: number; pcd: number; target_pcd?: number; depth_fail: number; mask_fail?: number}>;
-    output: { rgb_lib: string; pcd_lib: string; target_pcd_lib?: string; mask_lib?: string; manifest?: string };
+    clusterStats: Record<string, {rgb: number; target_pcd?: number; depth_fail: number; mask_fail?: number}>;
+    output: { rgb_lib: string; target_pcd_lib?: string; mask_lib?: string; manifest?: string };
   } | null>(null);
   // D2P 相机内参（面板可调）
   const [d2pParams, setD2pParams] = useState({
@@ -385,17 +384,39 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     };
     setSessions(prev => [newSession, ...prev]);
 
+    let progressTimer: number | undefined;
     try {
-      setCollectionProgress(20);
-      const res = await fetch('/api/template/dataset-status', {
+      setCollectionProgress(10);
+      const collectPoses = [
+        { ...safePoint, isSafePoint: true, distLabel: 'safe' },
+        ...poseList.map(pose => ({
+          ...pose,
+          distLabel: `dist_${String(pose.id).split('_')[0] || 'unknown'}`
+        }))
+      ];
+
+      progressTimer = window.setInterval(() => {
+        setCollectionProgress(prev => Math.min(prev + 5, 90));
+      }, 1500);
+
+      const res = await fetch('/api/template/collect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dataset_root: datasetRootPath })
+        body: JSON.stringify({
+          dataset_root: datasetRootPath,
+          poses: collectPoses,
+          speed: 30,
+          settle_ms: 1200,
+          width: 640,
+          height: 480,
+          fps: 30,
+        })
       });
       const data = await res.json();
+      if (progressTimer) window.clearInterval(progressTimer);
 
-      if (!data.success || !data.exists || data.rgbCount <= 0 || data.depthCount <= 0) {
-        throw new Error(data.message || '未检测到完整的 RGB + Depth 采集数据');
+      if (!data.success || data.rgbCount <= 0 || data.depthCount <= 0) {
+        throw new Error(data.message || 'RGB + Depth 自动采集失败');
       }
 
       setCollectionProgress(100);
@@ -405,13 +426,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               ...s,
               progress: 100,
               collectedPoses: data.rgbCount,
-              totalPoses: Math.max(data.rgbCount, poseList.length),
+              totalPoses: Math.max(data.rgbCount + (data.skippedCount || 0), poseList.length),
               status: 'completed',
               endTime: new Date().toLocaleString(),
+              errorMsg: data.skippedCount > 0 ? `有 ${data.skippedCount} 个位姿采集失败，已跳过` : undefined,
             }
           : s
       ));
     } catch (error) {
+      if (progressTimer) window.clearInterval(progressTimer);
       setSessions(prev => prev.map(s =>
         s.id === newSession.id
           ? {
@@ -554,7 +577,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         setBuildResult({
           clusters: data.build.clusters,
           totalRgb: data.build.totalRgb,
-          totalPcd: data.build.totalPcd,
           totalTargetPcd: data.build.totalTargetPcd ?? 0,
           totalSkippedDepth: data.build.totalSkippedDepth,
           totalMaskFail: data.build.totalMaskFail ?? 0,
@@ -2090,7 +2112,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   {buildResult && <CheckCircle2 size={20} className="text-emerald-500 shrink-0" />}
                 </div>
 
-                {/* 阶段3：点云模板库 */}
+                {/* 阶段3：目标点云模板库 */}
                 <div className={`flex items-start gap-4 p-4 rounded-xl border ${
                   isBuilding && buildStepName.includes('点云')
                     ? 'bg-amber-50/60 border-amber-300'
@@ -2104,14 +2126,14 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     'bg-slate-200 text-slate-500'
                   }`}>3</div>
                   <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-semibold text-slate-800 mb-1">深度图转点云 (D2P)</h4>
+                    <h4 className="text-sm font-semibold text-slate-800 mb-1">生成目标点云 (D2P)</h4>
                     <p className="text-xs text-slate-500">
-                      查找每组 RGB 对应的深度图，通过相机内参将深度图反投影为三维彩色点云(.ply)，
-                      保存到 <code className="bg-slate-100 px-1 rounded">template_lib/pcd/cluster_N/</code>。
+                      查找每组 RGB 对应的深度图，根据目标颜色 mask 只反投影目标区域，
+                      保存到 <code className="bg-slate-100 px-1 rounded">template_lib/target_pcd/cluster_N/</code>。
                     </p>
                     <div className="flex items-center gap-3 mt-2">
                       <Box size={14} className="text-blue-400" />
-                      <span className="text-xs text-blue-600 font-mono">.../pcd/cluster_0/*.ply, cluster_1/*.ply, ...</span>
+                      <span className="text-xs text-blue-600 font-mono">.../target_pcd/cluster_0/*.ply, cluster_1/*.ply, ...</span>
                     </div>
                   </div>
                   {buildResult && <CheckCircle2 size={20} className="text-emerald-500 shrink-0" />}
@@ -2143,7 +2165,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     <CheckCircle2 size={18} className="text-emerald-500" />
                     模板库构建完成
                   </h4>
-                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-3 gap-3">
                     <div className="bg-white/70 rounded-lg p-3 text-center">
                       <p className="text-2xl font-bold text-violet-600">{buildResult.clusters}</p>
                       <p className="text-xs text-slate-500">聚类组数</p>
@@ -2151,10 +2173,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     <div className="bg-white/70 rounded-lg p-3 text-center">
                       <p className="text-2xl font-bold text-amber-600">{buildResult.totalRgb}</p>
                       <p className="text-xs text-slate-500">RGB模板图像</p>
-                    </div>
-                    <div className="bg-white/70 rounded-lg p-3 text-center">
-                      <p className="text-2xl font-bold text-blue-600">{buildResult.totalPcd}</p>
-                      <p className="text-xs text-slate-500">完整点云文件</p>
                     </div>
                     <div className="bg-white/70 rounded-lg p-3 text-center">
                       <p className="text-2xl font-bold text-emerald-600">{buildResult.totalTargetPcd}</p>
@@ -2181,7 +2199,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                       <div key={name} className="flex items-center gap-3 text-xs text-slate-500 bg-white/50 rounded px-3 py-1.5">
                         <span className="font-mono text-slate-700 w-28 truncate">{name}</span>
                         <span className="text-amber-600">RGB: {stats.rgb}</span>
-                        <span className="text-blue-600">PCD: {stats.pcd}</span>
                         <span className="text-emerald-600">目标PCD: {stats.target_pcd ?? 0}</span>
                         {stats.depth_fail > 0 && (
                           <span className="text-red-400">缺失: {stats.depth_fail}</span>
@@ -2199,10 +2216,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white/60 rounded px-3 py-1.5">
                       <FolderOpen size={12} className="text-amber-500 shrink-0" />
                       {buildResult.output.rgb_lib}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white/60 rounded px-3 py-1.5">
-                      <FolderOpen size={12} className="text-blue-500 shrink-0" />
-                      {buildResult.output.pcd_lib}
                     </div>
                     {buildResult.output.target_pcd_lib && (
                       <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white/60 rounded px-3 py-1.5">
@@ -2359,10 +2372,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 │   ├── cluster_0/
 │   ├── cluster_1/
 │   └── ...
-├── pcd/
-│   ├── cluster_0/
-│   │   ├── *.ply
-│   │   └── ...
 ├── target_pcd/
 │   ├── cluster_0/
 │   │   ├── *.ply

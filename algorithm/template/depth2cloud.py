@@ -23,10 +23,8 @@
       cluster_0/          ← 每组合 RGB 原图
       cluster_1/
       ...
-    pcd/                  ← 点云模板库（按聚类分组）
-      cluster_0/          ← 每组合 .ply 彩色点云
-        img_001.ply
-        img_002.ply
+    target_pcd/           ← 目标点云模板库（按聚类分组）
+      cluster_0/          ← 每组合目标物 .ply 彩色点云
       cluster_1/
       ...
     unmatched/            ← 未匹配到深度的 RGB 图像（调试用）
@@ -301,14 +299,14 @@ def build_template_library(
       1. 解析聚类结果目录（center/ 类心, sim/ 分组）
       2. 将每个聚类的 RGB 图像复制到 rgb/cluster_N/
       3. 查找每张 RGB 对应的深度图
-      4. 深度图 → 彩色点云，保存到 pcd/cluster_N/
-      5. 可选：根据 HSV 阈值生成目标 mask，并保存目标点云到 target_pcd/cluster_N/
-      6. 写 manifest.json，建立 RGB、Depth、PCD、目标PCD 的统一索引
+      4. 根据 HSV 阈值生成目标 mask
+      5. Depth + mask → 目标彩色点云，保存到 target_pcd/cluster_N/
+      6. 写 manifest.json，建立 RGB、Depth、目标PCD 的统一索引
 
     参数：
         dataset_root:      数据集根目录（包含 dist_*/color, dist_*/depth）
         cluster_result_dir: 聚类结果目录（包含 center/ 和 sim/）
-        output_dir:        输出目录（将创建 rgb/ 和 pcd/ 子目录）
+        output_dir:        输出目录（将创建 rgb/、target_pcd/ 和 masks/ 子目录）
         fx, fy, cx, cy:    相机内参（默认 RealSense D435 640×480）
         depth_scale:        深度缩放（mm→m 为 1000.0）
         depth_trunc:        深度截断（mm），超过此值丢弃
@@ -316,7 +314,7 @@ def build_template_library(
         hand_eye_matrix:    相机坐标到机械臂坐标的 4x4 手眼标定矩阵
         progress_callback:  进度回调 fn(step_name, current, total)
     返回：
-        {"success": True, "clusters": N, "total_rgb": X, "total_pcd": Y, ...}
+        {"success": True, "clusters": N, "total_rgb": X, "total_target_pcd": Y, ...}
     """
     if progress_callback is None:
         progress_callback = lambda *a: None
@@ -373,11 +371,9 @@ def build_template_library(
     # ---- 步骤3: 按聚类分组处理 ----
     # 每一张聚类后的 RGB 都会生成一条 manifest sample：
     #   RGB 模板：template_lib/rgb/cluster_x/*.png
-    #   完整点云：template_lib/pcd/cluster_x/*.ply
     #   目标点云：template_lib/target_pcd/cluster_x/*.ply
     #   位姿信息：从文件名解析 x/y/z/rx/ry/rz，供后续配准和抓取使用
     total_rgb = 0
-    total_pcd = 0
     total_target_pcd = 0
     total_skipped_depth = 0
     total_mask_fail = 0
@@ -389,16 +385,13 @@ def build_template_library(
         progress_callback("cluster", idx + 1, len(cluster_names))
         group_path = os.path.join(sim_dir, cname)
         rgb_out_dir = os.path.join(output_dir, "rgb", cname)
-        pcd_out_dir = os.path.join(output_dir, "pcd", cname)
         target_pcd_out_dir = os.path.join(output_dir, "target_pcd", cname)
         mask_out_dir = os.path.join(output_dir, "masks", cname)
         os.makedirs(rgb_out_dir, exist_ok=True)
-        os.makedirs(pcd_out_dir, exist_ok=True)
         os.makedirs(target_pcd_out_dir, exist_ok=True)
         os.makedirs(mask_out_dir, exist_ok=True)
 
         cluster_rgb = 0
-        cluster_pcd = 0
         cluster_target_pcd = 0
         cluster_depth_fail = 0
         cluster_mask_fail = 0
@@ -417,9 +410,7 @@ def build_template_library(
                 "source_depth": None,
                 "rgb": None,
                 "mask": None,
-                "pcd": None,
                 "target_pcd": None,
-                "points": 0,
                 "target_points": 0,
                 "status": "pending",
                 "errors": [],
@@ -476,32 +467,16 @@ def build_template_library(
             if depth_path:
                 sample_entry["source_depth"] = depth_path
                 ply_name = os.path.splitext(fname)[0] + ".ply"
-                ply_out = os.path.join(pcd_out_dir, ply_name)
                 target_ply_out = os.path.join(target_pcd_out_dir, ply_name)
                 mask_out = os.path.join(mask_out_dir, os.path.splitext(fname)[0] + "_mask.png")
                 # 获取对应的RGB源路径用于着色（优先用原始RGB）
                 color_src = dst_rgb_path if os.path.isfile(dst_rgb_path) else src_rgb_path
 
-                result = depth_to_pointcloud(
-                    depth_path=depth_path,
-                    rgb_path=color_src if color_src and os.path.isfile(color_src) else depth_path,
-                    output_ply=ply_out,
-                    fx=fx, fy=fy, cx=cx, cy=cy,
-                    depth_scale=depth_scale,
-                    depth_trunc=depth_trunc,
-                    sample_step=sample_step,
-                )
-                if result["success"]:
-                    cluster_pcd += 1
-                    sample_entry["pcd"] = relpath(ply_out, output_dir)
-                    sample_entry["points"] = result.get("points", 0)
-                else:
-                    cluster_depth_fail += 1
-                    sample_entry["errors"].append(result.get("error", "完整点云生成失败"))
-
-                # 3c: 可选目标点云。
+                # 3c: 生成目标点云。
+                # 这里不再保存完整场景点云 template_lib/pcd，原因是完整点云通常包含桌面、
+                # 背景和夹具等干扰点；真正用于点云配准分割的是目标区域点云 target_pcd。
+                # 如果后续需要重建目标点云，可以从 raw/color + raw/depth 重新生成。
                 # 使用前端选择的 HSV 目标颜色生成 mask，只保留 mask 区域对应的深度点。
-                # target_pcd 比完整 pcd 更适合用于 FPFH + RANSAC + GICP 点云模板配准。
                 if color_lower is not None and color_upper is not None and color_src and os.path.isfile(color_src):
                     mask = build_hsv_mask(color_src, color_lower, color_upper)
                     if mask is not None and int(np.count_nonzero(mask)) > 0:
@@ -528,35 +503,34 @@ def build_template_library(
                     else:
                         cluster_mask_fail += 1
                         sample_entry["errors"].append("HSV目标掩膜为空")
+                else:
+                    cluster_mask_fail += 1
+                    sample_entry["errors"].append("缺少HSV阈值，无法生成目标点云")
             else:
                 cluster_depth_fail += 1
                 sample_entry["errors"].append("未找到对应深度图")
 
-            sample_entry["status"] = "ok" if sample_entry["pcd"] else "partial"
-            if sample_entry["target_pcd"]:
-                sample_entry["status"] = "ok_target"
+            sample_entry["status"] = "ok_target" if sample_entry["target_pcd"] else "partial"
             manifest_samples.append(sample_entry)
 
         cluster_stats[cname] = {
             "rgb": cluster_rgb,
-            "pcd": cluster_pcd,
             "target_pcd": cluster_target_pcd,
             "depth_fail": cluster_depth_fail,
             "mask_fail": cluster_mask_fail,
         }
         total_rgb += cluster_rgb
-        total_pcd += cluster_pcd
         total_target_pcd += cluster_target_pcd
         total_skipped_depth += cluster_depth_fail
         total_mask_fail += cluster_mask_fail
 
         log(
-            f"  [{cname}] RGB={cluster_rgb}, PCD={cluster_pcd}, "
-            f"TargetPCD={cluster_target_pcd}, Depth缺失={cluster_depth_fail}, Mask失败={cluster_mask_fail}"
+            f"  [{cname}] RGB={cluster_rgb}, TargetPCD={cluster_target_pcd}, "
+            f"Depth缺失={cluster_depth_fail}, Mask失败={cluster_mask_fail}"
         )
 
     # manifest 是模板库的统一入口：
-    # 后续算法不要只扫描文件夹，应优先读取 manifest，拿到 RGB、Depth、PCD、
+    # 后续算法不要只扫描文件夹，应优先读取 manifest，拿到 RGB、Depth、
     # target_pcd、机械臂采集位姿和手眼标定矩阵之间的对应关系。
     manifest = {
         "version": 1,
@@ -600,14 +574,12 @@ def build_template_library(
         "clusters": len(cluster_names),
         "cluster_names": cluster_names,
         "total_rgb": total_rgb,
-        "total_pcd": total_pcd,
         "total_target_pcd": total_target_pcd,
         "total_skipped_depth": total_skipped_depth,
         "total_mask_fail": total_mask_fail,
         "cluster_stats": cluster_stats,
         "output": {
             "rgb_lib": os.path.join(output_dir, "rgb"),
-            "pcd_lib": os.path.join(output_dir, "pcd"),
             "target_pcd_lib": os.path.join(output_dir, "target_pcd"),
             "mask_lib": os.path.join(output_dir, "masks"),
             "manifest": manifest_path,

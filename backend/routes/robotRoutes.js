@@ -71,6 +71,52 @@ const resolveWorkspacePath = (inputPath) => {
 
 const toPythonBool = (value) => (value === true || value === 'true') ? 'True' : 'False';
 
+const runTemplateScriptWithPayload = async (scriptPath, payload, timeoutMs = 600000) => {
+  return new Promise((resolve) => {
+    // 采集和模板构建都属于可能长时间运行的机器人任务，统一注册到 processRegistry。
+    // 用户点击“紧急中止”时，注册中心会杀掉该 Python 子进程，避免机械臂/相机任务失控。
+    const proc = processRegistry.spawn('robot', 'python', [scriptPath, '--stdin'], {
+      cwd: PROJECT_ROOT,
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1'
+      }
+    });
+
+    let output = '';
+    let errorOutput = '';
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    proc.stdout.on('data', (data) => { output += data.toString(); });
+    proc.stderr.on('data', (data) => {
+      const text = data.toString();
+      errorOutput += text;
+      console.error('Template script stderr:', text);
+    });
+    proc.on('close', (code) => {
+      finish({ code, output: output.trim(), errorOutput: errorOutput.trim(), timeout: false });
+    });
+    proc.on('error', (error) => {
+      finish({ code: -1, output: output.trim(), errorOutput: error.message, timeout: false });
+    });
+
+    proc.stdin.write(JSON.stringify(payload));
+    proc.stdin.end();
+
+    setTimeout(() => {
+      try { proc.kill(); } catch {}
+      finish({ code: -1, output: output.trim(), errorOutput: errorOutput.trim(), timeout: true });
+    }, timeoutMs);
+  });
+};
+
 // GET /api/robot/status
 router.get('/robot/status', requireAuth, async (req, res) => {
   try {
@@ -267,6 +313,103 @@ router.post('/template/dataset-status', requireAuth, async (req, res) => {
 });
 
 /**
+ * POST /api/template/collect
+ *
+ * 完整闭环采集入口：
+ *   前端生成位姿 -> 后端启动 Python 采集脚本 -> 机械臂逐点运动 ->
+ *   RealSense 同步采集 RGB + Depth -> 按实际 TCP 位姿命名保存。
+ *
+ * 保存结构：
+ *   dataset_root/dist_280/color/*.png
+ *   dataset_root/dist_280/depth/*.png
+ */
+router.post('/template/collect', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const {
+      dataset_root = '',
+      poses = [],
+      speed = 30,
+      settle_ms = 1200,
+      camera_serial = '',
+      width = 640,
+      height = 480,
+      fps = 30,
+      warmup_frames = 30,
+      discard_frames = 3,
+    } = req.body;
+
+    const datasetRoot = resolveWorkspacePath(dataset_root);
+    if (!datasetRoot) {
+      return res.status(400).json({ success: false, message: '缺少 dataset_root 参数' });
+    }
+    if (!Array.isArray(poses) || poses.length === 0) {
+      return res.status(400).json({ success: false, message: '缺少采集位姿列表' });
+    }
+
+    const scriptPath = path.join(getTemplatePath(), 'collect_rgbd_dataset.py');
+    // 每个位姿包含机械臂运动、稳定等待和 RGB-D 采集，按位姿数量给超时时间留余量。
+    const timeoutMs = Math.max(120000, poses.length * 20000);
+    const result = await runTemplateScriptWithPayload(scriptPath, {
+      dataset_root: datasetRoot,
+      poses,
+      robot_ip: ROBOT_IP,
+      speed,
+      settle_ms,
+      camera_serial,
+      width,
+      height,
+      fps,
+      warmup_frames,
+      discard_frames,
+    }, timeoutMs);
+
+    if (result.timeout) {
+      return res.json({
+        success: false,
+        message: '采集任务超时，已终止采集子进程',
+        detail: result.errorOutput.slice(-500)
+      });
+    }
+
+    let data = null;
+    try {
+      const jsonStart = result.output.indexOf('{');
+      const jsonEnd = result.output.lastIndexOf('}');
+      if (jsonStart === -1 || jsonEnd === -1) throw new Error('Python 未返回 JSON');
+      data = JSON.parse(result.output.slice(jsonStart, jsonEnd + 1));
+    } catch (parseError) {
+      return res.json({
+        success: false,
+        message: '采集结果解析失败',
+        detail: result.errorOutput || result.output.slice(-800) || parseError.message
+      });
+    }
+
+    if (!data.success) {
+      return res.json({
+        success: false,
+        message: data.message || '采集失败',
+        detail: data.trace || result.errorOutput
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `采集完成：RGB ${data.rgbCount} 张，Depth ${data.depthCount} 张`,
+      datasetRoot: data.datasetRoot,
+      rgbCount: data.rgbCount,
+      depthCount: data.depthCount,
+      skippedCount: data.skippedCount,
+      manifest: data.manifest,
+      skipped: data.skipped?.slice?.(0, 10) || [],
+    });
+  } catch (error) {
+    console.error('[TemplateCollect] 错误:', error.message);
+    res.json({ success: false, message: error.message });
+  }
+});
+
+/**
  * POST /api/template/build — 构建模板库（细分流程）
  *
  * 完整流程将采集数据按聚类分组，构建 RGB 模板库和点云模板库：
@@ -282,11 +425,11 @@ router.post('/template/dataset-status', requireAuth, async (req, res) => {
  *
  *   步骤 3/3 — 深度转点云（D2P）：
  *     为每组 RGB 图像查找对应的深度图，
- *     将深度图转为彩色点云(.ply)，保存到 output_dir/pcd/cluster_N/。
+ *     根据 HSV 目标 mask 将深度图直接转为目标点云(.ply)，保存到 output_dir/target_pcd/cluster_N/。
  *
  * 请求参数：
  *   dataset_root         - 数据集根目录（包含 dist_ 子目录下的 color 和 depth）
- *   output_dir           - 输出目录（将创建 rgb 和 pcd 子目录）
+ *   output_dir           - 输出目录（将创建 rgb、target_pcd 和 masks 子目录）
  *   聚类参数:
  *     t1, t2, t3, t4     - 聚类阈值（可选，默认 0.6/0.95/0.90/0.60）
  *     sam_checkpoint     - SAM 权重路径（可选，传入则启用预处理）
@@ -301,7 +444,7 @@ router.post('/template/dataset-status', requireAuth, async (req, res) => {
  *   {
  *     success: true,
  *     cluster: { centerCount, simGroups, preprocessedFolder },
- *     build: { clusters, total_rgb, total_pcd, cluster_stats, output }
+ *     build: { clusters, total_rgb, total_target_pcd, cluster_stats, output }
  *   }
  */
 router.post('/template/build', requireAuth, requireAdmin, async (req, res) => {
@@ -443,7 +586,7 @@ result = build_template_library(
     depth_scale=${depth_scale},
     depth_trunc=${depth_trunc},
     sample_step=${sample_step},
-    # HSV 阈值用于从完整点云中裁剪目标点云 target_pcd
+    # HSV 阈值用于直接从 RGB + Depth 生成目标点云 target_pcd
     color_lower=json.loads(r'''${JSON.stringify(color_lower)}'''),
     color_upper=json.loads(r'''${JSON.stringify(color_upper)}'''),
     # 手眼矩阵只写入 manifest，不参与模板构建本身；配准后姿态换算阶段使用
@@ -488,7 +631,7 @@ print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
 
     console.log('[TemplateBuild] 全部步骤完成');
     console.log(
-      `  RGB: ${buildData.total_rgb} 张, PCD: ${buildData.total_pcd} 个, ` +
+      `  RGB: ${buildData.total_rgb} 张, ` +
       `TargetPCD: ${buildData.total_target_pcd || 0} 个, 聚类: ${buildData.clusters} 组`
     );
 
@@ -500,7 +643,6 @@ print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
         clusters: buildData.clusters,
         clusterNames: buildData.cluster_names,
         totalRgb: buildData.total_rgb,
-        totalPcd: buildData.total_pcd,
         totalTargetPcd: buildData.total_target_pcd || 0,
         totalSkippedDepth: buildData.total_skipped_depth,
         totalMaskFail: buildData.total_mask_fail || 0,

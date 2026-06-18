@@ -22,9 +22,9 @@
 | 2 | 设置范围 | 配置球心坐标、采样半径、步长、最大极角 |
 | 3 | 生成位姿 | 根据参数自动计算所有相机位置 |
 | 4 | 预览位姿 | 3D 可视化查看位姿分布 |
-| 5 | 开始采集 | 执行数据采集（需要设备就绪） |
+| 5 | 开始采集 | 后端控制机械臂逐位姿运动，并同步采集 RGB + Depth |
 | 6 | 图像聚类 | 按形状相似度将 RGB 图像分组，输出 `clusters/center` 和 `clusters/sim` |
-| 7 | 构建模板库 | 复用聚类结果生成 `template_lib/rgb`、`template_lib/pcd`、`template_lib/target_pcd` 和 `manifest.json` |
+| 7 | 构建模板库 | 复用聚类结果生成 `template_lib/rgb`、`template_lib/target_pcd`、`masks` 和 `manifest.json` |
 | 8 | 自动标注 | 使用 SAM 模型进行图像标注 |
 
 ---
@@ -48,7 +48,18 @@ datasets/{template_name}/raw/
 └── ...
 ```
 
-前端“开始采集”步骤会检查 `raw` 目录中是否同时存在 RGB 和 Depth；缺少 Depth 时不会继续进入完整模板库构建流程。
+前端“开始采集”会调用 `/api/template/collect` 执行真实采集：
+
+```text
+前端 poseList
+→ 后端 /api/template/collect
+→ algorithm/template/collect_rgbd_dataset.py
+→ RobotClient.MoveLine 移动机械臂
+→ RealSense 对齐采集 RGB + Depth
+→ 保存到 datasets/{template_name}/raw/dist_x/color 和 depth
+```
+
+采集子进程已接入全局进程注册中心。采集过程中如需中止，应使用系统的“紧急中止”能力终止采集子进程并停止机械臂。
 
 采集时建议将机械臂 TCP 位姿写入 RGB 和 Depth 的同名文件名中：
 
@@ -86,18 +97,19 @@ datasets/{template_name}/clusters/
 
 ### 3.3 模板库输出
 
-构建模板库阶段会复用聚类分组，生成四类结果：
+构建模板库阶段会复用聚类分组，生成三类结果：
 
 ```text
 datasets/{template_name}/template_lib/
 ├── rgb/              # RGB 模板库，按聚类分组
-├── pcd/              # 完整彩色点云模板库，按聚类分组
 ├── target_pcd/       # 根据 HSV 目标 mask 裁剪出的目标点云模板库
 ├── masks/            # HSV 目标掩膜
 └── manifest.json     # 统一索引
 ```
 
-`manifest.json` 将每个样本的 `rgb`、`depth`、`pcd`、`target_pcd`、`mask`、聚类编号、相机内参和构建状态关联起来，后续识别、配准、训练都应优先读取该索引，而不是只扫描文件夹。
+`manifest.json` 将每个样本的 `rgb`、`depth`、`target_pcd`、`mask`、聚类编号、相机内参和构建状态关联起来，后续识别、配准、训练都应优先读取该索引，而不是只扫描文件夹。
+
+系统不再保存完整场景点云库 `template_lib/pcd`。如果需要重新生成目标点云，应从原始 `raw/color` 与 `raw/depth` 重新构建，避免长期保存包含桌面和背景的冗余点云文件。
 
 同时会写入手眼标定矩阵：
 
