@@ -170,9 +170,7 @@ async function startServer() {
   }).catch(() => {});
 
   // CORS: 允许 localhost 开发 + 部署域名
-  const deployDomain = process.env.COZE_PROJECT_DOMAIN_DEFAULT
-    ? `https://${process.env.COZE_PROJECT_DOMAIN_DEFAULT}`
-    : '';
+  const deployDomain = process.env.COZE_PROJECT_DOMAIN_DEFAULT || '';
   const allowedOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
