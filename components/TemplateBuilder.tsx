@@ -30,6 +30,16 @@ const STEPS = [
   { key: 'annotate', label: '自动标注', icon: Wand2, desc: 'SAM自动标注' },
 ];
 
+// 手眼标定矩阵：相机坐标系 -> 机械臂坐标系。
+// 构建模板库时写入 manifest.json，后续点云配准得到相机坐标系下目标位姿后，
+// 可通过 T_robot_object = T_robot_camera * T_camera_object 换算到机械臂坐标系。
+const HAND_EYE_MATRIX = [
+  [0.0162858, 0.95060162, 0.30998602, -0.09614461],
+  [-0.99982656, 0.01268134, 0.01363955, 0.0289948],
+  [0.00903474, -0.31015438, 0.95064327, 0.0525858],
+  [0, 0, 0, 1],
+];
+
 interface PosePoint {
   id: string;
   x: number;
@@ -149,9 +159,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     clusters: number;
     totalRgb: number;
     totalPcd: number;
+    totalTargetPcd: number;
     totalSkippedDepth: number;
-    clusterStats: Record<string, {rgb: number; pcd: number; depth_fail: number}>;
-    output: { rgb_lib: string; pcd_lib: string };
+    totalMaskFail: number;
+    clusterStats: Record<string, {rgb: number; pcd: number; target_pcd?: number; depth_fail: number; mask_fail?: number}>;
+    output: { rgb_lib: string; pcd_lib: string; target_pcd_lib?: string; mask_lib?: string; manifest?: string };
   } | null>(null);
   // D2P 相机内参（面板可调）
   const [d2pParams, setD2pParams] = useState({
@@ -382,8 +394,8 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       });
       const data = await res.json();
 
-      if (!data.success || !data.exists || data.rgbCount <= 0) {
-        throw new Error(data.message || '未检测到可用采集数据');
+      if (!data.success || !data.exists || data.rgbCount <= 0 || data.depthCount <= 0) {
+        throw new Error(data.message || '未检测到完整的 RGB + Depth 采集数据');
       }
 
       setCollectionProgress(100);
@@ -508,6 +520,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         cluster_result_dir: clusterResult.clusterResultDir,
         output_dir: templateLibraryPath,
         t1: clusterParams.t1, t2: clusterParams.t2, t3: clusterParams.t3, t4: clusterParams.t4,
+        // 当前目标颜色阈值用于生成 masks/ 和 target_pcd/，使点云模板只保留目标物体区域。
+        color_lower: colorLower,
+        color_upper: colorUpper,
+        // 手眼矩阵随模板库写入 manifest，保证后续姿态估计可以追溯标定参数。
+        hand_eye_matrix: HAND_EYE_MATRIX,
         ...d2pParams,
       };
 
@@ -538,7 +555,9 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           clusters: data.build.clusters,
           totalRgb: data.build.totalRgb,
           totalPcd: data.build.totalPcd,
+          totalTargetPcd: data.build.totalTargetPcd ?? 0,
           totalSkippedDepth: data.build.totalSkippedDepth,
+          totalMaskFail: data.build.totalMaskFail ?? 0,
           clusterStats: data.build.clusterStats,
           output: data.build.output,
         });
@@ -2124,7 +2143,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     <CheckCircle2 size={18} className="text-emerald-500" />
                     模板库构建完成
                   </h4>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
                     <div className="bg-white/70 rounded-lg p-3 text-center">
                       <p className="text-2xl font-bold text-violet-600">{buildResult.clusters}</p>
                       <p className="text-xs text-slate-500">聚类组数</p>
@@ -2135,13 +2154,23 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     </div>
                     <div className="bg-white/70 rounded-lg p-3 text-center">
                       <p className="text-2xl font-bold text-blue-600">{buildResult.totalPcd}</p>
-                      <p className="text-xs text-slate-500">点云模板文件</p>
+                      <p className="text-xs text-slate-500">完整点云文件</p>
+                    </div>
+                    <div className="bg-white/70 rounded-lg p-3 text-center">
+                      <p className="text-2xl font-bold text-emerald-600">{buildResult.totalTargetPcd}</p>
+                      <p className="text-xs text-slate-500">目标点云文件</p>
                     </div>
                   </div>
                   {buildResult.totalSkippedDepth > 0 && (
                     <div className="mt-3 flex items-center gap-2 text-xs text-amber-600 bg-amber-50/80 rounded-lg p-2">
                       <AlertCircle size={14} />
                       有 {buildResult.totalSkippedDepth} 张 RGB 图像未找到对应深度图
+                    </div>
+                  )}
+                  {buildResult.totalMaskFail > 0 && (
+                    <div className="mt-3 flex items-center gap-2 text-xs text-amber-600 bg-amber-50/80 rounded-lg p-2">
+                      <AlertCircle size={14} />
+                      有 {buildResult.totalMaskFail} 张图像未生成目标点云，请检查目标颜色阈值或深度有效区域
                     </div>
                   )}
 
@@ -2153,8 +2182,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                         <span className="font-mono text-slate-700 w-28 truncate">{name}</span>
                         <span className="text-amber-600">RGB: {stats.rgb}</span>
                         <span className="text-blue-600">PCD: {stats.pcd}</span>
+                        <span className="text-emerald-600">目标PCD: {stats.target_pcd ?? 0}</span>
                         {stats.depth_fail > 0 && (
                           <span className="text-red-400">缺失: {stats.depth_fail}</span>
+                        )}
+                        {(stats.mask_fail ?? 0) > 0 && (
+                          <span className="text-orange-400">Mask失败: {stats.mask_fail}</span>
                         )}
                       </div>
                     ))}
@@ -2171,6 +2204,18 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                       <FolderOpen size={12} className="text-blue-500 shrink-0" />
                       {buildResult.output.pcd_lib}
                     </div>
+                    {buildResult.output.target_pcd_lib && (
+                      <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white/60 rounded px-3 py-1.5">
+                        <FolderOpen size={12} className="text-emerald-500 shrink-0" />
+                        {buildResult.output.target_pcd_lib}
+                      </div>
+                    )}
+                    {buildResult.output.manifest && (
+                      <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white/60 rounded px-3 py-1.5">
+                        <FileText size={12} className="text-violet-500 shrink-0" />
+                        {buildResult.output.manifest}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2314,12 +2359,19 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 │   ├── cluster_0/
 │   ├── cluster_1/
 │   └── ...
-└── pcd/
-    ├── cluster_0/
-    │   ├── *.ply
-    │   └── ...
-    ├── cluster_1/
-    └── ...`}
+├── pcd/
+│   ├── cluster_0/
+│   │   ├── *.ply
+│   │   └── ...
+├── target_pcd/
+│   ├── cluster_0/
+│   │   ├── *.ply
+│   │   └── ...
+├── masks/
+│   ├── cluster_0/
+│   │   ├── *_mask.png
+│   │   └── ...
+└── manifest.json`}
               </pre>
             </div>
           </div>

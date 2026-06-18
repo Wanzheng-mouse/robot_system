@@ -255,7 +255,11 @@ router.post('/template/dataset-status', requireAuth, async (req, res) => {
       datasetRoot,
       rgbCount,
       depthCount,
-      message: rgbCount > 0 ? '检测到采集数据' : '数据集目录存在，但未检测到 RGB 图像'
+      message: rgbCount > 0 && depthCount > 0
+        ? '检测到 RGB + Depth 采集数据'
+        : rgbCount > 0
+          ? '检测到 RGB 图像，但未检测到 Depth 深度图'
+          : '数据集目录存在，但未检测到 RGB 图像'
     });
   } catch (error) {
     res.json({ success: false, message: error.message });
@@ -321,6 +325,11 @@ router.post('/template/build', requireAuth, requireAdmin, async (req, res) => {
       depth_scale = 1000.0,
       depth_trunc = 3000.0,
       sample_step = 1,
+      // 前端目标颜色阈值，用于 D2P 阶段生成目标 mask 和 target_pcd。
+      color_lower = null,
+      color_upper = null,
+      // 相机坐标系 -> 机械臂坐标系的手眼标定矩阵，写入 manifest 供姿态估计使用。
+      hand_eye_matrix = null,
     } = req.body;
 
     const datasetRoot = resolveWorkspacePath(dataset_root);
@@ -434,6 +443,11 @@ result = build_template_library(
     depth_scale=${depth_scale},
     depth_trunc=${depth_trunc},
     sample_step=${sample_step},
+    # HSV 阈值用于从完整点云中裁剪目标点云 target_pcd
+    color_lower=json.loads(r'''${JSON.stringify(color_lower)}'''),
+    color_upper=json.loads(r'''${JSON.stringify(color_upper)}'''),
+    # 手眼矩阵只写入 manifest，不参与模板构建本身；配准后姿态换算阶段使用
+    hand_eye_matrix=json.loads(r'''${JSON.stringify(hand_eye_matrix)}'''),
 )
 print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
 `;
@@ -473,7 +487,10 @@ print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
     }
 
     console.log('[TemplateBuild] 全部步骤完成');
-    console.log(`  RGB: ${buildData.total_rgb} 张, PCD: ${buildData.total_pcd} 个, 聚类: ${buildData.clusters} 组`);
+    console.log(
+      `  RGB: ${buildData.total_rgb} 张, PCD: ${buildData.total_pcd} 个, ` +
+      `TargetPCD: ${buildData.total_target_pcd || 0} 个, 聚类: ${buildData.clusters} 组`
+    );
 
     res.json({
       success: true,
@@ -484,7 +501,9 @@ print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
         clusterNames: buildData.cluster_names,
         totalRgb: buildData.total_rgb,
         totalPcd: buildData.total_pcd,
+        totalTargetPcd: buildData.total_target_pcd || 0,
         totalSkippedDepth: buildData.total_skipped_depth,
+        totalMaskFail: buildData.total_mask_fail || 0,
         clusterStats: buildData.cluster_stats,
         output: buildData.output,
       }

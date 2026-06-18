@@ -24,12 +24,108 @@
 | 4 | 预览位姿 | 3D 可视化查看位姿分布 |
 | 5 | 开始采集 | 执行数据采集（需要设备就绪） |
 | 6 | 图像聚类 | 按形状相似度将 RGB 图像分组，输出 `clusters/center` 和 `clusters/sim` |
-| 7 | 构建模板库 | 复用聚类结果生成 `template_lib/rgb` 和 `template_lib/pcd` |
+| 7 | 构建模板库 | 复用聚类结果生成 `template_lib/rgb`、`template_lib/pcd`、`template_lib/target_pcd` 和 `manifest.json` |
 | 8 | 自动标注 | 使用 SAM 模型进行图像标注 |
 
 ---
 
-## 三、系统架构
+## 三、RGB + 点云模板库构建流程
+
+### 3.1 输入数据
+
+采集数据需要同时包含 RGB 图像和 Depth 深度图：
+
+```text
+datasets/{template_name}/raw/
+├── dist_280/
+│   ├── color/
+│   │   └── *.png
+│   └── depth/
+│       └── *.png
+├── dist_349/
+│   ├── color/
+│   └── depth/
+└── ...
+```
+
+前端“开始采集”步骤会检查 `raw` 目录中是否同时存在 RGB 和 Depth；缺少 Depth 时不会继续进入完整模板库构建流程。
+
+采集时建议将机械臂 TCP 位姿写入 RGB 和 Depth 的同名文件名中：
+
+```text
+20260408_123527_0001_x88.0_y-595.0_z349.0_rx180.0_ry0.0_rz180.0.png
+```
+
+构建模板库时会自动从文件名解析：
+
+```json
+{
+  "robot_pose": {
+    "x": 88.0,
+    "y": -595.0,
+    "z": 349.0,
+    "rx": 180.0,
+    "ry": 0.0,
+    "rz": 180.0
+  }
+}
+```
+
+### 3.2 聚类后输出
+
+聚类阶段只对 RGB 图像做形状相似度分组，输出：
+
+```text
+datasets/{template_name}/clusters/
+├── center/
+└── sim/
+    ├── cluster_0/
+    ├── cluster_1/
+    └── ...
+```
+
+### 3.3 模板库输出
+
+构建模板库阶段会复用聚类分组，生成四类结果：
+
+```text
+datasets/{template_name}/template_lib/
+├── rgb/              # RGB 模板库，按聚类分组
+├── pcd/              # 完整彩色点云模板库，按聚类分组
+├── target_pcd/       # 根据 HSV 目标 mask 裁剪出的目标点云模板库
+├── masks/            # HSV 目标掩膜
+└── manifest.json     # 统一索引
+```
+
+`manifest.json` 将每个样本的 `rgb`、`depth`、`pcd`、`target_pcd`、`mask`、聚类编号、相机内参和构建状态关联起来，后续识别、配准、训练都应优先读取该索引，而不是只扫描文件夹。
+
+同时会写入手眼标定矩阵：
+
+```json
+{
+  "calibration": {
+    "hand_eye_direction": "camera_to_robot",
+    "hand_eye_matrix": [
+      [0.0162858, 0.95060162, 0.30998602, -0.09614461],
+      [-0.99982656, 0.01268134, 0.01363955, 0.0289948],
+      [0.00903474, -0.31015438, 0.95064327, 0.0525858],
+      [0, 0, 0, 1]
+    ]
+  }
+}
+```
+
+点云配准得到当前目标在相机坐标系下的位姿 `T_camera_object` 后，可通过：
+
+```text
+T_robot_object = T_robot_camera * T_camera_object
+```
+
+转换为机械臂坐标系下的目标姿态。
+
+---
+
+## 四、系统架构
 
 ### 3.1 前端结构
 

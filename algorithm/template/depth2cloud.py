@@ -40,6 +40,8 @@ import json
 import cv2
 import numpy as np
 from pathlib import Path
+from datetime import datetime
+import re
 
 
 def output_json(data: dict):
@@ -51,6 +53,92 @@ def output_json(data: dict):
 def log(msg: str):
     """打印进度信息到 stderr（避免干扰 stdout JSON 输出）。"""
     print(f"[D2P] {msg}", file=sys.stderr)
+
+
+def relpath(path: str, root: str) -> str:
+    """生成面向 manifest 的相对路径，失败时回退到原路径。"""
+    try:
+        return os.path.relpath(path, root).replace("\\", "/")
+    except Exception:
+        return path
+
+
+def write_ply(output_ply: str, points: list, colors: list) -> None:
+    """写入 ASCII 彩色 PLY。"""
+    os.makedirs(os.path.dirname(output_ply), exist_ok=True)
+    with open(output_ply, "w", encoding="utf-8") as f:
+        f.write("ply\n")
+        f.write("format ascii 1.0\n")
+        f.write(f"element vertex {len(points)}\n")
+        f.write("property float x\n")
+        f.write("property float y\n")
+        f.write("property float z\n")
+        f.write("property uchar red\n")
+        f.write("property uchar green\n")
+        f.write("property uchar blue\n")
+        f.write("end_header\n")
+        for (px, py, pz), (cr, cg, cb) in zip(points, colors):
+            f.write(f"{px:.6f} {py:.6f} {pz:.6f} {cr} {cg} {cb}\n")
+
+
+def build_hsv_mask(rgb_path: str, lower: list | None, upper: list | None) -> np.ndarray | None:
+    """根据 RGB 图像和 HSV 阈值生成目标掩膜。"""
+    if lower is None or upper is None:
+        return None
+    if len(lower) != 3 or len(upper) != 3:
+        return None
+
+    image_bgr = cv2.imdecode(np.fromfile(rgb_path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image_bgr is None:
+        return None
+
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+    lower_arr = np.array(lower, dtype=np.uint8)
+    upper_arr = np.array(upper, dtype=np.uint8)
+    mask = cv2.inRange(hsv, lower_arr, upper_arr)
+
+    kernel = np.ones((3, 3), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    return mask
+
+
+def parse_pose_from_name(filename: str) -> dict | None:
+    """
+    从采集文件名中解析机械臂位姿。
+
+    采集端应保证 RGB 图和 Depth 图使用同一个文件名，这样构建模板库时可以
+    同时把图像、深度、点云和机械臂 TCP 位姿绑定到同一个 sample。
+
+    支持形如：
+      20260408_123527_0001_x88.0_y-595.0_z349.0_rx180.0_ry0.0_rz180.0.png
+    """
+    stem = Path(filename).stem
+    pattern = (
+        r"(?:^|_)x(?P<x>-?\d+(?:\.\d+)?)"
+        r"_y(?P<y>-?\d+(?:\.\d+)?)"
+        r"_z(?P<z>-?\d+(?:\.\d+)?)"
+        r"_rx(?P<rx>-?\d+(?:\.\d+)?)"
+        r"_ry(?P<ry>-?\d+(?:\.\d+)?)"
+        r"_rz(?P<rz>-?\d+(?:\.\d+)?)"
+    )
+    match = re.search(pattern, stem, flags=re.IGNORECASE)
+    if not match:
+        return None
+    return {key: float(value) for key, value in match.groupdict().items()}
+
+
+def normalize_matrix(matrix) -> list | None:
+    """校验并规整 4x4 手眼标定矩阵，非法输入直接忽略。"""
+    if matrix is None:
+        return None
+    try:
+        rows = [[float(value) for value in row] for row in matrix]
+    except Exception:
+        return None
+    if len(rows) != 4 or any(len(row) != 4 for row in rows):
+        return None
+    return rows
 
 
 def find_depth_for_rgb(
@@ -79,8 +167,15 @@ def find_depth_for_rgb(
         # 默认搜索所有 dist_*/depth 目录
         root = Path(dataset_root)
         depth_subdirs = sorted(set(
-            str(d.parent) for d in root.rglob("depth") if d.is_dir()
+            str(d) for d in root.rglob("depth") if d.is_dir()
         ))
+
+    # 0) 优先使用 RGB 所在 color 目录的兄弟 depth 目录，避免不同 dist_* 下同名文件误配。
+    rgb_parent = Path(rgb_path).parent
+    if rgb_parent.name.lower() in ("color", "rgb"):
+        sibling_depth = rgb_parent.parent / "depth" / rgb_name
+        if sibling_depth.is_file():
+            return str(sibling_depth)
 
     # 1) 优先同名匹配
     for sub in depth_subdirs:
@@ -116,6 +211,7 @@ def depth_to_pointcloud(
     depth_scale: float = 1000.0,
     depth_trunc: float = 3000.0,
     sample_step: int = 1,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     将单张深度图和对应的 RGB 图转为彩色点云并保存为 PLY。
@@ -148,12 +244,19 @@ def depth_to_pointcloud(
             # 如果尺寸不一致，缩放 RGB 匹配深度
             rgb_img = cv2.resize(rgb_img, (width, height))
 
+        if mask is not None:
+            if mask.shape[:2] != (height, width):
+                mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
+            mask = mask > 0
+
         # 逐像素反投影生成点云
         points = []
         colors = []
 
         for v in range(0, height, sample_step):
             for u in range(0, width, sample_step):
+                if mask is not None and not mask[v, u]:
+                    continue
                 z_mm = float(depth_img[v, u])
                 if z_mm <= 0 or z_mm > depth_trunc:
                     continue
@@ -167,21 +270,7 @@ def depth_to_pointcloud(
         if not points:
             return {"success": False, "error": "深度图中无有效点"}
 
-        # 写入 ASCII PLY（彩色）
-        os.makedirs(os.path.dirname(output_ply), exist_ok=True)
-        with open(output_ply, "w", encoding="utf-8") as f:
-            f.write("ply\n")
-            f.write("format ascii 1.0\n")
-            f.write(f"element vertex {len(points)}\n")
-            f.write("property float x\n")
-            f.write("property float y\n")
-            f.write("property float z\n")
-            f.write("property uchar red\n")
-            f.write("property uchar green\n")
-            f.write("property uchar blue\n")
-            f.write("end_header\n")
-            for (px, py, pz), (cr, cg, cb) in zip(points, colors):
-                f.write(f"{px:.6f} {py:.6f} {pz:.6f} {cr} {cg} {cb}\n")
+        write_ply(output_ply, points, colors)
 
         return {"success": True, "points": len(points), "output": output_ply}
 
@@ -200,6 +289,9 @@ def build_template_library(
     depth_scale: float = 1000.0,
     depth_trunc: float = 3000.0,
     sample_step: int = 1,
+    color_lower: list | None = None,
+    color_upper: list | None = None,
+    hand_eye_matrix: list | None = None,
     progress_callback=None,
 ) -> dict:
     """
@@ -210,7 +302,8 @@ def build_template_library(
       2. 将每个聚类的 RGB 图像复制到 rgb/cluster_N/
       3. 查找每张 RGB 对应的深度图
       4. 深度图 → 彩色点云，保存到 pcd/cluster_N/
-      5. 统计并返回结果
+      5. 可选：根据 HSV 阈值生成目标 mask，并保存目标点云到 target_pcd/cluster_N/
+      6. 写 manifest.json，建立 RGB、Depth、PCD、目标PCD 的统一索引
 
     参数：
         dataset_root:      数据集根目录（包含 dist_*/color, dist_*/depth）
@@ -220,6 +313,7 @@ def build_template_library(
         depth_scale:        深度缩放（mm→m 为 1000.0）
         depth_trunc:        深度截断（mm），超过此值丢弃
         sample_step:        采样步长（1=全分辨率, 2=1/4点数）
+        hand_eye_matrix:    相机坐标到机械臂坐标的 4x4 手眼标定矩阵
         progress_callback:  进度回调 fn(step_name, current, total)
     返回：
         {"success": True, "clusters": N, "total_rgb": X, "total_pcd": Y, ...}
@@ -277,26 +371,59 @@ def build_template_library(
     log(f"数据集中共 {len(depth_map)} 张深度图")
 
     # ---- 步骤3: 按聚类分组处理 ----
+    # 每一张聚类后的 RGB 都会生成一条 manifest sample：
+    #   RGB 模板：template_lib/rgb/cluster_x/*.png
+    #   完整点云：template_lib/pcd/cluster_x/*.ply
+    #   目标点云：template_lib/target_pcd/cluster_x/*.ply
+    #   位姿信息：从文件名解析 x/y/z/rx/ry/rz，供后续配准和抓取使用
     total_rgb = 0
     total_pcd = 0
+    total_target_pcd = 0
     total_skipped_depth = 0
+    total_mask_fail = 0
     cluster_stats = {}
+    manifest_samples = []
+    hand_eye_matrix = normalize_matrix(hand_eye_matrix)
 
     for idx, cname in enumerate(cluster_names):
         progress_callback("cluster", idx + 1, len(cluster_names))
         group_path = os.path.join(sim_dir, cname)
         rgb_out_dir = os.path.join(output_dir, "rgb", cname)
         pcd_out_dir = os.path.join(output_dir, "pcd", cname)
+        target_pcd_out_dir = os.path.join(output_dir, "target_pcd", cname)
+        mask_out_dir = os.path.join(output_dir, "masks", cname)
         os.makedirs(rgb_out_dir, exist_ok=True)
         os.makedirs(pcd_out_dir, exist_ok=True)
+        os.makedirs(target_pcd_out_dir, exist_ok=True)
+        os.makedirs(mask_out_dir, exist_ok=True)
 
         cluster_rgb = 0
         cluster_pcd = 0
+        cluster_target_pcd = 0
         cluster_depth_fail = 0
+        cluster_mask_fail = 0
 
         for fname in sorted(os.listdir(group_path)):
             if not fname.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp')):
                 continue
+
+            stem = os.path.splitext(fname)[0]
+            sample_entry = {
+                "id": stem,
+                "cluster": cname,
+                # 采集文件名中携带机械臂 TCP 位姿，后续可与点云配准结果一起用于姿态估计。
+                "robot_pose": parse_pose_from_name(fname),
+                "source_rgb": None,
+                "source_depth": None,
+                "rgb": None,
+                "mask": None,
+                "pcd": None,
+                "target_pcd": None,
+                "points": 0,
+                "target_points": 0,
+                "status": "pending",
+                "errors": [],
+            }
 
             # 3a: 找到原始 RGB 文件并复制到模板库
             src_rgb_path = os.path.join(group_path, fname)
@@ -320,6 +447,7 @@ def build_template_library(
                                 break
 
             if src_rgb_path and os.path.isfile(src_rgb_path):
+                sample_entry["source_rgb"] = src_rgb_path
                 # 用文件内容复制（避免依赖move后的路径）
                 img_data = cv2.imdecode(
                     np.fromfile(src_rgb_path, dtype=np.uint8),
@@ -328,22 +456,32 @@ def build_template_library(
                 if img_data is not None:
                     cv2.imencode(".png", img_data)[1].tofile(dst_rgb_path)
                     cluster_rgb += 1
+                    sample_entry["rgb"] = relpath(dst_rgb_path, output_dir)
+                else:
+                    sample_entry["errors"].append("RGB图像读取失败")
+            else:
+                sample_entry["errors"].append("未找到RGB源图像")
 
             # 3b: 查找对应的深度图并转为点云
-            depth_path = depth_map.get(fname)
+            depth_path = find_depth_for_rgb(src_rgb_path, dataset_root) if src_rgb_path else None
+            if depth_path is None:
+                depth_path = depth_map.get(fname)
             if depth_path is None:
                 # 尝试模糊匹配
-                stem = os.path.splitext(fname)[0]
                 for dname, dpath in depth_map.items():
                     if os.path.splitext(dname)[0] == stem:
                         depth_path = dpath
                         break
 
             if depth_path:
+                sample_entry["source_depth"] = depth_path
                 ply_name = os.path.splitext(fname)[0] + ".ply"
                 ply_out = os.path.join(pcd_out_dir, ply_name)
+                target_ply_out = os.path.join(target_pcd_out_dir, ply_name)
+                mask_out = os.path.join(mask_out_dir, os.path.splitext(fname)[0] + "_mask.png")
                 # 获取对应的RGB源路径用于着色（优先用原始RGB）
                 color_src = dst_rgb_path if os.path.isfile(dst_rgb_path) else src_rgb_path
+
                 result = depth_to_pointcloud(
                     depth_path=depth_path,
                     rgb_path=color_src if color_src and os.path.isfile(color_src) else depth_path,
@@ -355,21 +493,107 @@ def build_template_library(
                 )
                 if result["success"]:
                     cluster_pcd += 1
+                    sample_entry["pcd"] = relpath(ply_out, output_dir)
+                    sample_entry["points"] = result.get("points", 0)
                 else:
                     cluster_depth_fail += 1
+                    sample_entry["errors"].append(result.get("error", "完整点云生成失败"))
+
+                # 3c: 可选目标点云。
+                # 使用前端选择的 HSV 目标颜色生成 mask，只保留 mask 区域对应的深度点。
+                # target_pcd 比完整 pcd 更适合用于 FPFH + RANSAC + GICP 点云模板配准。
+                if color_lower is not None and color_upper is not None and color_src and os.path.isfile(color_src):
+                    mask = build_hsv_mask(color_src, color_lower, color_upper)
+                    if mask is not None and int(np.count_nonzero(mask)) > 0:
+                        os.makedirs(os.path.dirname(mask_out), exist_ok=True)
+                        cv2.imencode(".png", mask)[1].tofile(mask_out)
+                        sample_entry["mask"] = relpath(mask_out, output_dir)
+                        target_result = depth_to_pointcloud(
+                            depth_path=depth_path,
+                            rgb_path=color_src,
+                            output_ply=target_ply_out,
+                            fx=fx, fy=fy, cx=cx, cy=cy,
+                            depth_scale=depth_scale,
+                            depth_trunc=depth_trunc,
+                            sample_step=sample_step,
+                            mask=mask,
+                        )
+                        if target_result["success"]:
+                            cluster_target_pcd += 1
+                            sample_entry["target_pcd"] = relpath(target_ply_out, output_dir)
+                            sample_entry["target_points"] = target_result.get("points", 0)
+                        else:
+                            cluster_mask_fail += 1
+                            sample_entry["errors"].append(target_result.get("error", "目标点云生成失败"))
+                    else:
+                        cluster_mask_fail += 1
+                        sample_entry["errors"].append("HSV目标掩膜为空")
             else:
                 cluster_depth_fail += 1
+                sample_entry["errors"].append("未找到对应深度图")
+
+            sample_entry["status"] = "ok" if sample_entry["pcd"] else "partial"
+            if sample_entry["target_pcd"]:
+                sample_entry["status"] = "ok_target"
+            manifest_samples.append(sample_entry)
 
         cluster_stats[cname] = {
             "rgb": cluster_rgb,
             "pcd": cluster_pcd,
+            "target_pcd": cluster_target_pcd,
             "depth_fail": cluster_depth_fail,
+            "mask_fail": cluster_mask_fail,
         }
         total_rgb += cluster_rgb
         total_pcd += cluster_pcd
+        total_target_pcd += cluster_target_pcd
         total_skipped_depth += cluster_depth_fail
+        total_mask_fail += cluster_mask_fail
 
-        log(f"  [{cname}] RGB={cluster_rgb}, PCD={cluster_pcd}, Depth缺失={cluster_depth_fail}")
+        log(
+            f"  [{cname}] RGB={cluster_rgb}, PCD={cluster_pcd}, "
+            f"TargetPCD={cluster_target_pcd}, Depth缺失={cluster_depth_fail}, Mask失败={cluster_mask_fail}"
+        )
+
+    # manifest 是模板库的统一入口：
+    # 后续算法不要只扫描文件夹，应优先读取 manifest，拿到 RGB、Depth、PCD、
+    # target_pcd、机械臂采集位姿和手眼标定矩阵之间的对应关系。
+    manifest = {
+        "version": 1,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "dataset_root": dataset_root,
+        "cluster_result_dir": cluster_result_dir,
+        "output_dir": output_dir,
+        "camera_intrinsics": {
+            "fx": fx,
+            "fy": fy,
+            "cx": cx,
+            "cy": cy,
+            "depth_scale": depth_scale,
+            "depth_trunc": depth_trunc,
+            "sample_step": sample_step,
+        },
+        "target_mask": {
+            "type": "hsv" if color_lower is not None and color_upper is not None else "none",
+            "lower": color_lower,
+            "upper": color_upper,
+        },
+        "calibration": {
+            # hand_eye_matrix 表示相机坐标系到机械臂坐标系的变换矩阵。
+            # 点云配准得到 T_camera_object 后，可计算：
+            #   T_robot_object = T_robot_camera * T_camera_object
+            "hand_eye_matrix": hand_eye_matrix,
+            "hand_eye_direction": "camera_to_robot",
+            "pose_source": "filename",
+            "pose_filename_format": "x{X}_y{Y}_z{Z}_rx{RX}_ry{RY}_rz{RZ}",
+        },
+        "clusters": cluster_stats,
+        "samples": manifest_samples,
+    }
+    os.makedirs(output_dir, exist_ok=True)
+    manifest_path = os.path.join(output_dir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
 
     return {
         "success": True,
@@ -377,11 +601,16 @@ def build_template_library(
         "cluster_names": cluster_names,
         "total_rgb": total_rgb,
         "total_pcd": total_pcd,
+        "total_target_pcd": total_target_pcd,
         "total_skipped_depth": total_skipped_depth,
+        "total_mask_fail": total_mask_fail,
         "cluster_stats": cluster_stats,
         "output": {
             "rgb_lib": os.path.join(output_dir, "rgb"),
             "pcd_lib": os.path.join(output_dir, "pcd"),
+            "target_pcd_lib": os.path.join(output_dir, "target_pcd"),
+            "mask_lib": os.path.join(output_dir, "masks"),
+            "manifest": manifest_path,
         },
     }
 
@@ -439,6 +668,9 @@ def main():
             depth_scale=float(payload.get("depth_scale", 1000.0)),
             depth_trunc=float(payload.get("depth_trunc", 3000.0)),
             sample_step=int(payload.get("sample_step", 1)),
+            color_lower=payload.get("color_lower"),
+            color_upper=payload.get("color_upper"),
+            hand_eye_matrix=payload.get("hand_eye_matrix"),
         )
         output_json(result)
 
