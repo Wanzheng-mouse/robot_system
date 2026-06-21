@@ -97,6 +97,13 @@ async function startServer() {
   }
   await modelModel.init();
   taskModel.init();
+  // V1 任务表扩展：状态机字段 + task_steps 字段 + 索引
+  try {
+    const { migrateTaskV1 } = await import('./db/migrations/taskV1.js');
+    await migrateTaskV1();
+  } catch (err: any) {
+    console.error(' [DB] taskV1 迁移失败:', err.message);
+  }
   trainingModel.init();
   // 阶段 3 引入：初始化 deviceId ↔ opencvIndex 绑定注册表
   try {

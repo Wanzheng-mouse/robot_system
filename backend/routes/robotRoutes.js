@@ -187,20 +187,56 @@ router.post('/robot/emergency-stop', requireAuth, requireAdmin, async (req, res)
     const killResult = await processRegistry.killAll();
     console.log(`[EmergencyStop] 已终止 ${killResult.totalKilled} 个算法进程`);
 
-    // 2. 通过 WebSocket 广播紧急中止通知
+    // 2. V1: 取消所有 running / paused 任务，让 tasks.db 状态与实际硬件同步
+    let cancelledTasks = [];
+    try {
+      const taskModel = await import('../db/taskModel.js');
+      const activeTasks = await taskModel.getTasksByStatuses(['running', 'paused']);
+      const operator = (req.user && req.user.username) || 'system';
+      for (const task of activeTasks) {
+        const result = await taskModel.cancelTask(task.id, { reason: '急停中止' });
+        if (result.updated) {
+          cancelledTasks.push({ id: task.id, name: task.name, prevStatus: task.status });
+        }
+      }
+      console.log(`[EmergencyStop] 已取消 ${cancelledTasks.length} 个 running/paused 任务`);
+    } catch (e) {
+      console.error('[EmergencyStop] 任务取消失败（非致命）:', e.message);
+    }
+
+    // 3. 通过 WebSocket 广播紧急中止通知
     try {
       const { logService } = await import('../services/logService.js');
+
+      // 广播 emergency_stop 主通知
       logService.broadcast(JSON.stringify({
         type: 'emergency_stop',
         message: '系统紧急中止：所有算法进程已终止',
         killedProcesses: killResult.totalKilled,
+        cancelledTasks: cancelledTasks.length,
         timestamp: Date.now()
       }));
+
+      // 广播每个被取消的任务（让 TaskView 自动刷新）
+      for (const t of cancelledTasks) {
+        await logService.writeTyped({
+          event_type: 'task',
+          sub_type: 'abort',
+          level: 'error',
+          message: `任务被急停中止: ${t.name} (ID: ${t.id})`,
+          operator: (req.user && req.user.username) || 'system',
+          event_data: {
+            task_id: t.id,
+            source: 'emergency_stop',
+            prev_status: t.prevStatus
+          }
+        });
+      }
     } catch (e) {
       console.log('[EmergencyStop] WebSocket 广播失败（非致命）:', e.message);
     }
 
-    // 3. 停止机械臂
+    // 4. 停止机械臂
     const stopScript = `
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
@@ -232,19 +268,20 @@ print(f'RESULT:{success}:{message}')
       }, 5000);
     });
 
-    // 4. 解析机械臂停止结果
+    // 5. 解析机械臂停止结果
     const match = result.match(/RESULT:(True|False):(.+)/);
     const robotSuccess = match ? match[1] === 'True' : false;
     const robotMessage = match ? match[2] : '急停执行失败';
 
     res.json({
       success: true,
-      message: `已终止 ${killResult.totalKilled} 个算法进程，机械臂${robotSuccess ? '已停止' : '停止失败'}`,
+      message: `已终止 ${killResult.totalKilled} 个算法进程，取消 ${cancelledTasks.length} 个任务，机械臂${robotSuccess ? '已停止' : '停止失败'}`,
       details: {
         processesKilled: killResult.totalKilled,
         killDetails: killResult.details,
         robotStopped: robotSuccess,
-        robotMessage: robotMessage
+        robotMessage: robotMessage,
+        cancelledTasks
       }
     });
   } catch (error) {

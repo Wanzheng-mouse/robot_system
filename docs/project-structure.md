@@ -50,8 +50,13 @@ robot_system/
 │   └── camera.ts                     # CameraSource / CameraMode + 21 关键词黑名单
 ├── components/
 │   ├── LoginView.tsx
-│   ├── MonitorView.tsx               # 4 处相机集成 + 2 处 mode state + 2 处 picker
-│   ├── TaskView.tsx
+│   ├── MonitorView.tsx               # 4 处相机集成 + 2 处 mode state + 2 处 picker + V1 useTaskExecution
+│   ├── TaskView.tsx                  # V1.1 视觉统一（宽度 1600px、暗色、token 化）
+│   ├── TaskDetailPanel.tsx           # V1 新增：右滑抽屉，5s 自动刷新
+│   ├── StatusBadge.tsx               # V1.1 抽出：6 状态徽章
+│   ├── PriorityBadge.tsx            # V1.1 抽出：3 优先级徽章
+│   ├── EmptyState.tsx                # V1.1 抽出：5 种 tab 空状态
+│   ├── PageHeader.tsx                # V1.1 抽出：页面级 H1 + 副标题
 │   ├── TeachView.tsx
 │   ├── ConfigView.tsx
 │   ├── LogView.tsx
@@ -66,7 +71,8 @@ robot_system/
 │   └── MessageCenter/
 └── hooks/
     ├── useMonitorLogic.ts
-    ├── useTaskLogic.ts
+    ├── useTaskLogic.ts               # V1 大幅扩展：状态机/乐观锁/互斥 + 步骤管理 + 6 状态
+    ├── useTaskExecution.ts           # V1 新增：fail-safe 步骤回写 hook
     ├── useModelManagement.ts
     ├── useTrainingLogic.ts
     ├── useLogLogic.ts
@@ -80,13 +86,18 @@ robot_system/
 | `App.tsx` | 应用状态、页面切换、登录态、系统状态轮询 |
 | `types.ts` | 顶层类型导出（re-export `types/camera.ts`） |
 | `types/camera.ts` | `CameraSource` / `CameraMode` + 21 关键词黑名单 + 工具函数 |
-| `components/MonitorView.tsx` | 实时监控、相机选择、算法执行进度；4 处相机集成 + 2 处 CameraSourcePicker |
+| `components/MonitorView.tsx` | 实时监控、相机选择、算法执行进度；4 处相机集成 + 2 处 CameraSourcePicker；V1 起调用 `useTaskExecution` 回写步骤 |
+| `components/TaskView.tsx` | 任务列表与状态管理 UI；V1 状态机/乐观锁/互斥，V1.1 视觉统一（1600px 宽、暗色、token 化） |
+| `components/TaskDetailPanel.tsx` | V1 新增：右滑任务详情抽屉，含步骤时间线 + 5s 自动刷新（running/paused） |
+| `components/StatusBadge.tsx` | V1.1 抽出：6 状态徽章（pending/running/paused/completed/failed/cancelled），统一 token 化渲染 |
+| `components/PriorityBadge.tsx` | V1.1 抽出：3 优先级徽章（high/normal/low） |
+| `components/EmptyState.tsx` | V1.1 抽出：5 种 tab 空状态插画（all/pending/running/completed/failed） |
+| `components/PageHeader.tsx` | V1.1 抽出：页面级 H1 + 副标题 + eyebrow 图标，无工具栏（保守） |
 | `components/CameraStreamV2.tsx` | 后端模式 Canvas 渲染（`useCameraStream` hook） |
 | `components/BrowserCameraView.tsx` | 直连模式 `<video>` 渲染（`useBrowserCamera` hook） |
 | `components/CameraSourcePicker.tsx` | ⚡直连 / 🐍后端 模式选择器 |
 | `components/CameraStream.tsx` | 旧组件（已废弃，保留做版本存档） |
 | `components/TeachView.tsx` | 机械臂示教、关节/TCP 控制、路点轨迹 |
-| `components/TaskView.tsx` | 任务列表与状态管理 UI |
 | `components/ConfigView.tsx` | 参数、模型、训练、模板配置入口 |
 | `components/LogView.tsx` | 诊断日志查询、统计和实时流 |
 | `components/Canvas/` | 用户菜单、改密、消息中心等统一弹层 |

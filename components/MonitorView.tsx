@@ -41,6 +41,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { Task, RoleType, SystemMode } from '../types';
 import { useMonitorLogic, TaskMode, DetectionModel, SelectionMode, SegmentMethod, PoseMethod } from '../hooks/useMonitorLogic';
+import useTaskExecution from '../hooks/useTaskExecution';
 import CameraStreamV2 from './CameraStreamV2';
 import BrowserCameraView from './BrowserCameraView';
 import CameraSourcePicker from './CameraSourcePicker';
@@ -267,6 +268,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [taskExecuting, setTaskExecuting] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
 
+  // V1: 任务执行回写（仅在 currentTask.id 存在时生效；fail-safe）
+  const taskExec = useTaskExecution(typeof currentTask?.id === 'number' ? currentTask.id : null);
+
   // 任务执行 ref（用于 useEffect 依赖）
   const currentTaskRef = useRef(currentTask);
   currentTaskRef.current = currentTask;
@@ -337,6 +341,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     if (currentStep === 'detect' && !isProcessing) {
       // 检测完成，进入选择步骤
       setStepProgress(33);
+      taskExec.updateTaskProgress(33);
       setCurrentStep('select');
     }
   }, [isProcessing, currentStep, taskExecuting, currentStep]);
@@ -350,6 +355,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     const timer = setTimeout(() => {
       if (taskExecuting) {
         setStepProgress(66);
+        taskExec.updateTaskProgress(66);
         setCurrentStep('segment');
       }
     }, 1000);
@@ -364,6 +370,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     const timer = setTimeout(() => {
       if (taskExecuting) {
         setStepProgress(90);
+        taskExec.updateTaskProgress(90);
         setCurrentStep('execute');
       }
     }, 2000);
@@ -380,30 +387,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
       // 如果有错误，标记任务失败
       if (taskError) {
-        try {
-          await fetch(`/api/tasks/${currentTaskRef.current.id}/fail`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ error_msg: taskError })
-          });
-        } catch (e) {
-          console.error('更新任务失败状态失败:', e);
-        }
+        await taskExec.taskFail(taskError);
         setTaskExecuting(false);
         onTaskComplete(false, taskError);
         return;
       }
 
-      // 更新后端任务状态为已完成
-      try {
-        await fetch(`/api/tasks/${currentTaskRef.current.id}/complete`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({})
-        });
-      } catch (e) {
-        console.error('更新任务完成状态失败:', e);
-      }
+      // 标记任务完成（V1：通过 useTaskExecution 走状态机校验）
+      await taskExec.taskComplete();
 
       setStepProgress(100);
       setCurrentStep('complete');

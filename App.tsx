@@ -29,6 +29,7 @@ import { useMessageCenterController } from './components/MessageCenter';
 import CentralCanvas, { type CanvasPanelKey } from './components/Canvas/CentralCanvas';
 import { MessagePanel, PasswordPanel, LogoutConfirmPanel, AboutPanel } from './components/Canvas/Panels';
 import { ToastProvider } from './components/Toast';
+import useTaskLogic from './hooks/useTaskLogic';
 
 const tabLabelMap: Record<TabKey, string> = {
   monitor: '可视化监控',
@@ -108,9 +109,18 @@ const AppContent: React.FC<AppContentProps> = ({
   // ToastContext 已有值，useToast() 不会再抛 "must be used within ToastProvider"。
   const mc = useMessageCenterController();
   const [systemMode, setSystemMode] = useState<SystemMode>('PRODUCTION');
-  const [currentTask, setCurrentTask] = useState<Task | null>(null);
-  const [taskHistory, setTaskHistory] = useState<Task[]>([]);
-  const [taskExecutionMode, setTaskExecutionMode] = useState<'idle' | 'executing' | 'paused'>('idle');
+
+  // V1: 任务状态源唯一化 — 从 useTaskLogic 派生 currentTask / taskExecutionMode
+  const {
+    currentTask,
+    pauseTask,
+    resumeTask,
+    cancelTask
+  } = useTaskLogic(user.username);
+  const taskExecutionMode: 'idle' | 'executing' | 'paused' =
+    currentTask?.status === 'running' ? 'executing'
+    : currentTask?.status === 'paused' ? 'paused'
+    : 'idle';
   const [systemStatus, setSystemStatus] = useState({
     health: 'healthy',
     connectivity: 100,
@@ -194,49 +204,35 @@ const AppContent: React.FC<AppContentProps> = ({
   }, [user]);
 
   const handleCreateTask = (newTask: Task) => {
-    setCurrentTask(newTask);
-    setTaskHistory(prev => [newTask, ...prev]);
+    // V1: 任务创建现在由 useTaskLogic.createTask 处理（POST /api/tasks），不再依赖 App 容器
+    console.warn('[App] handleCreateTask 已废弃，请使用 useTaskLogic.createTask');
+    setActiveTab('task');
   };
 
   const handleStartTask = (task: Task) => {
-    // 启动任务执行：切换到 MonitorView 开始执行流程
-    setCurrentTask(task);
-    setTaskExecutionMode('executing');
+    // V1: 仅做 Tab 切换，状态变更由 useTaskLogic.startTask 处理
     setActiveTab('monitor');
   };
 
   const handleCompleteTask = (success: boolean = true, errorMsg?: string) => {
-    if (currentTask) {
-      const updatedTask: Task = {
-        ...currentTask,
-        status: success ? 'completed' : 'failed',
-        error_msg: errorMsg || ''
-      };
-      setCurrentTask(null);
-      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
-      setTaskExecutionMode('idle');
-    }
+    // V1: 实际状态变更由 useTaskExecution.taskComplete/taskFail 处理
+    // 此回调保留仅为兼容 MonitorView 旧接口
+    console.log('[App] handleCompleteTask 通知:', success, errorMsg || '');
   };
 
   const handlePauseTask = () => {
-    setTaskExecutionMode('paused');
+    // V1: 委托给 useTaskLogic.pauseTask
+    if (currentTask) pauseTask(currentTask.id);
   };
 
   const handleResumeTask = () => {
-    setTaskExecutionMode('executing');
+    // V1: 委托给 useTaskLogic.resumeTask
+    if (currentTask) resumeTask(currentTask.id);
   };
 
   const handleCancelTask = () => {
-    if (currentTask) {
-      const updatedTask: Task = {
-        ...currentTask,
-        status: 'failed',
-        error_msg: '用户取消'
-      };
-      setCurrentTask(null);
-      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
-      setTaskExecutionMode('idle');
-    }
+    // V1: 委托给 useTaskLogic.cancelTask
+    if (currentTask) cancelTask(currentTask.id, '用户在监控面板中取消');
   };
 
   const renderContent = () => {
@@ -245,8 +241,8 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'monitor':
         return (
           <MonitorView
-            currentTask={currentTask}
-            history={taskHistory}
+            currentTask={currentTask as any}
+            history={[]}
             systemStatus={systemStatus}
             userRole={user.role}
             username={user.username}
@@ -269,12 +265,9 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'task':
         return (
           <TaskView
-            currentTask={currentTask}
-            history={taskHistory}
             userRole={user.role}
             systemMode={systemMode}
             username={user.username}
-            onStartTask={handleStartTask}
           />
         );
       case 'log':
