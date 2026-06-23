@@ -1,7 +1,7 @@
 
 export type TabKey = 'monitor' | 'teach' | 'config' | 'task' | 'log';
 
-export type ConfigSubKey = 'param' | 'model' | 'algorithm' | 'template';
+export type ConfigSubKey = 'param' | 'model' | 'algorithm' | 'template' | 'calibration';
 
 // 阶段 3 引入：相机相关共享类型 + 工具函数
 // 重新导出以保持向后兼容（外部 import { CameraSource } from './types' 仍可用）
@@ -23,11 +23,20 @@ export interface Task {
 }
 
 export interface LogEntry {
-  id: string;
-  level: 'info' | 'warn' | 'error' | 'success';
-  message: string;
-  timestamp: string;
+  id: number;
+  event_type: string;
+  sub_type?: string;
+  level: 'debug' | 'info' | 'warn' | 'error' | 'success';
   category: string;
+  message: string;
+  operator: string;
+  timestamp: string;
+  event_data: Record<string, any>;
+  algo_name?: string;
+  algo_mode?: string;
+  algo_result?: string;
+  algo_metric?: string;
+  algo_image?: string;
 }
 
 export type RoleType = 'admin' | 'operator' | 'engineer';
