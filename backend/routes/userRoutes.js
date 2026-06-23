@@ -16,17 +16,6 @@ const router = express.Router();
 const PWD_COMPLEXITY_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,}$/;
 
 /**
- * 健康检查(无需认证)
- */
-router.get('/health', (req, res) => {
-  res.json({
-    status: 'online',
-    timestamp: new Date().toISOString(),
-    version: '2.1.0-password-hash'
-  });
-});
-
-/**
  * 登录(v2.1.0):
  *   - bcrypt 校验密码
  *   - 成功 → 写 session.userId / username / role
