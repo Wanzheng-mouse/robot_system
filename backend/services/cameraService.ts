@@ -41,15 +41,33 @@ class CameraService {
     '../../algorithm/camera/RealTimeCamera.py'
   );
 
-  public init(server: any): void {
+  public init(server: any, validateSession?: (req: any) => Promise<boolean>): void {
     this.wss = new WebSocketServer({ noServer: true });
 
     server.on('upgrade', (req: any, socket: any, head: any) => {
       const url = new URL(req.url || '', 'http://localhost');
       if (url.pathname !== '/ws/camera') return;
-      this.wss?.handleUpgrade(req, socket, head, (ws) => {
-        this.wss?.emit('connection', ws, req);
-      });
+
+      // 认证校验：未登录则拒绝 WebSocket 升级
+      if (validateSession) {
+        validateSession(req).then((ok) => {
+          if (!ok) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+          this.wss?.handleUpgrade(req, socket, head, (ws) => {
+            this.wss?.emit('connection', ws, req);
+          });
+        }).catch(() => {
+          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+          socket.destroy();
+        });
+      } else {
+        this.wss?.handleUpgrade(req, socket, head, (ws) => {
+          this.wss?.emit('connection', ws, req);
+        });
+      }
     });
 
     this.wss.on('connection', (ws: WebSocket, req) => {
@@ -265,6 +283,22 @@ class CameraService {
         serial: binding?.serial ?? d.info?.serial ?? null,
       };
     });
+  }
+
+  /**
+   * 优雅关停：关闭所有 WebSocket 连接和 worker 进程
+   */
+  shutdown(): void {
+    console.log('[CameraService] 开始关停...');
+    this.wss?.clients?.forEach((ws) => {
+      try { ws.close(); } catch { /* ignore */ }
+    });
+    this.wss?.close();
+    workers.forEach((worker, key) => {
+      try { worker.forceShutdown('server shutdown'); } catch { /* ignore */ }
+    });
+    workers.clear();
+    console.log('[CameraService] 已关停');
   }
 }
 
