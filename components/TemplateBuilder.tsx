@@ -30,16 +30,6 @@ const STEPS = [
   { key: 'annotate', label: '自动标注', icon: Wand2, desc: 'SAM自动标注' },
 ];
 
-// 手眼标定矩阵：相机坐标系 -> 机械臂坐标系。
-// 构建模板库时写入 manifest.json，后续点云配准得到相机坐标系下目标位姿后，
-// 可通过 T_robot_object = T_robot_camera * T_camera_object 换算到机械臂坐标系。
-const HAND_EYE_MATRIX = [
-  [0.0162858, 0.95060162, 0.30998602, -0.09614461],
-  [-0.99982656, 0.01268134, 0.01363955, 0.0289948],
-  [0.00903474, -0.31015438, 0.95064327, 0.0525858],
-  [0, 0, 0, 1],
-];
-
 interface PosePoint {
   id: string;
   x: number;
@@ -83,6 +73,24 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   // 颜色阈值
   const [colorLower, setColorLower] = useState([5, 100, 80]);
   const [colorUpper, setColorUpper] = useState([25, 255, 255]);
+
+  // 手眼标定矩阵（从 configDB 读取，不再硬编码）
+  const [handEyeMatrix, setHandEyeMatrix] = useState<number[][]>(
+    [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]
+  );
+  const [handEyeCalibrated, setHandEyeCalibrated] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/config/hand_eye')
+      .then(r => r.json())
+      .then(json => {
+        if (json.success && json.data?.value?.T_base_cam) {
+          setHandEyeMatrix(json.data.value.T_base_cam);
+          setHandEyeCalibrated(json.data.value.calibrated === true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // 预设颜色方案
   const colorPresets = [
@@ -547,7 +555,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         color_lower: colorLower,
         color_upper: colorUpper,
         // 手眼矩阵随模板库写入 manifest，保证后续姿态估计可以追溯标定参数。
-        hand_eye_matrix: HAND_EYE_MATRIX,
+        hand_eye_matrix: handEyeMatrix,
         ...d2pParams,
       };
 
