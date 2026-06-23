@@ -14,7 +14,8 @@ import {
   Target,
   Monitor,
   Cpu as CpuIcon,
-  Bell
+  Bell,
+  Crosshair
 } from 'lucide-react';
 import { TabKey, RoleType, ConfigSubKey, MonitorSubKey } from '../types';
 
@@ -44,6 +45,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
 
   const configSubItems: { key: ConfigSubKey; label: string; icon: React.ElementType }[] = [
     { key: 'param', label: '参数配置', icon: SlidersHorizontal },
+    { key: 'calibration', label: '标定管理', icon: Crosshair },
     { key: 'model', label: '模型管理', icon: Layers },
     { key: 'algorithm', label: '模型训练', icon: Cpu },
     { key: 'template', label: '模板库', icon: Target }

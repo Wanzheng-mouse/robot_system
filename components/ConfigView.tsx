@@ -16,6 +16,7 @@ import useModelManagement, { Model } from '../hooks/useModelManagement';
 import { useTrainingLogic, TrainingSession, TrainedModel } from '../hooks/useTrainingLogic';
 import AlgorithmTrainingPanel from './AlgorithmTrainingPanel';
 import TemplateBuilder from './TemplateBuilder';
+import CalibrationPanel from './calibration/CalibrationPanel';
 
 interface ConfigViewProps {
   userRole: RoleType;
@@ -30,6 +31,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
 
   const subTabs: { key: ConfigSubKey; label: string; icon: React.ElementType }[] = [
     { key: 'param', label: '参数配置', icon: SlidersHorizontal },
+    { key: 'calibration', label: '标定管理', icon: Crosshair },
     { key: 'model', label: '模型管理', icon: Layers },
     { key: 'algorithm', label: '模型训练', icon: Cpu },
     { key: 'template', label: '模板库', icon: Target }
@@ -152,7 +154,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     if (!window.confirm(`确认删除模型 "${model.name}" 吗？此操作不可恢复。`)) return;
     setDeletingId(model.id);
     try {
-      await removeModel(model.id, userName, userRole);
+      await removeModel(model.id, userName);
       await fetchAllModels();
       // 如果删除的是激活模型，刷新激活状态
       if (model.is_active) {
@@ -169,7 +171,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
 
   const handleActivate = async (model: Model) => {
     try {
-      await activateModel(model.id, model.type, userName, userRole);
+      await activateModel(model.id, model.type, userName);
       await fetchAllModels();
       const active = await fetchActiveModel(model.type);
       if (model.type === 'detection') setActiveDetection(active);
@@ -181,7 +183,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
 
   const handleDeactivate = async (model: Model) => {
     try {
-      await deactivateModel(model.id, model.type, userName, userRole);
+      await deactivateModel(model.id, model.type, userName);
       await fetchAllModels();
       const active = await fetchActiveModel(model.type);
       if (model.type === 'detection') setActiveDetection(active);
@@ -494,6 +496,11 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             </div>
           </div>
         </div>
+      )}
+
+      {/* 标定管理 */}
+      {activeConfigSub === 'calibration' && (
+        <CalibrationPanel userRole={userRole} userName={userName} />
       )}
 
       {/* 模型配置 */}
