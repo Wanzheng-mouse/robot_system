@@ -1,21 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type { LogEntry } from '../types';
 
-export interface LogEntry {
-  id: number;
-  event_type: string;
-  sub_type?: string;  // V3: 运行时已存在（V3 schema + 写入），仅类型对齐
-  level: 'debug' | 'info' | 'warn' | 'error' | 'success';
-  category: string;
-  message: string;
-  operator: string;
-  timestamp: string;
-  event_data: Record<string, any>;
-  algo_name?: string;
-  algo_mode?: string;
-  algo_result?: string;
-  algo_metric?: string;
-  algo_image?: string;
-}
+export type { LogEntry };
 
 export interface LogQueryParams {
   event_type: string;
