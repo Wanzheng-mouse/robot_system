@@ -66,10 +66,57 @@ const runRobotScript = async (script, timeoutMs = 5000) => {
 
 const resolveWorkspacePath = (inputPath) => {
   if (!inputPath || typeof inputPath !== 'string') return '';
-  return path.isAbsolute(inputPath) ? inputPath : path.resolve(PROJECT_ROOT, inputPath);
+  const resolved = path.isAbsolute(inputPath) ? inputPath : path.resolve(PROJECT_ROOT, inputPath);
+  if (!resolved.startsWith(PROJECT_ROOT)) return '';
+  return resolved;
+};
+
+// 校验构建路径只包含安全字符（防 Python f-string 注入）
+const SAFE_PATH_RE = /^[a-zA-Z0-9_\-\.\/\\: ]+$/;
+const validateBuildPath = (p, name) => {
+  if (!p) return true;
+  if (!SAFE_PATH_RE.test(p)) {
+    throw new Error(`${name} 包含非法字符: ${p}`);
+  }
+  return true;
 };
 
 const toPythonBool = (value) => (value === true || value === 'true') ? 'True' : 'False';
+
+// ==================== 输入校验辅助函数（防命令注入） ====================
+
+const validateJoints = (joints) => {
+  if (!Array.isArray(joints) || joints.length < 6) return null;
+  const nums = joints.map(Number);
+  if (!nums.every(n => Number.isFinite(n) && n >= -720 && n <= 720)) return null;
+  return nums;
+};
+
+const validatePosition = (x, y, z, rx, ry, rz) => {
+  const nums = [x, y, z, rx, ry, rz].map(Number);
+  if (!nums.every(n => Number.isFinite(n))) return null;
+  return nums;
+};
+
+const validateSpeed = (speed) => {
+  const n = Number(speed);
+  return (Number.isFinite(n) && n > 0 && n <= 100) ? n : 50;
+};
+
+const validateGripper = (pos) => {
+  const n = Number(pos);
+  return (Number.isFinite(n) && n >= 0 && n <= 100) ? n : 50;
+};
+
+const sanitizePyString = (s) => {
+  if (typeof s !== 'string') return '';
+  // 仅允许字母、数字、中文、下划线、短横线、点
+  return s.replace(/[^a-zA-Z0-9\u4e00-\u9fff_\-.\s\/]/g, '');
+};
+
+const SAM_MODEL_TYPES = ['vit_h', 'vit_l', 'vit_b'];
+const SAM_DEVICES = ['cuda', 'cpu'];
+const SAM_SELECTS = ['largest', 'center', 'all'];
 
 const runTemplateScriptWithPayload = async (scriptPath, payload, timeoutMs = 600000) => {
   return new Promise((resolve) => {
@@ -379,6 +426,7 @@ router.post('/template/collect', requireAuth, requireAdmin, async (req, res) => 
     if (!datasetRoot) {
       return res.status(400).json({ success: false, message: '缺少 dataset_root 参数' });
     }
+    validateBuildPath(datasetRoot, 'datasetRoot');
     if (!Array.isArray(poses) || poses.length === 0) {
       return res.status(400).json({ success: false, message: '缺少采集位姿列表' });
     }
@@ -516,6 +564,11 @@ router.post('/template/build', requireAuth, requireAdmin, async (req, res) => {
     const outputDir = resolveWorkspacePath(output_dir);
     const requestedClusterResultDir = resolveWorkspacePath(cluster_result_dir);
 
+    // 校验路径字符安全性（防 Python f-string 注入）
+    validateBuildPath(datasetRoot, 'datasetRoot');
+    validateBuildPath(outputDir, 'outputDir');
+    if (requestedClusterResultDir) validateBuildPath(requestedClusterResultDir, 'clusterResultDir');
+
     if (!datasetRoot) {
       return res.status(400).json({ success: false, message: '缺少 dataset_root 参数' });
     }
@@ -525,7 +578,27 @@ router.post('/template/build', requireAuth, requireAdmin, async (req, res) => {
 
     const fs = await import('fs');
     const { spawn } = await import('child_process');
-    const useSam = sam_checkpoint && sam_checkpoint.length > 0;
+
+    // 白名单校验 SAM 参数
+    const safeSamModelType = SAM_MODEL_TYPES.includes(sam_model_type) ? sam_model_type : 'vit_h';
+    const safeSamDevice = SAM_DEVICES.includes(sam_device) ? sam_device : 'cuda';
+    const safeSamSelect = SAM_SELECTS.includes(sam_select) ? sam_select : 'largest';
+    const safeSamCheckpoint = sanitizePyString(sam_checkpoint);
+
+    // 校验 D2P 数字参数
+    const safeFx = Number(fx) || 615.0;
+    const safeFy = Number(fy) || 615.0;
+    const safeCx = Number(cx) || 320.0;
+    const safeCy = Number(cy) || 240.0;
+    const safeDepthScale = Number(depth_scale) || 1000.0;
+    const safeDepthTrunc = Number(depth_trunc) || 3000.0;
+    const safeSampleStep = Math.max(1, Math.floor(Number(sample_step) || 1));
+    // 校验 JSON 参数（确保可安全序列化）
+    const safeColorLower = (color_lower && Array.isArray(color_lower)) ? color_lower : null;
+    const safeColorUpper = (color_upper && Array.isArray(color_upper)) ? color_upper : null;
+    const safeHandEyeMatrix = (hand_eye_matrix && Array.isArray(hand_eye_matrix)) ? hand_eye_matrix : null;
+
+    const useSam = safeSamCheckpoint && safeSamCheckpoint.length > 0;
     const defaultClusterResultDir = requestedClusterResultDir || path.join(path.dirname(datasetRoot), 'clusters');
     let clusterBaseDir = defaultClusterResultDir;
     let clusterStats = {
@@ -554,10 +627,10 @@ from cluster import cluster_with_sam_preprocess
 cluster_with_sam_preprocess(
     input_folder=r'${datasetRoot}',
     t1=${t1}, t2=${t2}, t3=${t3}, t4=${t4},
-    sam_checkpoint=r'${sam_checkpoint}',
-    sam_model_type='${sam_model_type}',
-    sam_device='${sam_device}',
-    sam_select='${sam_select}',
+    sam_checkpoint=r'${safeSamCheckpoint}',
+    sam_model_type='${safeSamModelType}',
+    sam_device='${safeSamDevice}',
+    sam_select='${safeSamSelect}',
     sam_crop=${toPythonBool(sam_crop)},
     sam_crop_padding=${sam_crop_padding},
     keep_preprocessed=${toPythonBool(keep_preprocessed)},
@@ -619,15 +692,13 @@ result = build_template_library(
     dataset_root=r'${datasetRoot}',
     cluster_result_dir=r'${clusterBaseDir}',
     output_dir=r'${outputDir}',
-    fx=${fx}, fy=${fy}, cx=${cx}, cy=${cy},
-    depth_scale=${depth_scale},
-    depth_trunc=${depth_trunc},
-    sample_step=${sample_step},
-    # HSV 阈值用于直接从 RGB + Depth 生成目标点云 target_pcd
-    color_lower=json.loads(r'''${JSON.stringify(color_lower)}'''),
-    color_upper=json.loads(r'''${JSON.stringify(color_upper)}'''),
-    # 手眼矩阵只写入 manifest，不参与模板构建本身；配准后姿态换算阶段使用
-    hand_eye_matrix=json.loads(r'''${JSON.stringify(hand_eye_matrix)}'''),
+    fx=${safeFx}, fy=${safeFy}, cx=${safeCx}, cy=${safeCy},
+    depth_scale=${safeDepthScale},
+    depth_trunc=${safeDepthTrunc},
+    sample_step=${safeSampleStep},
+    color_lower=json.loads(r'''${JSON.stringify(safeColorLower)}'''),
+    color_upper=json.loads(r'''${JSON.stringify(safeColorUpper)}'''),
+    hand_eye_matrix=json.loads(r'''${JSON.stringify(safeHandEyeMatrix)}'''),
 )
 print('BUILD_RESULT:' + json.dumps(result, ensure_ascii=False))
 `;
@@ -784,6 +855,9 @@ print(f'RESULT:{success}:{pose}:{msg}' if success else f'ERROR:{msg}')
 router.post('/robot/move_joints', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { j1, j2, j3, j4, j5, j6, speed = 50 } = req.body;
+    const joints = validateJoints([j1, j2, j3, j4, j5, j6]);
+    if (!joints) return res.status(400).json({ success: false, message: '关节角度参数无效（需要6个数字，范围-720~720）' });
+    const validatedSpeed = validateSpeed(speed);
     const { spawn } = await import('child_process');
     const script = `
 import sys
@@ -791,7 +865,7 @@ sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-success, msg = robot.move_joints(${j1},${j2},${j3},${j4},${j5},${j6},${speed})
+success, msg = robot.move_joints(${joints.join(',')},${validatedSpeed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -813,6 +887,9 @@ print(f'RESULT:{success}:{msg}')
 router.post('/robot/move_tcp', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { x, y, z, rx, ry, rz, speed = 50 } = req.body;
+    const pos = validatePosition(x, y, z, rx, ry, rz);
+    if (!pos) return res.status(400).json({ success: false, message: '位置参数无效（需要6个数字）' });
+    const validatedSpeed = validateSpeed(speed);
     const { spawn } = await import('child_process');
     const script = `
 import sys
@@ -820,7 +897,7 @@ sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-success, msg = robot.move_to_position(${x},${y},${z},${rx},${ry},${rz},${speed})
+success, msg = robot.move_to_position(${pos.join(',')},${validatedSpeed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -876,20 +953,21 @@ print(f'RESULT:{success}:{json.dumps(waypoints)}:{msg}' if success else f'ERROR:
 router.post('/robot/waypoints', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { name, joints, tcp } = req.body;
+    const safeName = sanitizePyString(name);
+    if (!safeName) return res.status(400).json({ success: false, message: '路点名称无效（仅支持字母、数字、中文、下划线、短横线）' });
+    const validatedJoints = validateJoints(joints) || [0, 0, 0, 0, 0, 0];
     const { spawn } = await import('child_process');
-    const jointsStr = joints ? joints.join(',') : '0,0,0,0,0,0';
-    const tcpStr = tcp ? tcp.join(',') : '0,0,0,0,0,0';
+    const jointsStr = validatedJoints.join(',');
     const script = `
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-# 先移动到指定关节位置
 if joints:
-    robot.move_joints(${jointsStr.split(',').join(',')}, 30)
+    robot.move_joints(${jointsStr}, 30)
 import time; time.sleep(2)
-success, msg = robot.save_waypoint('${name}')
+success, msg = robot.save_waypoint('${safeName}')
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -911,8 +989,12 @@ print(f'RESULT:{success}:{msg}')
 router.post('/robot/execute_trajectory', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { waypointIds, speed = 30 } = req.body;
+    if (!Array.isArray(waypointIds) || waypointIds.length === 0) {
+      return res.status(400).json({ success: false, message: '路点列表无效' });
+    }
+    const validatedSpeed = validateSpeed(speed);
     const { spawn } = await import('child_process');
-    const idsStr = JSON.stringify(waypointIds || []);
+    const idsStr = JSON.stringify(waypointIds.map(id => Number(id)).filter(id => Number.isFinite(id)));
     const script = `
 import sys
 sys.path.insert(0, r'${getRobotPath()}')
@@ -920,7 +1002,7 @@ from robot_client import RobotClient
 import json
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-success, msg = robot.execute_trajectory(${idsStr}, ${speed})
+success, msg = robot.execute_trajectory(${idsStr}, ${validatedSpeed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -942,6 +1024,10 @@ print(f'RESULT:{success}:{msg}')
 router.post('/robot/grasp', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { x, y, z, rx = 180, ry = 0, rz = 0, gripper_position = 50, speed = 30 } = req.body;
+    const pos = validatePosition(x, y, z, rx, ry, rz);
+    if (!pos) return res.status(400).json({ success: false, message: '位置参数无效' });
+    const gripper = validateGripper(gripper_position);
+    const validatedSpeed = validateSpeed(speed);
     const { spawn } = await import('child_process');
     const script = `
 import sys
@@ -949,7 +1035,7 @@ sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${gripper_position},${speed})
+success, msg = robot.grasp_at_position(${pos.join(',')},${gripper},${validatedSpeed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -971,6 +1057,9 @@ print(f'RESULT:{success}:{msg}')
 router.post('/robot/place', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { x, y, z, rx = 180, ry = 0, rz = 0, speed = 30 } = req.body;
+    const pos = validatePosition(x, y, z, rx, ry, rz);
+    if (!pos) return res.status(400).json({ success: false, message: '位置参数无效' });
+    const validatedSpeed = validateSpeed(speed);
     const { spawn } = await import('child_process');
     const script = `
 import sys
@@ -978,7 +1067,7 @@ sys.path.insert(0, r'${getRobotPath()}')
 from robot_client import RobotClient
 robot = RobotClient(ip='${ROBOT_IP}')
 robot.connect()
-success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed})
+success, msg = robot.place_at_position(${pos.join(',')},${validatedSpeed})
 print(f'RESULT:{success}:{msg}')
 `;
     const result = await new Promise((resolve) => {
@@ -1043,8 +1132,18 @@ router.post('/template/cluster', requireAuth, requireAdmin, async (req, res) => 
     } = req.body;
     const { spawn } = await import('child_process');
     const fs = await import('fs');
+
+    // 白名单校验 SAM 参数
+    const safeSamModelType = SAM_MODEL_TYPES.includes(sam_model_type) ? sam_model_type : 'vit_h';
+    const safeSamDevice = SAM_DEVICES.includes(sam_device) ? sam_device : 'cuda';
+    const safeSamSelect = SAM_SELECTS.includes(sam_select) ? sam_select : 'largest';
+    const safeSamCheckpoint = sanitizePyString(sam_checkpoint);
+
     const sourceFolder = resolveWorkspacePath(folder);
     const outputFolder = resolveWorkspacePath(output_folder) || path.join(path.dirname(sourceFolder), 'clusters');
+
+    validateBuildPath(sourceFolder, 'sourceFolder');
+    validateBuildPath(outputFolder, 'outputFolder');
 
     if (!sourceFolder) {
       return res.status(400).json({ success: false, message: '缺少 folder 参数' });
@@ -1054,7 +1153,7 @@ router.post('/template/cluster', requireAuth, requireAdmin, async (req, res) => 
     }
 
     // 判断是否走 SAM 预处理模式：sam_checkpoint 非空且路径存在
-    const useSam = sam_checkpoint && sam_checkpoint.length > 0;
+    const useSam = safeSamCheckpoint && safeSamCheckpoint.length > 0;
 
     // 根据模式生成不同的 Python 执行脚本
     const script = useSam
@@ -1066,10 +1165,10 @@ from cluster import cluster_with_sam_preprocess
 cluster_with_sam_preprocess(
     input_folder=r'${sourceFolder}',
     t1=${t1}, t2=${t2}, t3=${t3}, t4=${t4},
-    sam_checkpoint=r'${sam_checkpoint}',
-    sam_model_type='${sam_model_type}',
-    sam_device='${sam_device}',
-    sam_select='${sam_select}',
+    sam_checkpoint=r'${safeSamCheckpoint}',
+    sam_model_type='${safeSamModelType}',
+    sam_device='${safeSamDevice}',
+    sam_select='${safeSamSelect}',
     sam_crop=${toPythonBool(sam_crop)},
     sam_crop_padding=${sam_crop_padding},
     keep_preprocessed=${toPythonBool(keep_preprocessed)},
