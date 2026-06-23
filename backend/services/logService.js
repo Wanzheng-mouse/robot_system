@@ -15,17 +15,35 @@ class LogService {
   /**
    * 初始化 WebSocket 服务
    * @param {import('http').Server} server - HTTP 服务器实例
+   * @param {Function} [validateSession] - 会话校验函数 (req) => Promise<boolean>
    */
-  init(server) {
+  init(server, validateSession) {
     this.wss = new WebSocketServer({ noServer: true });
 
     server.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url || '', 'http://localhost');
       if (url.pathname !== '/ws/logs') return;
 
-      this.wss.handleUpgrade(req, socket, head, (ws) => {
-        this.wss.emit('connection', ws, req);
-      });
+      // 认证校验：未登录则拒绝 WebSocket 升级
+      if (validateSession) {
+        validateSession(req).then((ok) => {
+          if (!ok) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+          this.wss.handleUpgrade(req, socket, head, (ws) => {
+            this.wss.emit('connection', ws, req);
+          });
+        }).catch(() => {
+          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+          socket.destroy();
+        });
+      } else {
+        this.wss.handleUpgrade(req, socket, head, (ws) => {
+          this.wss.emit('connection', ws, req);
+        });
+      }
     });
 
     this.wss.on('connection', (ws, req) => {
@@ -299,6 +317,19 @@ class LogService {
       operator: 'system',
       event_data: alarmInfo
     });
+  }
+
+  /**
+   * 优雅关停：关闭所有 WebSocket 客户端连接
+   */
+  shutdown() {
+    console.log('[LogService] 开始关停...');
+    this.clients?.forEach((ws) => {
+      try { ws.close(); } catch { /* ignore */ }
+    });
+    this.clients?.clear();
+    this.wss?.close();
+    console.log('[LogService] 已关停');
   }
 }
 
