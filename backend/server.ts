@@ -2,10 +2,12 @@ import express from 'express';
 import cors from 'cors';
 import bodyParser from 'body-parser';
 import cookieParser from 'cookie-parser';
+import cookie from 'cookie';
 import session from 'express-session';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import crypto from 'crypto';
 
 import userRoutes from './routes/userRoutes.js';
 import detectionRoutes from './routes/detectionRoutes.js';
@@ -16,6 +18,7 @@ import taskRoutes from './routes/taskRoutes.js';
 import trainingRoutes from './routes/trainingRoutes.js';
 import cameraRoutes from './routes/cameraRoutes.js';
 import robotRoutes from './routes/robotRoutes.js';
+import configRoutes from './routes/configRoutes.js';
 import * as userModel from './db/userModel.js';
 import * as logModel from './db/logModel.js';
 import * as modelModel from './db/modelModel.js';
@@ -25,12 +28,10 @@ import * as trainingModel from './db/trainingModel.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// 全局安全网：防止 Statement error 事件未被捕获导致进程崩溃
+// 全局安全网：防止未捕获异常导致进程崩溃
 process.on('uncaughtException', (err) => {
-  console.error('[进程] 未捕获异常保护:', err.message);
-  if (process.env.NODE_ENV === 'production') {
-    // 生产环境不退出进程
-  }
+  console.error('[进程] 未捕获异常，1 秒后退出:', err.message);
+  setTimeout(() => process.exit(1), 1000);
 });
 
 const DEFAULT_PORT = parseInt(process.env.PORT || '3000', 10);
@@ -211,7 +212,7 @@ async function startServer() {
   app.use(cookieParser());
   app.use(session({
     name: 'ipris.sid',
-    secret: process.env.SESSION_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'ipris-dev-secret'),
+    secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
     // 生产环境必须设置 SESSION_SECRET 环境变量
     resave: false,
     saveUninitialized: false,
@@ -234,6 +235,7 @@ async function startServer() {
   app.use('/api', trainingRoutes);
   app.use('/api', cameraRoutes);
   app.use('/api', robotRoutes);
+  app.use('/api', configRoutes);
 
   // Health check
   app.get('/api/health', (req, res) => {
@@ -258,12 +260,62 @@ async function startServer() {
 
   // Initialize logService WebSocket (before cameraService to ensure proper initialization order)
   const { logService } = await import('./services/logService.js');
-  logService.init(server);
+
+  // WebSocket 升级请求的会话校验函数
+  // 从 Cookie 头解析 sid，查找对应 session，确认 userId 存在
+  const validateWsSession = (req: any): Promise<boolean> => {
+    return new Promise((resolve) => {
+      try {
+        const cookieHeader = req.headers?.cookie || '';
+        const cookies = cookie.parse(cookieHeader);
+        const sid = cookies['ipris.sid'];
+        if (!sid) return resolve(false);
+
+        // 使用 session store 查找会话
+        const sessionStore = (app as any).sessionStore;
+        if (!sessionStore) return resolve(false);
+
+        sessionStore.get(sid, (err: any, sess: any) => {
+          if (err || !sess || !sess.userId) return resolve(false);
+          // 将 session 挂到 req 上供后续使用
+          req.session = sess;
+          resolve(true);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  };
+
+  logService.init(server, validateWsSession);
   console.log('[Server] 日志服务 WebSocket 已初始化');
 
   // Initialize Camera WebSocket Service
   const { cameraService } = await import('./services/cameraService.ts');
-  cameraService.init(server);
+  cameraService.init(server, validateWsSession);
+
+  // 优雅关停
+  const shutdown = async (signal: string) => {
+    console.log(`\n[Server] 收到 ${signal}，开始优雅关停...`);
+
+    // 1. 停止接受新连接
+    server.close(() => {
+      console.log('[Server] HTTP 服务器已关闭');
+    });
+
+    // 2. 关闭 WebSocket 连接
+    try { logService.shutdown?.(); } catch { /* ignore */ }
+    try { cameraService.shutdown?.(); } catch { /* ignore */ }
+
+    // 3. 等待 5 秒后强制退出
+    setTimeout(() => {
+      console.error('[Server] 超时强制退出');
+      process.exit(1);
+    }, 5000);
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer();
