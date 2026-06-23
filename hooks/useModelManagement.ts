@@ -106,12 +106,11 @@ const useModelManagement = () => {
   }, [fetchAllModels]);
 
   // 删除模型（admin）
-  const removeModel = useCallback(async (id: number, operator?: string, role?: string) => {
+  const removeModel = useCallback(async (id: number, operator?: string) => {
     const res = await fetch(`/api/models/${id}`, {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': role || ''
       },
       body: JSON.stringify({ operator })
     });
@@ -123,12 +122,11 @@ const useModelManagement = () => {
   }, []);
 
   // 激活模型
-  const activateModel = useCallback(async (id: number, type: 'detection' | 'segment', operator?: string, role?: string) => {
+  const activateModel = useCallback(async (id: number, type: 'detection' | 'segment', operator?: string) => {
     const res = await fetch(`/api/models/${id}/activate`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': role || ''
       },
       body: JSON.stringify({ type, operator })
     });
@@ -140,12 +138,11 @@ const useModelManagement = () => {
   }, []);
 
   // 取消激活模型
-  const deactivateModel = useCallback(async (id: number, type: 'detection' | 'segment', operator?: string, role?: string) => {
+  const deactivateModel = useCallback(async (id: number, type: 'detection' | 'segment', operator?: string) => {
     const res = await fetch(`/api/models/${id}/deactivate`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': role || ''
       },
       body: JSON.stringify({ type, operator })
     });
