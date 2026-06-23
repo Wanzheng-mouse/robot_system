@@ -7,6 +7,7 @@ import { createDatabase } from '../db/database.js'
 import * as logModel from '../db/logModel.js'
 import { logService } from '../services/logService.js'
 import { requireAuth } from '../middleware/auth.js'
+import { inferenceLimiter } from '../middleware/rateLimit.js'
 import { processRegistry } from '../services/processRegistry.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -459,7 +460,7 @@ function createScenePcdPath() {
 /* ===============================
    目标检测接口
 ================================ */
-router.post('/detect', requireAuth, async (req, res) => {
+router.post('/detect', requireAuth, inferenceLimiter, async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
@@ -567,7 +568,7 @@ router.post('/detect', requireAuth, async (req, res) => {
 /* ===============================
    目标选择接口
 ================================ */
-router.post('/select', requireAuth, async (req, res) => {
+router.post('/select', requireAuth, inferenceLimiter, async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
@@ -806,7 +807,7 @@ router.post('/select-manual', requireAuth, async (req, res) => {
 /* ===============================
    目标分割接口
    ================================ */
-router.post('/segment', requireAuth, async (req, res) => {
+router.post('/segment', requireAuth, inferenceLimiter, async (req, res) => {
 
   const startTime = Date.now()
 
@@ -1064,7 +1065,7 @@ router.post('/segment', requireAuth, async (req, res) => {
 /* ===============================
    姿态估计接口
    ================================ */
-router.post('/pose', requireAuth, async (req, res) => {
+router.post('/pose', requireAuth, inferenceLimiter, async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
@@ -1194,7 +1195,7 @@ router.post('/pose', requireAuth, async (req, res) => {
 /* ===============================
    求逆解接口
    ================================ */
-router.post('/ik-solve', requireAuth, async (req, res) => {
+router.post('/ik-solve', requireAuth, inferenceLimiter, async (req, res) => {
 
   const startTime = Date.now()
   const operator = req.body.operator || '未知用户'
