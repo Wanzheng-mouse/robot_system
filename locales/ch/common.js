@@ -1,3 +1,5 @@
+import { title } from "framer-motion/client";
+
 export const common = {
     app: {
         name: "IPRIS",
@@ -189,6 +191,7 @@ export const common = {
     },
 
     camera: {
+      select: "选择相机",
       global: "全局相机",
       local: "局部相机",
       notSelected: "未选择",
@@ -227,6 +230,8 @@ export const common = {
     },
 
     drawer: {
+        title: "算法执行模块",
+        subtitle: "算法执行模块",
       algorithmModule: "算法模块",
       sequenceConfig: "推理节点序列配置",
     },

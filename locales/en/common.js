@@ -184,6 +184,7 @@ export const common = {
       "subtitle": "Real-time Preview"
     },
     "camera": {
+      "select": "Select Camera",
       "global": "Global Camera",
       "local": "Local Camera",
       "notSelected": "Not selected",
