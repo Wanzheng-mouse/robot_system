@@ -230,8 +230,8 @@ export const common = {
     },
 
     drawer: {
-        title: "算法执行模块",
-        subtitle: "算法执行模块",
+      title: "推理节点序列配置",
+      subtitle: "算法执行模块",
       algorithmModule: "算法模块",
       sequenceConfig: "推理节点序列配置",
     },
@@ -392,6 +392,6 @@ export const common = {
       clickBoxToSelect: "点击检测框选择目标",
       detectedTargets: "检测到的目标 ({{count}})",
     },
-  },
+    },
 
 };

@@ -218,6 +218,8 @@ export const common = {
       "resetDefault": "Restore default state"
     },
     "drawer": {
+      "title": "Inference Node Sequence Configuration",
+      "subtitle": "Algorithm Execution Module",
       "algorithmModule": "Algorithm Module",
       "sequenceConfig": "Inference Node Sequence Configuration"
     },
