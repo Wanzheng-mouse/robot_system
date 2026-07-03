@@ -17,6 +17,7 @@ import {
   Bell
 } from 'lucide-react';
 import { TabKey, RoleType, ConfigSubKey, MonitorSubKey } from '../types';
+import { useTranslation } from "react-i18next";
 
 interface SidebarProps {
   activeTab: TabKey;
@@ -33,25 +34,26 @@ interface SidebarProps {
 const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigSub, onConfigSubChange, activeMonitorSub, onMonitorSubChange, userRole, onShowNotice, hasUnreadNotice = false }) => {
   const [isConfigExpanded, setIsConfigExpanded] = useState(false);
   const [isMonitorExpanded, setIsMonitorExpanded] = useState(true);
+  const { t } = useTranslation();
 
   const menuItems = [
-    { key: 'monitor', label: '可视化监控', icon: Monitor, roles: ['admin', 'operator', 'engineer'], hasChildren: true },
-    { key: 'teach', label: '示教器控制', icon: Box, roles: ['admin', 'engineer'] },
-    { key: 'config', label: '系统配置', icon: Sliders, roles: ['admin', 'engineer'], hasChildren: true },
-    { key: 'task', label: '任务管理', icon: ListChecks, roles: ['admin', 'operator'] },
-    { key: 'log', label: '诊断日志', icon: FileText, roles: ['admin', 'engineer'] }
+    { key: 'monitor', label: t('sidebar.monitor'), icon: Monitor, roles: ['admin', 'operator', 'engineer'], hasChildren: true },
+    { key: 'teach', label: t('sidebar.teach'), icon: Box, roles: ['admin', 'engineer'] },
+    { key: 'config', label: t('sidebar.config'), icon: Sliders, roles: ['admin', 'engineer'], hasChildren: true },
+    { key: 'task', label: t('sidebar.task'), icon: ListChecks, roles: ['admin', 'operator'] },
+    { key: 'log', label: t('sidebar.log'), icon: FileText, roles: ['admin', 'engineer'] }
   ];
 
   const configSubItems: { key: ConfigSubKey; label: string; icon: React.ElementType }[] = [
-    { key: 'param', label: '参数配置', icon: SlidersHorizontal },
-    { key: 'model', label: '模型管理', icon: Layers },
-    { key: 'algorithm', label: '模型训练', icon: Cpu },
-    { key: 'template', label: '模板库', icon: Target }
+    { key: 'param', label: t('sidebar.configParam'), icon: SlidersHorizontal },
+    { key: 'model', label: t('sidebar.configModel'), icon: Layers },
+    { key: 'algorithm', label: t('sidebar.configTraining'), icon: Cpu },
+    { key: 'template', label: t('sidebar.configTemplate'), icon: Target }
   ];
 
   const monitorSubItems: { key: MonitorSubKey; label: string; icon: React.ElementType }[] = [
-    { key: 'video', label: '视频监控', icon: Video },
-    { key: 'algorithm', label: '算法监控', icon: CpuIcon }
+    { key: 'video', label: t('sidebar.monitorVideo'), icon: Video },
+    { key: 'algorithm', label: t('sidebar.monitorAlgorithm'), icon: CpuIcon }
   ];
 
   const filteredItems = menuItems.filter(item => item.roles.includes(userRole));
@@ -78,7 +80,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
 
   return (
     <aside
-      className="w-56 flex flex-col shrink-0 border-r"
+      className="w-72 flex flex-col shrink-0 border-r"
       style={{
         background: 'linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-end) 100%)',
         borderColor: 'var(--sidebar-border)'
@@ -107,7 +109,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
               className="text-[11px] font-semibold uppercase tracking-widest mt-0.5"
               style={{ color: 'var(--sidebar-text)' }}
             >
-              机械臂抓取系统
+              {t('app.subtitle') }
             </p>
           </div>
         </div>
@@ -119,7 +121,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
           className="text-[9px] font-bold uppercase tracking-widest px-4 mb-3"
           style={{ color: 'rgba(255,255,255,0.25)' }}
         >
-          导航菜单
+          {t('sidebar.navigationMenu')}
         </p>
         {filteredItems.map((item) => {
           const isActive = activeTab === item.key;
@@ -376,7 +378,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
               />
             )}
           </div>
-          <span className="text-[14px] font-medium tracking-wide">系统公告</span>
+        <span className="text-[14px] font-medium tracking-wide">{t('sidebar.systemNotice')}</span>
         </motion.button>
       </div>
     </aside>

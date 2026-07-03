@@ -29,6 +29,8 @@ import { useMessageCenterController } from './components/MessageCenter';
 import CentralCanvas, { type CanvasPanelKey } from './components/Canvas/CentralCanvas';
 import { MessagePanel, PasswordPanel, LogoutConfirmPanel, AboutPanel } from './components/Canvas/Panels';
 import { ToastProvider } from './components/Toast';
+import { useTranslation } from "react-i18next";
+import LanguageSwitcher from './components/LanguageSwitcher';
 
 const tabLabelMap: Record<TabKey, string> = {
   monitor: '可视化监控',
@@ -410,6 +412,10 @@ const AppContent: React.FC<AppContentProps> = ({
                 <Thermometer size={12} style={{ color: 'var(--metric-temp)' }} />
                 <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color: 'var(--metric-temp)' }}>温度</span>
                 <span className="text-[10px] font-black leading-none" style={{ color: 'var(--metric-temp)' }}>{systemStatus.temp}°C</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                <LanguageSwitcher />
               </div>
             </div>
 

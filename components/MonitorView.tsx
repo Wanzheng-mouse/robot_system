@@ -39,6 +39,7 @@ import {
   Scan
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { Task, RoleType, SystemMode } from '../types';
 import { useMonitorLogic, TaskMode, DetectionModel, SelectionMode, SegmentMethod, PoseMethod } from '../hooks/useMonitorLogic';
 import CameraStream from './CameraStream';
@@ -112,6 +113,93 @@ const normalizeMetricKey = (mode: string, key: string, index: number) => {
   return metricKeyFallbacks[mode]?.[index] || key.replace(/�+/g, '').trim() || '指标';
 };
 
+const modeLabelKeys: Record<string, string> = {
+  '全流程自动': 'monitor.modes.fullAuto.title',
+  '目标检测': 'monitor.modes.targetDetection.title',
+  '目标选择': 'monitor.modes.targetSelection.title',
+  '目标分割': 'monitor.modes.targetSegmentation.title',
+  '姿态估计': 'monitor.modes.poseEstimation.title',
+  '求逆解': 'monitor.modes.ikSolver.title',
+  '视角对齐': 'monitor.modes.viewAlignment.title',
+  '视角匹配': 'monitor.modes.viewMatching.title',
+  '路径规划': 'monitor.modes.pathPlanning.title',
+  '抓取点选择': 'monitor.modes.graspPoint.title',
+  '位姿微调': 'monitor.modes.poseTuning.title',
+  '抓取': 'monitor.modes.grasp.title',
+  '放置': 'monitor.modes.place.title',
+};
+
+const modeDescKeys: Record<string, string> = {
+  '全流程自动': 'monitor.modes.fullAuto.desc',
+  '目标检测': 'monitor.modes.targetDetection.desc',
+  '目标选择': 'monitor.modes.targetSelection.desc',
+  '目标分割': 'monitor.modes.targetSegmentation.desc',
+  '姿态估计': 'monitor.modes.poseEstimation.desc',
+  '求逆解': 'monitor.modes.ikSolver.desc',
+  '视角对齐': 'monitor.modes.viewAlignment.desc',
+  '视角匹配': 'monitor.modes.viewMatching.desc',
+  '路径规划': 'monitor.modes.pathPlanning.desc',
+  '抓取点选择': 'monitor.modes.graspPoint.desc',
+  '位姿微调': 'monitor.modes.poseTuning.desc',
+  '抓取': 'monitor.modes.grasp.desc',
+  '放置': 'monitor.modes.place.desc',
+};
+
+const metricLabelKeys: Record<string, string> = {
+  '置信度': 'monitor.metrics.confidence',
+  '耗时': 'monitor.metrics.duration',
+  '模型': 'monitor.metrics.model',
+  '检测模型': 'monitor.metrics.detectionModel',
+  '分割方法': 'monitor.metrics.segmentMethod',
+  'Mask面积': 'monitor.metrics.maskArea',
+  '选中目标': 'monitor.metrics.selectedTarget',
+  '手动选中': 'monitor.metrics.manualSelected',
+  '选择模式': 'monitor.metrics.selectionMode',
+  '相似度': 'monitor.metrics.similarity',
+  '位置': 'monitor.metrics.position',
+  '估计方法': 'monitor.metrics.estimationMethod',
+  '模板': 'monitor.metrics.template',
+  '指标': 'monitor.metrics.indicator',
+};
+
+const taskTypeKeys: Record<string, string> = {
+  grasp: 'monitor.tasks.types.grasp',
+  place: 'monitor.tasks.types.place',
+  inspect: 'monitor.tasks.types.inspect',
+  loop: 'monitor.tasks.types.loop',
+};
+
+const phaseLabelKeys: Record<string, string> = {
+  '感知': 'monitor.phases.perception',
+  '规划': 'monitor.phases.planning',
+  '执行': 'monitor.phases.execution',
+};
+
+const processingLabelKeys: Record<string, string> = {
+  '正在同步指令...': 'monitor.processing.syncing',
+  '正在启动全流程...': 'monitor.processing.startingFullFlow',
+  '正在执行目标检测...': 'monitor.processing.runningDetection',
+  '正在准备目标选择...': 'monitor.processing.preparingSelection',
+  '正在准备目标分割...': 'monitor.processing.preparingSegmentation',
+  '正在准备姿态估计...': 'monitor.processing.preparingPose',
+  '正在检测候选目标...': 'monitor.processing.detectingCandidates',
+  '正在计算目标选择...': 'monitor.processing.calculatingSelection',
+  '正在执行目标分割...': 'monitor.processing.runningSegmentation',
+  '正在执行姿态估计...': 'monitor.processing.runningPose',
+  '正在执行手动选择...': 'monitor.processing.runningManualSelection',
+  '正在确认目标...': 'monitor.processing.confirmingTarget',
+};
+
+const valueLabelKeys: Record<string, string> = {
+  '全自动选择': 'monitor.values.autoSelection',
+  '手动选择': 'monitor.values.manualSelection',
+  '全自动': 'monitor.values.auto',
+  '手动': 'monitor.values.manual',
+  '未知': 'monitor.values.unknown',
+  '暂无运行记录': 'monitor.values.noRunRecord',
+  '电子元件': 'monitor.values.electronicComponent',
+};
+
 const MonitorView: React.FC<MonitorViewProps> = ({
   currentTask,
   systemStatus,
@@ -128,6 +216,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   onMonitorSubChange,
   robotConnected
 }) => {
+  const { t } = useTranslation();
   const {
     taskMode,
     activeExecutionMode,
@@ -287,12 +376,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       await handleStartSystem();
     } catch (err) {
       // 执行流程中出现错误
-      setTaskError(err instanceof Error ? err.message : '执行流程失败');
+      setTaskError(err instanceof Error ? err.message : t('monitor.errors.pipelineFailed'));
       setTaskExecuting(false);
     }
 
     // handleStartSystem 完成后（isProcessing 变为 false），流程结束
-  }, [handleModeChange, handleStartSystem, setSelectionMode]);
+  }, [handleModeChange, handleStartSystem, setSelectionMode, t]);
 
   // 任务执行模式 effects：触发自动执行
   useEffect(() => {
@@ -572,12 +661,17 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [imageRenderRect, setImageRenderRect] = useState({ x: 0, y: 0, width: 0, height: 0, scale: 1 });
 
   const roleInfo = {
-    admin: { icon: ShieldCheck, label: '系统管理员', color: 'var(--role-admin)', bg: 'var(--role-admin-bg)' },
-    operator: { icon: UserCircle, label: '现场操作员', color: 'var(--role-operator)', bg: 'var(--role-operator-bg)' },
-    engineer: { icon: Code2, label: '技术工程师', color: 'var(--role-engineer)', bg: 'var(--role-engineer-bg)' }
+    admin: { icon: ShieldCheck, label: t('login.roles.admin.label'), color: 'var(--role-admin)', bg: 'var(--role-admin-bg)' },
+    operator: { icon: UserCircle, label: t('login.roles.operator.label'), color: 'var(--role-operator)', bg: 'var(--role-operator-bg)' },
+    engineer: { icon: Code2, label: t('login.roles.engineer.label'), color: 'var(--role-engineer)', bg: 'var(--role-engineer-bg)' }
   };
 
   const currentRole = roleInfo[userRole];
+
+  const mt = (mode: string) => t(modeLabelKeys[mode] || mode, { defaultValue: mode });
+  const md = (mode: string) => t(modeDescKeys[mode] || mode, { defaultValue: mode });
+  const metricText = (key: string) => t(metricLabelKeys[key] || key, { defaultValue: key });
+  const taskTypeText = (type: string) => t(taskTypeKeys[type] || 'monitor.tasks.types.loop');
 
   const handleSubModeClick = (modeId: string) => {
     handleModeChange(modeId as TaskMode);
@@ -811,34 +905,32 @@ const MonitorView: React.FC<MonitorViewProps> = ({
       {/* 任务执行状态横幅 */}
       {taskExecutionMode !== 'idle' && currentTask && (
         <div className="shrink-0 bg-gradient-to-r from-indigo-600 to-violet-600 p-4 rounded-2xl text-white shadow-lg">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex items-center justify-between gap-4 min-w-0">
+            <div className="flex items-center gap-4 min-w-0">
               <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
                 {taskExecutionMode === 'paused' ? <PauseCircle size={20} /> : <Activity size={20} />}
               </div>
-              <div>
-                <div className="flex items-center gap-2 mb-1">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1 min-w-0">
                   <span className="text-xs font-black text-indigo-200 uppercase tracking-widest">
-                    {taskExecutionMode === 'executing' ? '执行中' : '已暂停'}
+                    {taskExecutionMode === 'executing' ? t('monitor.tasks.status.executing') : t('monitor.tasks.status.paused')}
                   </span>
                   <span className="px-2 py-0.5 bg-white/20 rounded text-xs font-bold">
-                    {currentTask.type === 'grasp' ? '🔧 抓取任务' :
-                     currentTask.type === 'place' ? '📦 堆叠任务' :
-                     currentTask.type === 'inspect' ? '🔍 扫描任务' : '⏱️ 循环任务'}
+                    {taskTypeText(currentTask.type)}
                   </span>
                 </div>
-                <p className="text-sm font-bold">{currentTask.name}</p>
+                <p title={currentTask.name} className="text-sm font-bold truncate max-w-[340px]">{currentTask.name}</p>
               </div>
             </div>
 
             {/* 执行步骤指示器 */}
-            <div className="flex items-center gap-6">
-              {['检测', '选择', '分割', '执行'].map((step, i) => {
+            <div className="flex items-center gap-6 min-w-0">
+              {[t('monitor.tasks.steps.detect'), t('monitor.tasks.steps.select'), t('monitor.tasks.steps.segment'), t('monitor.tasks.steps.execute')].map((step, i) => {
                 const stepKey = ['detect', 'select', 'segment', 'execute'][i];
                 const isActive = currentStep === stepKey;
                 const isPast = ['detect', 'select', 'segment', 'execute'].indexOf(currentStep) > i;
                 return (
-                  <div key={step} className="flex items-center gap-2">
+                  <div key={step} className="flex items-center gap-2 min-w-0">
                     <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
                       isActive ? 'bg-white text-indigo-600' :
                       isPast ? 'bg-emerald-400 text-white' :
@@ -856,27 +948,27 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             </div>
 
             {/* 控制按钮 */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {taskExecutionMode === 'executing' ? (
                 <button
                   onClick={onTaskPause}
                   className="px-4 py-2 bg-amber-500 hover:bg-amber-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
                 >
-                  <PauseCircle size={14} /> 暂停
+                  <PauseCircle size={14} /> <span className="truncate">{t('monitor.actions.pause')}</span>
                 </button>
               ) : (
                 <button
                   onClick={onTaskResume}
                   className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
                 >
-                  <Play size={14} /> 继续
+                  <Play size={14} /> <span className="truncate">{t('monitor.actions.resume')}</span>
                 </button>
               )}
               <button
                 onClick={onTaskCancel}
                 className="px-4 py-2 bg-rose-500 hover:bg-rose-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
               >
-                <X size={14} /> 取消
+                <X size={14} /> <span className="truncate">{t('monitor.actions.cancel')}</span>
               </button>
             </div>
           </div>
@@ -895,40 +987,40 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
       {activeMonitorSub === 'algorithm' && (
         <div className="shrink-0 flex items-center justify-between bg-white dark:bg-slate-900 p-4 px-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40">
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-6 min-w-0">
             <button
               onClick={handleRunSystem}
               disabled={isProcessing || (userRole === 'engineer' && systemMode === 'PRODUCTION')}
               className="flex items-center gap-3 px-8 py-3 bg-indigo-600 text-white rounded-2xl font-black hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-600/20 text-xs disabled:opacity-70"
             >
               {isProcessing ? <Loader2 className="animate-spin" size={16} /> : <Play size={16} fill="currentColor" />}
-              {isProcessing ? processingLabel : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? '生产模式下禁止执行' : '启动算法模块'}
+              {isProcessing ? processingLabel : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? t('monitor.actions.productionBlocked') : t('monitor.actions.startAlgorithm')}
             </button>
 
             <div className="w-px h-8 bg-slate-100 dark:bg-slate-800" />
-            <div className="flex flex-col">
-              <span className="text-xs font-black text-slate-300 dark:text-slate-500 uppercase tracking-widest leading-none mb-1.5">当前活跃节点</span>
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-black text-slate-300 dark:text-slate-500 uppercase tracking-widest leading-none mb-1.5">{t('monitor.labels.activeNode')}</span>
+              <div className="flex items-center gap-2 min-w-0">
                 {activeExecutionMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
-                <span className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight italic leading-none">{activeExecutionMode}</span>
+                <span className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight italic leading-none truncate max-w-[180px]">{mt(activeExecutionMode)}</span>
               </div>
             </div>
           </div>
 
           <button
             onClick={async () => {
-              if (!confirm('确定要执行紧急停止吗？')) return;
+              if (!confirm(t('monitor.confirm.emergencyStop'))) return;
               try {
                 const res = await fetch('/api/robot/emergency-stop', { method: 'POST' });
                 const data = await res.json();
-                alert(data.success ? '急停已触发' : `急停失败: ${data.message}`);
+                alert(data.success ? t('monitor.alerts.emergencyStopTriggered') : t('monitor.alerts.emergencyStopFailed', { message: data.message }));
               } catch {
-                alert('急停请求失败');
+                alert(t('monitor.alerts.emergencyStopRequestFailed'));
               }
             }}
             className="flex items-center gap-2 px-6 py-3 bg-rose-50 text-rose-600 border border-rose-100 rounded-2xl font-black text-xs hover:bg-rose-100 transition-all"
           >
-            <Square size={12} fill="currentColor" /> 紧急中止
+            <Square size={12} fill="currentColor" /> <span className="truncate">{t('monitor.actions.emergencyStop')}</span>
           </button>
         </div>
       )}
@@ -958,8 +1050,8 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <Video size={18} className="text-white" />
                     </div>
                     <div>
-                      <h3 className="text-base font-black text-slate-800 dark:text-slate-100">视频监控</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">实时画面预览</p>
+                      <h3 className="text-base font-black text-slate-800 dark:text-slate-100 truncate">{t('monitor.video.title')}</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{t('monitor.video.subtitle')}</p>
                     </div>
                   </div>
                 </div>
@@ -983,18 +1075,18 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-global)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
-                        <div>
-                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">全局相机</span>
-                          <p className="text-xs text-slate-400 dark:text-slate-500">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '未选择'}</p>
+                        <div className="min-w-0">
+                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">{t('monitor.camera.global')}</span>
+                          <p className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-[220px]">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || t('monitor.camera.notSelected')}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/40 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
+                          className="min-w-0 max-w-[220px] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/40 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
                         >
-                          <Webcam size={12} />
-                          {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
+                          <Webcam size={12} className="shrink-0" />
+                          <span className="truncate min-w-0">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || t('monitor.camera.select')}</span>
                         </button>
                         <AnimatePresence>
                           {showGlobalCameraSelector && (
@@ -1008,14 +1100,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 <div className="flex items-center justify-between mb-2">
                                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-emerald-500" />
-                                    检测到 {availableCameras.length} 个
+                                    {t('monitor.camera.detectedCount', { count: availableCameras.length })}
                                   </div>
                                   <button
                                     onClick={detectCameras}
                                     disabled={isDetectingCameras}
                                     className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
                                   >
-                                    {isDetectingCameras ? '...' : '刷新'}
+                                    {isDetectingCameras ? '...' : t('monitor.actions.refresh')}
                                   </button>
                                 </div>
                                 <div className="space-y-1 max-h-36 overflow-y-auto">
@@ -1046,13 +1138,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                       >
                                         <Webcam size={12} className={selectedGlobalCamera === camera.index ? 'text-emerald-200' : 'text-slate-400'} />
                                         <span className="text-xs font-bold truncate flex-1">{camera.label}</span>
-                                        {isDisabled && <span className="text-xs text-amber-500">被占用</span>}
+                                        {isDisabled && <span className="text-xs text-amber-500">{t('monitor.camera.occupied')}</span>}
                                         {camera.type === 'realsense' && <span className="text-xs text-violet-500">RealSense</span>}
                                       </button>
                                     );
                                   })}
                                   {availableCameras.length === 0 && !isDetectingCameras && (
-                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">未检测到相机</div>
+                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">{t('monitor.camera.noneDetected')}</div>
                                   )}
                                 </div>
                               </div>
@@ -1083,7 +1175,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <div className={`absolute top-4 left-4 right-4 flex items-center justify-between z-elevated transition-opacity duration-200 ${cameraOverlayVisibilityClass}`}>
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-global)' }} />
-                          <span>全局相机</span>
+                          <span>{t('monitor.camera.global')}</span>
                         </div>
                         <div className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: 'var(--camera-global)', boxShadow: '0 0 8px var(--camera-global)' }} />
                       </div>
@@ -1098,18 +1190,18 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--camera-local)' }}>
                           <Camera size={16} className="text-white" />
                         </div>
-                        <div>
-                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">局部相机</span>
-                          <p className="text-xs text-slate-400 dark:text-slate-500">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || '未选择'}</p>
+                        <div className="min-w-0">
+                          <span className="text-xs font-black text-slate-600 dark:text-slate-200 uppercase tracking-wider">{t('monitor.camera.local')}</span>
+                          <p className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-[220px]">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || t('monitor.camera.notSelected')}</p>
                         </div>
                       </div>
                       <div className="relative inline-block">
                         <button
                           onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
-                          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/40 text-slate-600 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
+                          className="min-w-0 max-w-[220px] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/40 text-slate-600 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300 transition-all text-xs font-bold border border-slate-200 dark:border-slate-700"
                         >
-                          <Webcam size={12} />
-                          {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
+                          <Webcam size={12} className="shrink-0" />
+                          <span className="truncate min-w-0">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || t('monitor.camera.select')}</span>
                         </button>
                         <AnimatePresence>
                           {showLocalCameraSelector && (
@@ -1123,14 +1215,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 <div className="flex items-center justify-between mb-2">
                                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400">
                                     <Webcam size={10} className="text-indigo-500" />
-                                    检测到 {availableCameras.length} 个
+                                    {t('monitor.camera.detectedCount', { count: availableCameras.length })}
                                   </div>
                                   <button
                                     onClick={detectCameras}
                                     disabled={isDetectingCameras}
                                     className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-500 hover:bg-indigo-100"
                                   >
-                                    {isDetectingCameras ? '...' : '刷新'}
+                                    {isDetectingCameras ? '...' : t('monitor.actions.refresh')}
                                   </button>
                                 </div>
                                 <div className="space-y-1 max-h-36 overflow-y-auto">
@@ -1163,13 +1255,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                       >
                                         <Webcam size={12} className={selectedLocalCamera === camera.index ? 'text-indigo-200' : 'text-slate-400'} />
                                         <span className="text-xs font-bold truncate flex-1">{camera.label}</span>
-                                        {isDisabled && <span className="text-xs text-amber-500">被占用</span>}
+                                        {isDisabled && <span className="text-xs text-amber-500">{t('monitor.camera.occupied')}</span>}
                                         {camera.type === 'realsense' && <span className="text-xs text-violet-500">RealSense</span>}
                                       </button>
                                     );
                                   })}
                                   {availableCameras.length === 0 && !isDetectingCameras && (
-                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">未检测到相机</div>
+                                    <div className="text-center py-3 text-xs text-slate-400 font-bold">{t('monitor.camera.noneDetected')}</div>
                                   )}
                                 </div>
                               </div>
@@ -1200,7 +1292,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <div className={`absolute top-4 left-4 right-4 flex items-center justify-between z-elevated transition-opacity duration-200 ${cameraOverlayVisibilityClass}`}>
                         <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg">
                           <Camera size={12} style={{ color: 'var(--camera-local)' }} />
-                          <span>局部相机</span>
+                          <span>{t('monitor.camera.local')}</span>
                         </div>
                         <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--camera-local)', boxShadow: '0 0 8px var(--camera-local)' }} />
                       </div>
@@ -1218,7 +1310,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-indigo-950/50">
                   <Cpu size={28} />
                 </div>
-                <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight italic uppercase">系统当前配置</h2>
+                <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight italic uppercase">{t('monitor.config.title')}</h2>
               </div>
 
               <div className="flex-1 flex flex-col gap-6 overflow-y-auto p-6">
@@ -1230,23 +1322,23 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
                    <div className="flex items-center justify-between relative z-elevated">
                      <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-3">
-                       <Gamepad2 size={14} className="text-indigo-600" /> 示教器
+                       <Gamepad2 size={14} className="text-indigo-600" /> {t('monitor.config.teachPendant')}
                      </h3>
-                     <div className="flex items-center gap-2">
+                     <div className="flex items-center gap-2 min-w-0">
                        {robotConnected === null ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                           <span className="text-xs font-black text-amber-600 uppercase tracking-tighter">连接中...</span>
+                           <span className="text-xs font-black text-amber-600 uppercase tracking-tighter">{t('monitor.status.connecting')}</span>
                          </>
                        ) : robotConnected ? (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-                           <span className="text-xs font-black text-emerald-600 uppercase tracking-tighter">在线</span>
+                           <span className="text-xs font-black text-emerald-600 uppercase tracking-tighter">{t('monitor.status.online')}</span>
                          </>
                        ) : (
                          <>
                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                           <span className="text-xs font-black text-slate-500 uppercase tracking-tighter">离线</span>
+                           <span className="text-xs font-black text-slate-500 uppercase tracking-tighter">{t('monitor.status.offline')}</span>
                          </>
                        )}
                      </div>
@@ -1262,7 +1354,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="bg-white dark:bg-slate-900 p-4 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-slate-950/40 flex flex-col gap-4 relative">
                   <div className="flex items-center justify-between px-2 relative">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                      <Activity size={14} className="text-indigo-600" /> 全局相机
+                      <Activity size={14} className="text-indigo-600" /> {t('monitor.camera.global')}
                     </h3>
                     <div className="flex items-center gap-2 relative">
                       <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -1270,15 +1362,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         onClick={() => { setShowGlobalCameraSelector(!showGlobalCameraSelector); setShowLocalCameraSelector(false); }}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-xs font-bold uppercase tracking-wider"
                       >
-                        <Webcam size={11} />
-                        {availableCameras.find(c => c.index === selectedGlobalCamera)?.label || '选择相机'}
+                        <Webcam size={11} className="shrink-0" />
+                        <span className="truncate min-w-0">{availableCameras.find(c => c.index === selectedGlobalCamera)?.label || t('monitor.camera.select')}</span>
                       </button>
                       {showGlobalCameraSelector && (
                         <div className="absolute top-full right-0 z-dropdown mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                               <Webcam size={12} className="text-indigo-500" />
-                              检测到 {availableCameras.length} 个
+                              {t('monitor.camera.detectedCount', { count: availableCameras.length })}
                             </div>
                             <button
                               onClick={detectCameras}
@@ -1286,7 +1378,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
                             >
                               <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
-                              {isDetectingCameras ? '...' : '刷新'}
+                              {isDetectingCameras ? '...' : t('monitor.actions.refresh')}
                             </button>
                           </div>
                           <div className="space-y-1.5 max-h-32 overflow-y-auto">
@@ -1322,7 +1414,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByGlobal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
                                       {camera.label}
                                       {isDisabled && (
-                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">被占用</span>
+                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">{t('monitor.camera.occupied')}</span>
                                       )}
                                     </div>
                                     <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByGlobal ? 'text-indigo-200' : 'text-slate-400'}`}>
@@ -1334,7 +1426,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               );
                             })}
                             {availableCameras.length === 0 && !isDetectingCameras && (
-                              <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机</div>
+                              <div className="text-center py-4 text-xs text-slate-400 font-bold">{t('monitor.camera.noneDetected')}</div>
                             )}
                           </div>
                         </div>
@@ -1355,7 +1447,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="bg-white p-4 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col gap-4 relative">
                   <div className="flex items-center justify-between px-2 relative">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                      <Activity size={14} className="text-indigo-600" /> 局部相机
+                      <Activity size={14} className="text-indigo-600" /> {t('monitor.camera.local')}
                     </h3>
                     <div className="flex items-center gap-2 relative">
                       <div className="w-2 h-2 rounded-full bg-indigo-500" />
@@ -1363,15 +1455,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         onClick={() => { setShowLocalCameraSelector(!showLocalCameraSelector); setShowGlobalCameraSelector(false); }}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 transition-all text-xs font-bold uppercase tracking-wider"
                       >
-                        <Webcam size={11} />
-                        {availableCameras.find(c => c.index === selectedLocalCamera)?.label || '选择相机'}
+                        <Webcam size={11} className="shrink-0" />
+                        <span className="truncate min-w-0">{availableCameras.find(c => c.index === selectedLocalCamera)?.label || t('monitor.camera.select')}</span>
                       </button>
                       {showLocalCameraSelector && (
                         <div className="absolute top-full right-0 z-dropdown mt-2 p-3 rounded-2xl bg-white border border-slate-200 shadow-xl min-w-[200px]">
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                               <Webcam size={12} className="text-indigo-500" />
-                              检测到 {availableCameras.length} 个
+                              {t('monitor.camera.detectedCount', { count: availableCameras.length })}
                             </div>
                             <button
                               onClick={detectCameras}
@@ -1379,7 +1471,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-500 text-xs font-bold uppercase tracking-wider transition-all"
                             >
                               <Search size={10} className={isDetectingCameras ? 'animate-spin' : ''} />
-                              {isDetectingCameras ? '...' : '刷新'}
+                              {isDetectingCameras ? '...' : t('monitor.actions.refresh')}
                             </button>
                           </div>
                           <div className="space-y-1.5 max-h-32 overflow-y-auto">
@@ -1417,7 +1509,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <div className={`text-sm font-black truncate flex items-center gap-2 ${isUsedByLocal ? '' : isDisabled ? 'text-slate-400' : 'text-slate-700'}`}>
                                       {camera.label}
                                       {isDisabled && (
-                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">被占用</span>
+                                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600">{t('monitor.camera.occupied')}</span>
                                       )}
                                     </div>
                                     <div className={`text-xs font-bold uppercase tracking-wider ${isUsedByLocal ? 'text-indigo-200' : 'text-slate-400'}`}>
@@ -1429,7 +1521,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               );
                             })}
                             {availableCameras.length === 0 && !isDetectingCameras && (
-                              <div className="text-center py-4 text-xs text-slate-400 font-bold">未检测到相机</div>
+                              <div className="text-center py-4 text-xs text-slate-400 font-bold">{t('monitor.camera.noneDetected')}</div>
                             )}
                           </div>
                         </div>
@@ -1451,13 +1543,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
             <div className="flex-1 flex flex-col bg-white rounded-[3.5rem] border border-slate-200 shadow-[0_40px_100px_rgba(0,0,0,0.03)] overflow-hidden">
           <div className="shrink-0 px-10 py-8 border-b border-slate-50 bg-gradient-to-r from-slate-50 to-white flex items-center justify-between">
-             <div className="flex items-center gap-6">
+             <div className="flex items-center gap-6 min-w-0">
                 <div className="w-14 h-14 bg-indigo-600 text-white rounded-2xl shadow-xl shadow-indigo-100 flex items-center justify-center">
                   <Trello size={28} />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black text-slate-800 tracking-tighter uppercase italic leading-none mb-2">算法执行模块结果</h2>
-                  <div className="flex items-center gap-4">
+                  <h2 className="text-xl font-black text-slate-800 tracking-tighter uppercase italic leading-none mb-2">{t('monitor.results.title')}</h2>
+                  <div className="flex items-center gap-4 min-w-0">
                      <div className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                         <Boxes size={14} className="text-indigo-400" /> Modular_Sequence
                      </div>
@@ -1473,7 +1565,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
              <div className="flex items-center gap-6 bg-white p-2 pl-6 pr-3 rounded-2xl border border-slate-200 shadow-sm group hover:border-indigo-400 transition-all relative">
                 <div className="flex flex-col items-start mr-2">
                    <span className="text-[10px] font-black text-slate-300 uppercase leading-none mb-1 tracking-[0.2em]">History</span>
-                   <span className="text-[10px] font-black text-slate-600 uppercase">溯源记录</span>
+                   <span className="text-[10px] font-black text-slate-600 uppercase">{t('monitor.history.title')}</span>
                 </div>
                 
                 <div className="flex items-center gap-3 relative">
@@ -1484,7 +1576,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black transition-all bg-rose-50 text-rose-500 hover:bg-rose-100 border border-rose-100 min-w-[116px] justify-between"
                     >
                       <Calendar size={9} />
-                      <span>{historyTriggerLabel}</span>
+                      <span className="truncate">{historyTriggerLabel}</span>
                       <ChevronDown size={8} className={`transition-transform duration-200 ${isHistoryPanelOpen ? 'rotate-180' : ''}`} />
                     </button>
 
@@ -1500,7 +1592,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         >
                           <div className="max-h-[240px] overflow-y-auto custom-scrollbar py-1">
                             {isHistoryLoading ? (
-                              <div className="px-2 py-3 text-center text-[10px] text-rose-300 font-bold">正在加载时间...</div>
+                              <div className="px-2 py-3 text-center text-[10px] text-rose-300 font-bold">{t('monitor.history.loadingTime')}</div>
                             ) : historyTimeOptions.length > 0 ? (
                               historyTimeOptions.map(timestamp => (
                                 <button
@@ -1515,12 +1607,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                       : 'text-slate-600 hover:bg-rose-50 hover:text-rose-600'
                                   }`}
                                 >
-                                  <span>{formatHistoryTime(timestamp)}</span>
+                                  <span className="truncate">{formatHistoryTime(timestamp)}</span>
                                   {selectedHistoryTime === timestamp && <CheckCircle2 size={8} />}
                                 </button>
                               ))
                             ) : !isHistoryDefault || activeDates.length === 0 ? (
-                              <div className="px-2 py-3 text-center text-[10px] text-slate-300 font-bold">暂无历史时间</div>
+                              <div className="px-2 py-3 text-center text-[10px] text-slate-300 font-bold">{t('monitor.history.emptyTime')}</div>
                             ) : (
                               activeDates.map(date => (
                                 <button
@@ -1535,7 +1627,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                       : 'text-slate-600 hover:bg-rose-50 hover:text-rose-600'
                                   }`}
                                 >
-                                  <span>{date}</span>
+                                  <span className="truncate">{date}</span>
                                   {selectedDate === date && <CheckCircle2 size={8} />}
                                 </button>
                               ))
@@ -1570,7 +1662,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       setIsHistoryPanelOpen(false);
                     }}
                     disabled={isHistoryDefault}
-                    title="恢复默认状态"
+                    title={t('monitor.history.restoreDefault')}
                     className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all ${
                       isHistoryDefault
                         ? 'text-slate-300 border-slate-100 bg-slate-50 cursor-not-allowed'
@@ -1604,7 +1696,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       <img
                         src={res.img}
                         className="w-full h-full object-cover transition-all duration-1000 opacity-60 group-hover:opacity-100 group-hover:scale-110"
-                        alt={res.mode}
+                        alt={mt(res.mode)}
                       />
                       <div className="absolute top-4 sm:top-6 left-4 sm:left-6 w-10 sm:w-12 h-10 sm:h-12 rounded-2xl bg-black/40 backdrop-blur-3xl border border-white/20 flex flex-col items-center justify-center text-white shadow-2xl">
                          <span className="text-xs sm:text-sm font-black opacity-40 leading-none mb-0.5 sm:mb-1">NODE</span>
@@ -1615,16 +1707,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         res.status === 'failed' ? 'bg-red-500 text-white border-red-400' :
                         'bg-slate-800/80 text-slate-500 border-white/5'
                       }`}>
-                        {res.status === 'completed' ? '成功' : res.status === 'failed' ? '失败' : '等待'}
+                        {res.status === 'completed' ? t('monitor.results.status.success') : res.status === 'failed' ? t('monitor.results.status.failed') : t('monitor.results.status.pending')}
                       </div>
                     </div>
 
                     <div className="p-4 sm:p-6 md:p-8 flex-1 flex flex-col justify-between bg-white overflow-y-auto">
                       <div>
                         <div className="flex justify-between items-start mb-3 sm:mb-4">
-                           <div>
-                              <h4 className="text-base sm:text-lg md:text-xl font-black text-slate-800 tracking-tighter leading-none mb-1 sm:mb-2 uppercase italic">{res.mode}</h4>
-                              <p className="text-xs sm:text-sm md:text-base font-black text-indigo-400 uppercase tracking-[0.15em] sm:tracking-[0.2em] md:tracking-[0.3em]">Algorithm_Node</p>
+                           <div className="min-w-0">
+                              <h4 className="text-base sm:text-lg md:text-xl font-black text-slate-800 tracking-tighter leading-tight mb-1 sm:mb-2 uppercase italic truncate max-w-[190px]">{mt(res.mode)}</h4>
+                              <p className="text-xs sm:text-sm md:text-base font-black text-indigo-400 uppercase tracking-[0.15em] sm:tracking-[0.2em] md:tracking-[0.3em] truncate max-w-[190px]">Algorithm_Node</p>
                            </div>
                            <div className="flex flex-col items-end">
                               <span className="text-xs sm:text-sm md:text-base font-black text-slate-400 bg-slate-50 px-1.5 sm:px-2 md:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl border border-slate-100 flex items-center gap-1">
@@ -1695,7 +1787,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <div className="flex items-start gap-1 sm:gap-1.5 min-w-0">
                                       <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-400 flex items-center gap-1 shrink-0 pt-0.5">
                                         <span className={`w-0.5 sm:w-1 h-0.5 sm:h-1 rounded-full ${dotColor}`} />
-                                        {key}
+                                        {metricText(key)}
                                       </span>
                                       <span className="text-xs sm:text-sm text-slate-300 shrink-0 pt-0.5">:</span>
                                       <span className="text-sm sm:text-base font-black text-slate-700 tracking-tight break-words min-w-0">{value}</span>
@@ -1720,7 +1812,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <div className="flex items-center justify-between pt-3 sm:pt-4 md:pt-6 border-t border-slate-50 mt-3 sm:mt-4">
                            <div className="flex items-center gap-2 sm:gap-3 text-emerald-600">
                               <CheckCircle2 size={16} className="sm:w-[20px]" />
-                              <span className="text-xs sm:text-sm font-black uppercase tracking-widest">已保存</span>
+                              <span className="text-xs sm:text-sm font-black uppercase tracking-widest">{t('monitor.results.saved')}</span>
                            </div>
                            <Maximize2
                              size={16}
@@ -1755,7 +1847,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               className="absolute top-1/2 -translate-y-1/2 right-0 w-12 h-56 bg-[#0F172A] text-white rounded-l-[3rem] flex flex-col items-center justify-center border-l-4 border-indigo-500 shadow-2xl pointer-events-auto hover:w-16 transition-all group z-floating-rail"
             >
               <ChevronLeft size={24} className="mb-4 group-hover:-translate-x-1 transition-transform" />
-              <span className="[writing-mode:vertical-lr] text-xs font-black uppercase tracking-[0.6em] opacity-40">算法模块</span>
+              <span className="[writing-mode:vertical-lr] text-xs font-black uppercase tracking-[0.6em] opacity-40">{t('monitor.drawer.rail')}</span>
             </motion.button>
           ) : null}
         </AnimatePresence>
@@ -1778,7 +1870,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               >
                 <div className="flex items-center justify-between mb-16">
                    <div>
-                     <h4 className="text-white font-black text-2xl tracking-tighter uppercase italic leading-none mb-3">推理节点序列配置</h4>
+                     <h4 className="text-white font-black text-2xl tracking-tighter uppercase italic leading-none mb-3">{t('monitor.drawer.title')}</h4>
                      <p className="text-slate-500 font-bold text-xs uppercase tracking-[0.3em]">Modular_Execution_Config</p>
                    </div>
                    <button 
@@ -1805,12 +1897,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         <Zap size={36} className={taskMode === '全流程自动' ? 'fill-current' : ''} />
                       </div>
                       <div className="text-left min-w-0">
-                         <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 truncate ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>全流程自动推理模式</span>
+                         <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 truncate ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>{t('monitor.modes.fullAuto.title')}</span>
                          <span className={`text-xs font-bold uppercase tracking-[0.2em] block truncate ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>Full_Lifecycle_Automation</span>
                       </div>
                     </div>
                     <p className={`text-left text-sm font-medium leading-relaxed relative z-elevated ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
-                       启动全智能协同调度，自动化串联 12 个算法节点，完成从视觉感知到机械执行的全流程抓取任务。
+                       {t('monitor.modes.fullAuto.desc')}
                     </p>
                   </button>
 
@@ -1834,12 +1926,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               </div>
                               <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {mode.id}
+                                   {mt(mode.id)}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{md(mode.id)}</span>
                                  </div>
                               </div>
                               {taskMode === '目标检测' && (
@@ -1859,16 +1951,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
                               >
                                 <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-4 min-w-0">
                                     <Layers size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择检测模型</span>
+                                    <span className="text-base font-black uppercase tracking-widest">{t('monitor.selectors.detectionModel')}</span>
                                   </div>
                                   <button 
                                     onClick={handleModelSelectorQuit}
                                     className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
                                   >
                                     <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                    <span className="text-xs font-bold uppercase">{t('monitor.actions.close')}</span>
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-1 gap-4">
@@ -1876,15 +1968,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <button
                                       key={model.id}
                                       onClick={() => handleModelSelect(model.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between gap-4 min-w-0"
                                     >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
+                                      <div className="flex items-center gap-4 min-w-0">
+                                        <div className="w-10 shrink-0 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
                                           <Layers size={20} />
                                         </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{model.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{model.desc}</span>
+                                        <div className="min-w-0 text-left">
+                                          <span className="text-sm font-black text-white block truncate">{model.name}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 line-clamp-2 break-words">{t(`monitor.detectionModels.${model.id}.desc`)}</span>
                                         </div>
                                       </div>
                                       {selectedDetectionModel === model.id && (
@@ -1913,19 +2005,19 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               </div>
                               <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {mode.id}
+                                   {mt(mode.id)}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{md(mode.id)}</span>
                                  </div>
                               </div>
                               {taskMode === '目标选择' && (
                                 <>
                                   <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0" title={`selectionMode值: ${selectionMode}`}>
-                                    {selectionMode === 'auto' ? '全自动' : '手动'}
+                                  <span className="text-xs font-black text-indigo-400 ml-2 shrink-0" title={t('monitor.debug.selectionModeValue', { value: selectionMode })}>
+                                    {selectionMode === 'auto' ? t('monitor.selectionMode.auto.short') : t('monitor.selectionMode.manual.short')}
                                   </span>
                                 </>
                               )}
@@ -1938,16 +2030,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
                               >
                                 <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-4 min-w-0">
                                     <MousePointerClick size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择模式</span>
+                                    <span className="text-base font-black uppercase tracking-widest">{t('monitor.selectors.selectionMode')}</span>
                                   </div>
                                   <button
                                     onClick={handleSelectionModeQuit}
                                     className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
                                   >
                                     <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                    <span className="text-xs font-bold uppercase">{t('monitor.actions.close')}</span>
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-1 gap-4">
@@ -1955,15 +2047,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <button
                                       key={opt.id}
                                       onClick={() => handleSelectionModeSelectUnified(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between gap-4 min-w-0"
                                     >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
+                                      <div className="flex items-center gap-4 min-w-0">
+                                        <div className="w-10 shrink-0 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
                                           <opt.icon size={20} />
                                         </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
+                                        <div className="min-w-0 text-left">
+                                          <span className="text-sm font-black text-white block truncate">{t(`monitor.optionNames.${opt.id}`)}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 line-clamp-2 break-words">{t(`monitor.optionDescriptions.${opt.id}`)}</span>
                                         </div>
                                       </div>
                                       {selectionMode === opt.id && (
@@ -1992,12 +2084,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               </div>
                               <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {mode.id}
+                                   {mt(mode.id)}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{md(mode.id)}</span>
                                  </div>
                               </div>
                               {taskMode === '目标分割' && (
@@ -2018,16 +2110,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
                               >
                                 <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-4 min-w-0">
                                     <MousePointerClick size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择目标选择方式</span>
+                                    <span className="text-base font-black uppercase tracking-widest">{t('monitor.selectors.targetSelectionMode')}</span>
                                   </div>
                                   <button
                                     onClick={handleSelectionModeQuit}
                                     className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
                                   >
                                     <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                    <span className="text-xs font-bold uppercase">{t('monitor.actions.close')}</span>
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-1 gap-4">
@@ -2035,15 +2127,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <button
                                       key={opt.id}
                                       onClick={() => handleSelectionModeSelectUnified(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between gap-4 min-w-0"
                                     >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
+                                      <div className="flex items-center gap-4 min-w-0">
+                                        <div className="w-10 shrink-0 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
                                           <opt.icon size={20} />
                                         </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
+                                        <div className="min-w-0 text-left">
+                                          <span className="text-sm font-black text-white block truncate">{t(`monitor.optionNames.${opt.id}`)}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 line-clamp-2 break-words">{t(`monitor.optionDescriptions.${opt.id}`)}</span>
                                         </div>
                                       </div>
                                       {selectionMode === opt.id && (
@@ -2063,16 +2155,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
                               >
                                 <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-4 min-w-0">
                                     <Layers size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择分割方法</span>
+                                    <span className="text-base font-black uppercase tracking-widest">{t('monitor.selectors.segmentMethod')}</span>
                                   </div>
                                   <button
                                     onClick={handleSegmentMethodQuit}
                                     className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
                                   >
                                     <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                    <span className="text-xs font-bold uppercase">{t('monitor.actions.close')}</span>
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-1 gap-4">
@@ -2080,15 +2172,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <button
                                       key={opt.id}
                                       onClick={() => handleSegmentMethodSelect(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between gap-4 min-w-0"
                                     >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
+                                      <div className="flex items-center gap-4 min-w-0">
+                                        <div className="w-10 shrink-0 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
                                           <Layers size={20} />
                                         </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
+                                        <div className="min-w-0 text-left">
+                                          <span className="text-sm font-black text-white block truncate">{t(`monitor.optionNames.${opt.id}`)}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 line-clamp-2 break-words">{t(`monitor.optionDescriptions.${opt.id}`)}</span>
                                         </div>
                                       </div>
                                       {selectedSegmentMethod === opt.id && (
@@ -2117,19 +2209,19 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                               </div>
                               <div className="text-left flex-1 min-w-0">
                                  <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {mode.id}
+                                   {mt(mode.id)}
                                  </span>
                                  <div className="flex items-center gap-3">
                                     <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{md(mode.id)}</span>
                                  </div>
                               </div>
                               {taskMode === '姿态估计' && (
                                 <>
                                   <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
                                   <span className="text-xs font-black text-indigo-400 ml-2 shrink-0 max-w-28 truncate">
-                                    {poseMethodOptions.find(opt => opt.id === selectedPoseMethod)?.name || '图像相似性姿态估计'}
+                                    {t('monitor.poseMethods.ImageSimilarity.name')}
                                   </span>
                                 </>
                               )}
@@ -2143,16 +2235,16 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                 className="w-full p-6 rounded-[2.25rem] border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
                               >
                                 <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-4 min-w-0">
                                     <Scan size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择姿态估计方法</span>
+                                    <span className="text-base font-black uppercase tracking-widest">{t('monitor.selectors.poseMethod')}</span>
                                   </div>
                                   <button
                                     onClick={handlePoseMethodQuit}
                                     className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
                                   >
                                     <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
+                                    <span className="text-xs font-bold uppercase">{t('monitor.actions.close')}</span>
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-1 gap-4">
@@ -2160,15 +2252,15 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                                     <button
                                       key={opt.id}
                                       onClick={() => handlePoseMethodSelect(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
+                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between gap-4 min-w-0"
                                     >
                                       <div className="flex items-center gap-4 min-w-0">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400 shrink-0">
+                                        <div className="w-10 shrink-0 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400 shrink-0">
                                           <Scan size={20} />
                                         </div>
                                         <div className="min-w-0">
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1 leading-relaxed">{opt.desc}</span>
+                                          <span className="text-sm font-black text-white block truncate">{t(`monitor.optionNames.${opt.id}`)}</span>
+                                          <span className="text-xs text-slate-400 block mt-1 leading-relaxed line-clamp-2 break-words">{t(`monitor.optionDescriptions.${opt.id}`)}</span>
                                         </div>
                                       </div>
                                       {selectedPoseMethod === opt.id && (
@@ -2196,12 +2288,12 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             </div>
                             <div className="text-left flex-1 min-w-0">
                                <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                 {mode.id}
+                                 {mt(mode.id)}
                                </span>
                                <div className="flex items-center gap-3">
                                   <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
                                   <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{mode.label}</span>
+                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter truncate">{md(mode.id)}</span>
                                </div>
                             </div>
                             {taskMode === mode.id && <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />}
@@ -2241,11 +2333,11 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     <img 
                       src={res.img} 
                       className="w-full h-full object-cover" 
-                      alt={res.mode} 
+                      alt={mt(res.mode)} 
                     />
                     <div className="absolute top-10 left-10 flex flex-col gap-4">
                       <div className="bg-black/40 backdrop-blur-3xl border border-white/20 p-6 rounded-[2.5rem] text-white">
-                        <h4 className="text-2xl font-black uppercase italic tracking-tighter mb-2">{res.mode}</h4>
+                        <h4 className="text-2xl font-black uppercase italic tracking-tighter mb-2">{mt(res.mode)}</h4>
                         <div className="flex items-center gap-4 opacity-60">
                           <span className="text-xs font-black uppercase tracking-widest">{res.time}</span>
                           <div className="w-1 h-1 rounded-full bg-white" />
@@ -2283,14 +2375,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
               className="relative w-full max-w-6xl flex flex-col gap-6"
             >
               {/* 顶部标题栏 */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
+              <div className="flex items-center justify-between gap-4 min-w-0">
+                <div className="flex items-center gap-4 min-w-0">
                   <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-xl shadow-amber-200">
                     <MousePointerClick size={24} />
                   </div>
-                  <div>
-                    <h3 className="text-xl font-black text-white tracking-tighter uppercase italic">手动选择目标</h3>
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Manual_Target_Selection</p>
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-black text-white tracking-tighter uppercase italic truncate max-w-[320px]">{t('monitor.manualSelection.title')}</h3>
+                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest truncate max-w-[320px]">Manual_Target_Selection</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -2302,18 +2394,18 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                     }`}
                   >
                     <AlertCircle size={14} />
-                    <span className="text-xs font-black uppercase">调试信息</span>
+                    <span className="text-xs font-black uppercase truncate">{t('monitor.manualSelection.debugInfo')}</span>
                   </button>
                   <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30">
                     <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs font-black text-emerald-400 uppercase">检测完成 · 请点击选择目标</span>
+                    <span className="text-xs font-black text-emerald-400 uppercase truncate">{t('monitor.manualSelection.detectedHint')}</span>
                   </div>
                   <button
                     onClick={handleCancelManualSelect}
                     className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-400 hover:bg-rose-500/30 transition-all"
                   >
                     <X size={16} />
-                    <span className="text-xs font-black uppercase">取消</span>
+                    <span className="text-xs font-black uppercase truncate">{t('monitor.actions.cancel')}</span>
                   </button>
                 </div>
 
@@ -2321,17 +2413,17 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 {showDebugPanel && debugInfo && isWaitingManualSelect && (
                   <div className="w-full p-4 rounded-2xl bg-slate-900/95 border border-white/10 overflow-auto max-h-[200px]">
                     <div className="text-xs font-black text-emerald-400 mb-2 uppercase tracking-widest">
-                      调试信息 ({debugInfo.timestamp})
+                      {t('monitor.manualSelection.debugInfo')} ({debugInfo.timestamp})
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <div className="text-xs font-black text-slate-400 uppercase mb-1">检测到的目标数据:</div>
+                        <div className="text-xs font-black text-slate-400 uppercase mb-1">{t('monitor.manualSelection.detectedData')}</div>
                         <pre className="text-xs text-amber-300 font-mono whitespace-pre-wrap break-all">
                           {JSON.stringify(debugInfo.sentData, null, 2)}
                         </pre>
                       </div>
                       <div>
-                        <div className="text-xs font-black text-slate-400 uppercase mb-1">后端返回数据:</div>
+                        <div className="text-xs font-black text-slate-400 uppercase mb-1">{t('monitor.manualSelection.backendData')}</div>
                         <pre className="text-xs text-cyan-300 font-mono whitespace-pre-wrap break-all">
                           {JSON.stringify(debugInfo.receivedData, null, 2)}
                         </pre>
@@ -2354,7 +2446,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       ref={imageRef}
                       src={manualDetectImage}
                       className="w-full h-full object-contain"
-                      alt="检测结果"
+                      alt={t('monitor.manualSelection.resultImageAlt')}
                       crossOrigin="anonymous"
                     />
                   )}
@@ -2412,7 +2504,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             fontWeight={900}
                             fontFamily="monospace"
                           >
-                            #{idx + 1} {det.label || 'Unknown'}
+                            #{idx + 1} {det.label || t('monitor.manualSelection.unknown')}
                           </text>
                         </g>
                       );
@@ -2423,7 +2515,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                   <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl bg-black/60 backdrop-blur-3xl border border-white/10 text-white">
                     <div className="flex items-center gap-3">
                       <MousePointerClick size={16} className="text-amber-400 animate-bounce" />
-                      <span className="text-xs font-black uppercase tracking-widest">点击检测框选择目标</span>
+                      <span className="text-xs font-black uppercase tracking-widest">{t('monitor.manualSelection.clickBoxHint')}</span>
                     </div>
                   </div>
                 </div>
@@ -2432,7 +2524,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 <div className="w-[280px] shrink-0 flex flex-col gap-3 overflow-y-auto custom-scrollbar-dark">
                   <div className="px-2 mb-2">
                     <span className="text-xs font-black text-slate-400 uppercase tracking-widest">
-                      检测到的目标 ({manualDetections.length})
+                      {t('monitor.manualSelection.detectedTargets', { count: manualDetections.length })}
                     </span>
                   </div>
                   {manualDetections.map((det, idx) => (
@@ -2462,10 +2554,10 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           <span className={`text-sm font-black block truncate ${
                             hoveredDetection === idx ? 'text-amber-300' : 'text-white'
                           }`}>
-                            {det.label || `目标 #${idx + 1}`}
+                            {det.label || t('monitor.manualSelection.targetNumber', { number: idx + 1 })}
                           </span>
-                          <span className="text-xs text-slate-500 block mt-0.5">
-                            置信度: {det.confidence ? `${(det.confidence * 100).toFixed(1)}%` : 'N/A'}
+                          <span className="text-xs text-slate-500 block mt-0.5 truncate">
+                            {t('monitor.metrics.confidence')}: {det.confidence ? `${(det.confidence * 100).toFixed(1)}%` : 'N/A'}
                           </span>
                         </div>
                         <MousePointerClick size={14} className={
