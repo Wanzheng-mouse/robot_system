@@ -783,16 +783,28 @@ export const getAllResults = () => {
 /**
  * 获取某日算法历史结果（兼容 /api/results?date=YYYY-MM-DD）
  */
-export const getResultsByDate = (date) => {
+export const getResultsByDate = (date, options = {}) => {
   return new Promise((resolve, reject) => {
     const day = date || getBeijingTimestamp().slice(0, 10);
+    // 溯源时间下拉只需要轻量记录；选中某次运行后再按需加载 base64 图片详情。
+    const includeImages = options.includeImages !== false;
+    const runStartedAt = typeof options.runStartedAt === 'string' ? options.runStartedAt.trim() : '';
+    const values = [day];
+    const runFilter = runStartedAt
+      ? `AND (event_data LIKE ? OR timestamp = ?)`
+      : '';
+
+    if (runStartedAt) {
+      values.push(`%"run_started_at":"${runStartedAt}"%`, runStartedAt);
+    }
+
     const sql = `
       SELECT
         id,
         algo_mode   as mode,
         algo_result as result,
         algo_metric as metric,
-        algo_image  as img,
+        ${includeImages ? 'algo_image' : 'NULL'} as img,
         timestamp,
         event_data
       FROM system_logs
@@ -800,9 +812,10 @@ export const getResultsByDate = (date) => {
         AND algo_mode IS NOT NULL
         AND algo_mode != ''
         AND ts_day = ?
+        ${runFilter}
       ORDER BY timestamp DESC
     `;
-    db.all(sql, [day], (err, rows) => {
+    db.all(sql, values, (err, rows) => {
       if (err) reject(err);
       else {
         const parsedRows = rows.map((row) => {
@@ -814,9 +827,13 @@ export const getResultsByDate = (date) => {
           }
 
           const { event_data, ...rest } = row;
+          const testResultImage = eventData.test_result_image || rest.img || null;
           return {
             ...rest,
-            run_started_at: eventData.run_started_at || null
+            run_started_at: eventData.run_started_at || null,
+            test_result: eventData.test_result || eventData.algo_result || rest.result || null,
+            test_result_image: includeImages ? testResultImage : null,
+            test_image_url: eventData.test_image_url || '/api/test-image'
           };
         });
         resolve(parsedRows);

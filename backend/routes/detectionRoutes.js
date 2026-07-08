@@ -485,6 +485,8 @@ router.post('/select', async (req, res) => {
         120000 // CPU 推理较慢，超时设为 120 秒
       )
 
+      console.log('前置检测结果:', detectResult)
+      console.log('Bonjours comment vas tu:')
       if (!detectResult.success) {
         throw new Error('前置检测失败')
       }
