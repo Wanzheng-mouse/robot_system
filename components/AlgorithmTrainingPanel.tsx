@@ -13,6 +13,7 @@ import {
   TrainingSession, TrainedModel, TrainingBatch,
   TrainingImageList, TrainingProgress
 } from '../hooks/useTrainingLogic';
+import { useTranslation } from 'react-i18next';
 
 interface AlgorithmTrainingPanelProps {
   userName: string;
@@ -72,6 +73,7 @@ interface AlgorithmTrainingPanelProps {
 
 // JSON 文件预览组件
 const JsonPreview: React.FC<{ url: string }> = ({ url }) => {
+  const { t } = useTranslation();
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -79,8 +81,8 @@ const JsonPreview: React.FC<{ url: string }> = ({ url }) => {
     fetch(url)
       .then(r => r.text())
       .then(text => { setContent(text); setLoading(false); })
-      .catch(() => { setContent('加载失败'); setLoading(false); });
-  }, [url]);
+      .catch(() => { setContent(t('algorithm.jsonPreview.loadFailed')); setLoading(false); });
+  }, [url, t]);
 
   return (
     <motion.div
@@ -136,6 +138,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   visualizationImages, fetchTrainingVisualizations, getVisualizationImageUrl,
   onRefreshModels
 }) => {
+  const { t } = useTranslation();
   const [sessionPage, setSessionPage] = useState(1);
   const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [activeRightTab, setActiveRightTab] = useState<'history' | 'models'>('history');
@@ -274,7 +277,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   // 加载外部权重文件
   const handleLoadWeights = async () => {
     if (!loadFilePath.trim()) {
-      setLoadError('请输入权重文件路径');
+      setLoadError(t('algorithm.loadWeights.pathRequired'));
       return;
     }
     setLoadError(null);
@@ -294,7 +297,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
       });
       const json = await res.json();
       if (json.success) {
-        setLoadSuccess('权重加载成功，已添加到已训练模型列表');
+        setLoadSuccess(t('algorithm.loadWeights.success'));
         await fetchTrainedModels();
         setTimeout(() => {
           setShowLoadModal(false);
@@ -305,10 +308,10 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           setLoadSuccess(null);
         }, 1500);
       } else {
-        setLoadError(json.error || '加载失败');
+        setLoadError(json.error || t('algorithm.loadWeights.failed'));
       }
     } catch {
-      setLoadError('加载失败，请检查后端服务');
+      setLoadError(t('algorithm.loadWeights.backendError'));
     } finally {
       setIsLoadingWeights(false);
     }
@@ -342,10 +345,10 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
         {/* 统计卡片 */}
         <div className="grid grid-cols-4 gap-1.5 shrink-0">
           {[
-            { label: '数据批次', value: imageList.batches.length, icon: FolderOpen, color: 'text-indigo-600 bg-indigo-50' },
-            { label: '图片总数', value: imageList.total, icon: Image, color: 'text-blue-600 bg-blue-50' },
-            { label: '标注文件', value: totalAnnotations, icon: FileJson, color: 'text-violet-600 bg-violet-50' },
-            { label: '训练会话', value: sessionStats.total, icon: Brain, color: 'text-emerald-600 bg-emerald-50' }
+            { label: t('algorithm.stats.dataBatches'), value: imageList.batches.length, icon: FolderOpen, color: 'text-indigo-600 bg-indigo-50' },
+            { label: t('algorithm.stats.totalImages'), value: imageList.total, icon: Image, color: 'text-blue-600 bg-blue-50' },
+            { label: t('algorithm.stats.annotations'), value: totalAnnotations, icon: FileJson, color: 'text-violet-600 bg-violet-50' },
+            { label: t('algorithm.stats.trainingSessions'), value: sessionStats.total, icon: Brain, color: 'text-emerald-600 bg-emerald-50' }
           ].map((s, i) => (
             <div key={i} className="bg-white rounded-lg border border-slate-100 p-2 flex items-center gap-1.5 shadow-sm">
               <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${s.color}`}><s.icon size={13} /></div>
@@ -363,7 +366,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             </div>
             {isUploadingImages ? (
               <>
-                <p className="text-[11px] font-semibold text-slate-700 mb-0.5">正在上传图片...</p>
+                <p className="text-[11px] font-semibold text-slate-700 mb-0.5">{t('algorithm.upload.uploadingImages')}</p>
                 <p className="text-[9px] text-slate-400 mb-1.5">{uploadProgress}%</p>
                 <div className="w-32 h-1.5 bg-slate-200 rounded-full overflow-hidden mb-1.5">
                   <motion.div
@@ -373,18 +376,18 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                     transition={{ duration: 0.3 }}
                   />
                 </div>
-                <p className="text-[9px] text-slate-400">{uploadTotal} 个文件</p>
+                <p className="text-[9px] text-slate-400">{uploadTotal} {t('algorithm.upload.files')}</p>
               </>
             ) : (
               <>
-                <p className="text-[11px] font-semibold text-slate-600 mb-0.5">拖放图片上传</p>
-                <p className="text-[9px] text-slate-400 mb-1.5">JPG、PNG、BMP、WebP</p>
+                <p className="text-[11px] font-semibold text-slate-600 mb-0.5">{t('algorithm.upload.dragDrop')}</p>
+                <p className="text-[9px] text-slate-400 mb-1.5">{t('algorithm.upload.supportedFormats')}</p>
                 <div className="flex gap-1.5">
                   <button onClick={() => imageInputRef.current?.click()} disabled={isLoadingImages} className="px-2.5 py-1 bg-indigo-600 text-white text-[9px] font-semibold rounded-md hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1">
-                    <Upload size={9} />选择图片
+                    <Upload size={9} />{t('algorithm.upload.selectImages')}
                   </button>
                   <button onClick={fetchImages} disabled={isLoadingImages} className="px-2.5 py-1 bg-white border border-slate-200 text-slate-600 text-[9px] font-semibold rounded-md hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1">
-                    <RefreshCw size={9} className={isLoadingImages ? 'animate-spin' : ''} />刷新
+                    <RefreshCw size={9} className={isLoadingImages ? 'animate-spin' : ''} />{t('algorithm.upload.refresh')}
                   </button>
                 </div>
               </>
@@ -408,12 +411,12 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
             <div className="flex items-center gap-1.5">
               <Layers size={12} className="text-slate-400" />
-              <span className="text-[11px] font-semibold text-slate-700">数据批次</span>
+              <span className="text-[11px] font-semibold text-slate-700">{t('algorithm.dataBatches.title')}</span>
               <span className="text-[9px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{imageList.batches.length}</span>
             </div>
             {imageList.total > 0 && !isTraining && (
               <button onClick={() => setShowClearConfirm(true)} className="text-[9px] text-red-500 hover:text-red-700 flex items-center gap-0.5">
-                <Trash2 size={9} />清空全部
+                <Trash2 size={9} />{t('algorithm.dataBatches.clearAll')}
               </button>
             )}
           </div>
@@ -424,8 +427,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           ) : imageList.batches.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-center px-3">
               <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Image size={16} className="text-slate-300" /></div>
-              <p className="text-[11px] font-medium text-slate-500 mb-0.5">暂无训练数据</p>
-              <p className="text-[9px] text-slate-400">上传图片和标注文件以开始训练</p>
+              <p className="text-[11px] font-medium text-slate-500 mb-0.5">{t('algorithm.dataBatches.noData')}</p>
+              <p className="text-[9px] text-slate-400">{t('algorithm.dataBatches.noDataHint')}</p>
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -444,16 +447,16 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                         <span className="text-[12px] font-bold text-slate-700 truncate">{batch.folder}</span>
                         {complete ? (
                           <span className="flex items-center gap-0.5 text-[8px] text-green-600 font-bold bg-green-50 px-1 py-0.5 rounded-full shrink-0">
-                            <CheckCircle2 size={7} />完整
+                            <CheckCircle2 size={7} />{t('algorithm.dataBatches.complete')}
                           </span>
                         ) : batch.totalAnnotations > 0 ? (
                           <span className="flex items-center gap-0.5 text-[8px] text-amber-600 font-bold bg-amber-50 px-1 py-0.5 rounded-full shrink-0">
-                            <AlertCircle size={7} />不完整
+                            <AlertCircle size={7} />{t('algorithm.dataBatches.incomplete')}
                           </span>
                         ) : null}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[9px] text-slate-400">{batch.totalImages} 图 · {batch.totalAnnotations} 标</span>
+                        <span className="text-[9px] text-slate-400">{batch.totalImages} {t('algorithm.dataBatches.images')} · {batch.totalAnnotations} {t('algorithm.dataBatches.annotations')}</span>
                         {!isTraining && (
                           <button onClick={() => handleDeleteBatch(batch.folder)} className="p-0.5 text-slate-300 hover:text-red-500 transition-colors">
                             <Trash2 size={10} />
@@ -490,11 +493,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                             onClick={() => annotationInputRefs.current[batch.folder]?.click()}
                             className="text-[9px] text-indigo-500 hover:text-indigo-700 font-medium flex items-center gap-0.5 border border-indigo-200 px-1.5 py-0.5 rounded-md hover:bg-indigo-50 transition-colors"
                           >
-                            <Upload size={9} />上传标注 JSON
+                            <Upload size={9} />{t('algorithm.dataBatches.uploadAnnotations')}
                           </button>
                         )}
                         {(!annotationLoading || annotationTargetFolder !== batch.folder) && (
-                          <span className="text-[9px] text-slate-400">{batch.totalImages - batch.totalAnnotations} 张待标注</span>
+                          <span className="text-[9px] text-slate-400">{batch.totalImages - batch.totalAnnotations} {t('algorithm.dataBatches.pendingAnnotations')}</span>
                         )}
                       </div>
                     )}
@@ -502,7 +505,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                     {/* 图片 + 标注文件横向滚动列表 */}
                     <div className="flex gap-2 overflow-x-auto pb-0.5">
                       {allFiles.length === 0 ? (
-                        <span className="text-[10px] text-slate-300 italic">暂无文件</span>
+                        <span className="text-[10px] text-slate-300 italic">{t('algorithm.dataBatches.noFiles')}</span>
                       ) : (
                         allFiles.map((file, i) =>
                           file.type === 'image' ? (
@@ -547,12 +550,12 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 className="bg-white rounded-2xl shadow-xl p-6 w-72" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center gap-3 mb-3">
                   <div className="w-9 h-9 rounded-full bg-red-100 flex items-center justify-center"><AlertCircle size={18} className="text-red-500" /></div>
-                  <div><h3 className="font-bold text-slate-800 text-sm">确认清空所有数据？</h3><p className="text-[10px] text-slate-400">此操作不可恢复</p></div>
+                  <div><h3 className="font-bold text-slate-800 text-sm">{t('algorithm.clearConfirm.title')}</h3><p className="text-[10px] text-slate-400">{t('algorithm.clearConfirm.irreversible')}</p></div>
                 </div>
                 <div className="flex gap-2 justify-end mt-4">
-                  <button onClick={() => setShowClearConfirm(false)} className="px-3 py-1.5 text-xs text-slate-500 border border-slate-200 rounded-lg hover:bg-slate-50">取消</button>
+                  <button onClick={() => setShowClearConfirm(false)} className="px-3 py-1.5 text-xs text-slate-500 border border-slate-200 rounded-lg hover:bg-slate-50">{t('algorithm.clearConfirm.cancel')}</button>
                   <button onClick={async () => { await clearAllImages(); setShowClearConfirm(false); }}
-                    className="px-3 py-1.5 text-xs text-white bg-red-500 rounded-lg hover:bg-red-600 font-semibold">确认清空</button>
+                    className="px-3 py-1.5 text-xs text-white bg-red-500 rounded-lg hover:bg-red-600 font-semibold">{t('algorithm.clearConfirm.confirm')}</button>
                 </div>
               </motion.div>
             </motion.div>
@@ -566,16 +569,16 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
         <div className="bg-white rounded-lg border border-slate-100 shadow-sm p-3 shrink-0">
           <div className="flex items-center gap-1.5 mb-2.5">
             <Target size={13} className="text-indigo-500" />
-            <h3 className="font-bold text-slate-800 text-[11px]">训练参数</h3>
+            <h3 className="font-bold text-slate-800 text-[11px]">{t('algorithm.trainingParams.title')}</h3>
           </div>
           <div className="grid grid-cols-2 gap-3 mb-3">
             <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">Epoch 数量</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">{t('algorithm.trainingParams.epochs')}</label>
               <div className="flex items-center gap-1">
                 <input type="number" value={epochs} onChange={e => setEpochs(Math.max(1, parseInt(e.target.value) || 1))}
                   min={1} max={1000} disabled={isTraining}
                   className="flex-1 px-2 py-1.5 text-[11px] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400" />
-                <span className="text-[9px] text-slate-400 w-6">轮</span>
+                <span className="text-[9px] text-slate-400 w-6">{t('algorithm.trainingParams.epochsUnit')}</span>
               </div>
               <div className="flex gap-1 mt-1">
                 {[10, 50, 100, 200].map(v => (
@@ -586,12 +589,12 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">Batch Size</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">{t('algorithm.trainingParams.batchSize')}</label>
               <div className="flex items-center gap-1">
                 <input type="number" value={batchSize} onChange={e => setBatchSize(Math.max(1, parseInt(e.target.value) || 1))}
                   min={1} max={128} disabled={isTraining}
                   className="flex-1 px-2 py-1.5 text-[11px] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400" />
-                <span className="text-[9px] text-slate-400 w-6">张/批</span>
+                <span className="text-[9px] text-slate-400 w-6">{t('algorithm.trainingParams.batchSizeUnit')}</span>
               </div>
               <div className="flex gap-1 mt-1">
                 {[4, 8, 16, 32].map(v => (
@@ -603,7 +606,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             </div>
             {/* 模型选择 */}
             <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">模型</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-1">{t('algorithm.trainingParams.model')}</label>
               <select
                 value={model}
                 onChange={e => setModel(e.target.value as 'XNet' | 'YOLO11-OBB' | 'YOLO11')}
@@ -615,23 +618,23 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               </select>
               {model === 'YOLO11' && (
                 <p className="text-[9px] text-amber-500 mt-1 flex items-center gap-0.5">
-                  <AlertCircle size={9} />HBB模型，仅支持矩形标注（2点）
+                  <AlertCircle size={9} />{t('algorithm.trainingParams.yoloHbbWarning')}
                 </p>
               )}
             </div>
           </div>
           <div className="grid grid-cols-3 gap-1.5 mb-3">
             <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[9px] text-slate-400">训练集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.floor(imageList.total * 0.8)}张</div>
+              <div className="text-[9px] text-slate-400">{t('algorithm.trainingParams.trainSet')}</div>
+              <div className="text-[11px] font-bold text-slate-700">~{Math.floor(imageList.total * 0.8)}{t('algorithm.trainingParams.imagesUnit')}</div>
             </div>
             <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[9px] text-slate-400">验证集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.floor(imageList.total * 0.1)}张</div>
+              <div className="text-[9px] text-slate-400">{t('algorithm.trainingParams.valSet')}</div>
+              <div className="text-[11px] font-bold text-slate-700">~{Math.floor(imageList.total * 0.1)}{t('algorithm.trainingParams.imagesUnit')}</div>
             </div>
             <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[9px] text-slate-400">测试集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.ceil(imageList.total * 0.1)}张</div>
+              <div className="text-[9px] text-slate-400">{t('algorithm.trainingParams.testSet')}</div>
+              <div className="text-[11px] font-bold text-slate-700">~{Math.ceil(imageList.total * 0.1)}{t('algorithm.trainingParams.imagesUnit')}</div>
             </div>
           </div>
           <button onClick={isTraining ? stopTraining : handleStartTraining} disabled={!canTrain && !isTraining}
@@ -639,11 +642,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               isTraining ? 'bg-red-500 hover:bg-red-600 text-white' :
               canTrain ? 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white' :
               'bg-slate-100 text-slate-400 cursor-not-allowed'}`}>
-            {isTraining ? <><Square size={11} />停止训练</> : <><Play size={11} />开始训练</>}
+            {isTraining ? <><Square size={11} />{t('algorithm.trainingParams.stopTraining')}</> : <><Play size={11} />{t('algorithm.trainingParams.startTraining')}</>}
           </button>
           {!canTrain && !isTraining && (
             <p className="text-[9px] text-center text-amber-500 mt-1 flex items-center justify-center gap-0.5">
-              <AlertCircle size={9} />请先上传训练图片和标注文件
+              <AlertCircle size={9} />{t('algorithm.trainingParams.needData')}
             </p>
           )}
         </div>
@@ -653,25 +656,25 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100">
             <div className="flex items-center gap-1.5">
               <Activity size={12} className={isTraining ? 'text-blue-500 animate-pulse' : 'text-slate-400'} />
-              <span className="text-[11px] font-semibold text-slate-700">训练进度</span>
+              <span className="text-[11px] font-semibold text-slate-700">{t('algorithm.trainingProgress.title')}</span>
             </div>
             {isTraining && (
-              <div className="flex items-center gap-0.5"><div className="w-1 h-1 rounded-full bg-blue-500 animate-pulse" /><span className="text-[9px] text-blue-500 font-semibold">实时同步</span></div>
+              <div className="flex items-center gap-0.5"><div className="w-1 h-1 rounded-full bg-blue-500 animate-pulse" /><span className="text-[9px] text-blue-500 font-semibold">{t('algorithm.trainingProgress.realtimeSync')}</span></div>
             )}
           </div>
 
           {!trainingProgress ? (
             <div className="flex flex-col items-center justify-center flex-1 py-8 text-center px-3">
               <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-2"><Zap size={20} className="text-slate-300" /></div>
-              <p className="text-[11px] font-semibold text-slate-500">等待开始训练</p>
-              <p className="text-[9px] text-slate-400 mt-1">配置参数并点击"开始训练"</p>
+              <p className="text-[11px] font-semibold text-slate-500">{t('algorithm.trainingProgress.waiting')}</p>
+              <p className="text-[9px] text-slate-400 mt-1">{t('algorithm.trainingProgress.waitingHint')}</p>
             </div>
           ) : (
             <div className="flex flex-col flex-1 min-h-0 p-3 overflow-y-auto">
               {/* 总进度 */}
               <div className="mb-2.5">
                 <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[9px] font-semibold text-slate-600">总进度</span>
+                  <span className="text-[9px] font-semibold text-slate-600">{t('algorithm.trainingProgress.totalProgress')}</span>
                   <span className="text-[11px] font-bold text-indigo-600">{getOverallProgress(trainingProgress).toFixed(1)}%</span>
                 </div>
                 <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -706,15 +709,15 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {(trainingProgress.phase === 'training' || trainingProgress.val_map != null || trainingProgress.current_loss != null) && (
                 <div className="grid grid-cols-3 gap-1.5 mb-2.5">
                   <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">Epoch</div>
+                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">{t('algorithm.trainingProgress.epoch')}</div>
                     <div className="text-[11px] font-black text-slate-700">{trainingProgress.current_epoch}<span className="text-[8px] font-normal text-slate-400">/{trainingProgress.total_epochs}</span></div>
                   </div>
                   <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">Loss</div>
+                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">{t('algorithm.trainingProgress.loss')}</div>
                     <div className="text-[11px] font-black text-slate-700">{trainingProgress.current_loss != null ? trainingProgress.current_loss.toFixed(4) : '--'}</div>
                   </div>
                   <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">mAP@0.5</div>
+                    <div className="text-[8px] text-slate-400 font-bold uppercase mb-0.5">{t('algorithm.trainingProgress.map')}</div>
                     <div className="text-[11px] font-black text-slate-700">{trainingProgress.val_map != null ? (trainingProgress.val_map * 100).toFixed(2) + '%' : '--'}</div>
                   </div>
                 </div>
@@ -724,7 +727,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {(trainingProgress.phase === 'training' || trainingProgress.status === 'completed' || trainingProgress.status === 'failed') && (
                 <div className="mb-2.5">
                   <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-[8px] text-slate-500">Epoch 进度</span>
+                    <span className="text-[8px] text-slate-500">{t('algorithm.trainingProgress.epochProgress')}</span>
                     <span className="text-[8px] font-semibold text-indigo-600">{trainingProgress.progress_percent.toFixed(1)}%</span>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-0.75">
@@ -747,7 +750,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {trainingProgress.best_weights && (
                 <div className="mt-1.5 flex items-start gap-0.5">
                   <TrendingUp size={8} className="text-green-500 mt-0.5 shrink-0" />
-                  <div><div className="text-[8px] text-green-600 font-bold uppercase">最佳权重</div>
+                  <div><div className="text-[8px] text-green-600 font-bold uppercase">{t('algorithm.trainingProgress.bestWeights')}</div>
                     <div className="text-[8px] text-green-700 font-mono truncate max-w-[220px]">{trainingProgress.best_weights}</div>
                   </div>
                 </div>
@@ -755,7 +758,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
 
               {lastTrainingResult && (
                 <div className="mt-1.5 flex items-center gap-0.5 text-[8px] text-slate-400">
-                  <Clock size={8} />PID: {lastTrainingResult.pid} · {lastTrainingResult.stats?.total_images}张图
+                  <Clock size={8} />PID: {lastTrainingResult.pid} · {lastTrainingResult.stats?.total_images}{t('algorithm.trainingProgress.images')}
                 </div>
               )}
 
@@ -765,7 +768,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   <div className="flex items-center justify-between mb-1.5">
                     <div className="flex items-center gap-1">
                       <Image size={10} className="text-indigo-400" />
-                      <span className="text-[9px] font-bold text-slate-600">实时可视化</span>
+                      <span className="text-[9px] font-bold text-slate-600">{t('algorithm.trainingProgress.realtimeVisualization')}</span>
                     </div>
                     <div className="flex items-center gap-0.5">
                       {(['train_batch', 'val_result', 'predict_result'] as const).map(type => (
@@ -776,7 +779,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                               ? 'bg-indigo-600 text-white'
                               : 'text-slate-400 hover:bg-slate-100'
                           }`}>
-                          {type === 'train_batch' ? '训练批' : type === 'val_result' ? '验证结果' : '预测结果'}
+                          {type === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : type === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')}
                           {visualizationImages[type]?.length > 1 && (
                             <span className="ml-0.5 text-[6px] opacity-70">({visualizationImages[type].length})</span>
                           )}
@@ -798,7 +801,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                           onClick={() => setPreviewImage({
                             src: getVisualizationImageUrl(lastTrainingResult.session_id, activeVisType, activeVisIndex, imageRefreshKey),
                             folder: 'training',
-                            name: `${activeVisType === 'train_batch' ? '训练批' : activeVisType === 'val_result' ? '验证结果' : '预测结果'} ${activeVisIndex + 1}/${visualizationImages[activeVisType].length}`,
+                            name: `${activeVisType === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : activeVisType === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')} ${activeVisIndex + 1}/${visualizationImages[activeVisType].length}`,
                             visType: activeVisType,
                             index: activeVisIndex
                           })}
@@ -822,7 +825,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                           <button
                             onClick={() => setImageRefreshKey(k => k + 1)}
                             className="p-0.5 bg-white/70 hover:bg-white rounded shadow text-slate-500 transition-colors"
-                            title="刷新图片">
+                            title={t('algorithm.trainingProgress.refreshImage')}>
                             <RefreshCw size={8} />
                           </button>
                         </div>
@@ -830,7 +833,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                     ) : (
                       <div className="flex flex-col items-center justify-center h-full text-center">
                         <Loader2 size={16} className="animate-spin text-slate-300 mb-1" />
-                        <span className="text-[8px] text-slate-400">正在生成{activeVisType === 'train_batch' ? '训练批' : activeVisType === 'val_result' ? '验证结果' : '预测结果'}图像...</span>
+                        <span className="text-[8px] text-slate-400">{t('algorithm.trainingProgress.generatingImage')}</span>
                       </div>
                     )}
                   </div>
@@ -840,7 +843,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {(trainingProgress.status === 'completed' || trainingProgress.status === 'failed') && (
                 <button onClick={resetTraining}
                   className="mt-2 w-full py-1 text-[9px] font-semibold text-indigo-600 border border-indigo-200 rounded-md hover:bg-indigo-50 flex items-center justify-center gap-0.5">
-                  <RefreshCw size={9} />新一轮训练
+                  <RefreshCw size={9} />{t('algorithm.trainingProgress.newTraining')}
                 </button>
               )}
             </div>
@@ -852,8 +855,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
       <div className="flex flex-col w-[32%] min-w-0 h-full overflow-hidden">
         {/* 右栏 Tab 切换 */}
         <div className="flex gap-1 bg-white rounded-lg border border-slate-100 shadow-sm p-0.5 mb-2.5 shrink-0">
-          {[{ key: 'history', label: '训练历史', icon: Clock },
-            { key: 'models', label: '已训练模型', icon: Brain }].map(tab => (
+          {[{ key: 'history', label: t('algorithm.rightPanel.history'), icon: Clock },
+            { key: 'models', label: t('algorithm.rightPanel.models'), icon: Brain }].map(tab => (
             <button key={tab.key} onClick={() => setActiveRightTab(tab.key as 'history' | 'models')}
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md text-[9px] font-bold transition-all ${
                 activeRightTab === tab.key ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
@@ -870,7 +873,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Clock size={12} className="text-slate-400" />
-                  <span className="text-[11px] font-semibold text-slate-700">训练记录</span>
+                  <span className="text-[11px] font-semibold text-slate-700">{t('algorithm.history.title')}</span>
                   <span className="text-[9px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{sessionTotal}</span>
                 </div>
                 <button onClick={() => { fetchSessions(sessionPage); fetchSessionStats(); }}
@@ -882,11 +885,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {/* 统计栏 */}
               <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-slate-50 bg-slate-50/50 shrink-0 overflow-x-auto">
                 {[
-                  { label: '总计', value: sessionStats.total, color: 'text-slate-700' },
-                  { label: '准备', value: sessionStats.preparing, color: 'text-slate-500' },
-                  { label: '训练', value: sessionStats.running, color: 'text-blue-600' },
-                  { label: '完成', value: sessionStats.completed, color: 'text-emerald-600' },
-                  { label: '失败', value: sessionStats.failed, color: 'text-rose-600' },
+                  { label: t('algorithm.history.total'), value: sessionStats.total, color: 'text-slate-700' },
+                  { label: t('algorithm.history.preparing'), value: sessionStats.preparing, color: 'text-slate-500' },
+                  { label: t('algorithm.history.training'), value: sessionStats.running, color: 'text-blue-600' },
+                  { label: t('algorithm.history.completed'), value: sessionStats.completed, color: 'text-emerald-600' },
+                  { label: t('algorithm.history.failed'), value: sessionStats.failed, color: 'text-rose-600' },
                 ].map(s => (
                   <div key={s.label} className="flex items-center gap-0.5 shrink-0">
                     <span className="text-[8px] text-slate-400">{s.label}</span>
@@ -897,12 +900,12 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
 
               <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-50">
                 {isLoadingSessions ? (
-                  <div className="flex items-center justify-center py-8 gap-1.5"><Loader2 size={16} className="animate-spin text-slate-300" /><span className="text-[11px] text-slate-400">加载中...</span></div>
+                  <div className="flex items-center justify-center py-8 gap-1.5"><Loader2 size={16} className="animate-spin text-slate-300" /><span className="text-[11px] text-slate-400">{t('algorithm.history.loading')}</span></div>
                 ) : sessions.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-10 text-center">
                     <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Clock size={18} className="text-slate-300" /></div>
-                    <p className="text-[11px] font-medium text-slate-500">暂无训练记录</p>
-                    <p className="text-[9px] text-slate-400 mt-1">完成训练后将显示在这里</p>
+                    <p className="text-[11px] font-medium text-slate-500">{t('algorithm.history.noRecords')}</p>
+                    <p className="text-[9px] text-slate-400 mt-1">{t('algorithm.history.noRecordsHint')}</p>
                   </div>
                 ) : (
                   sessions.map((s: TrainingSession) => {
@@ -913,18 +916,18 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1 mb-0.5">
                               <Brain size={10} className="text-indigo-400 shrink-0" />
-                              <span className="text-[10px] font-bold text-slate-700 truncate">{s.model_type} 训练</span>
+                              <span className="text-[10px] font-bold text-slate-700 truncate">{s.model_type} {t('algorithm.history.trainingSuffix')}</span>
                               <span className={`px-1 py-0.5 rounded text-[8px] font-black uppercase tracking-wider shrink-0 ${statusInfo.bg}`}>{statusInfo.label}</span>
                             </div>
                             <div className="flex items-center gap-1.5 text-[8px] text-slate-400 flex-wrap">
                               <span>{s.created_at || '--'}</span>
                               <span>·</span>
-                              <span>{s.epochs}轮</span>
+                              <span>{s.epochs}{t('algorithm.history.epochsUnit')}</span>
                               <span>·</span>
                               <span>Batch{s.batch_size}</span>
                               <span>·</span>
-                              <span>{s.total_images}张图</span>
-                              {s.num_classes > 0 && <><span>·</span><span>{s.num_classes}类</span></>}
+                              <span>{s.total_images}{t('algorithm.history.imagesUnit')}</span>
+                              {s.num_classes > 0 && <><span>·</span><span>{s.num_classes}{t('algorithm.history.classesUnit')}</span></>}
                               {s.operator && <><span>·</span><span>{s.operator}</span></>}
                             </div>
                             {s.error_msg && <p className="text-[8px] text-rose-500 mt-0.5 flex items-center gap-0.5"><AlertCircle size={8} />{s.error_msg}</p>}
@@ -933,7 +936,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                             {s.val_map != null && <div className="text-[9px] font-bold text-emerald-600">mAP: {(s.val_map * 100).toFixed(1)}%</div>}
                             {s.current_loss != null && <div className="text-[8px] text-slate-400">Loss: {s.current_loss.toFixed(3)}</div>}
                             <div className="text-[8px] text-slate-400 mt-0.5">
-                              {s.completed_at ? s.completed_at : s.started_at ? `${s.started_at} 开始` : '—'}
+                              {s.completed_at ? s.completed_at : s.started_at ? `${s.started_at} ${t('algorithm.history.started')}` : '—'}
                             </div>
                           </div>
                         </div>
@@ -951,7 +954,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                         ) : s.status === 'completed' ? (
                           <div className="flex items-center gap-3 mt-1 flex-wrap">
                             <div className="flex items-center gap-1 text-[9px] text-emerald-600">
-                              <CheckCircle2 size={10} />完成
+                              <CheckCircle2 size={10} />{t('algorithm.history.completed')}
                             </div>
                             {s.best_weights && (
                               <span className="text-[9px] text-slate-400 truncate max-w-[100px] font-mono">{s.best_weights.split(/[/\\]/).pop()}</span>
@@ -959,9 +962,9 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                             <button
                               onClick={() => downloadWeights(s.id, s.best_weights?.split(/[/\\]/).pop())}
                               className="flex items-center gap-0.5 px-2 py-0.5 text-[9px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
-                              title="下载权重文件"
+                              title={t('algorithm.history.downloadWeights')}
                             >
-                              <Download size={9} />下载权重
+                              <Download size={9} />{t('algorithm.history.downloadWeights')}
                             </button>
                           </div>
                         ) : null}
@@ -974,7 +977,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               {/* 分页 */}
               {sessionTotalPages > 1 && (
                 <div className="px-3 py-2 border-t border-slate-100 flex items-center justify-between shrink-0">
-                  <span className="text-[9px] text-slate-400">第{sessionPage}/{sessionTotalPages}页，共{sessionTotal}条</span>
+                  <span className="text-[9px] text-slate-400">{t('algorithm.history.pageInfo', { page: sessionPage, totalPages: sessionTotalPages, total: sessionTotal })}</span>
                   <div className="flex items-center gap-0.5">
                     <button onClick={() => { const p = sessionPage - 1; if (p >= 1) { setSessionPage(p); fetchSessions(p); } }}
                       disabled={sessionPage <= 1}
@@ -1002,13 +1005,13 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Brain size={12} className="text-slate-400" />
-                  <span className="text-[11px] font-semibold text-slate-700">已训练模型</span>
+                  <span className="text-[11px] font-semibold text-slate-700">{t('algorithm.models.title')}</span>
                   <span className="text-[9px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{trainedModels.length}</span>
                 </div>
                 <div className="flex items-center gap-0.5">
                   <button onClick={() => setShowLoadModal(true)}
                     className="flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors">
-                    <Download size={9} />加载权重
+                    <Download size={9} />{t('algorithm.models.loadWeights')}
                   </button>
                   <button onClick={fetchTrainedModels}
                     className="p-0.5 rounded hover:bg-slate-50 transition-colors">
@@ -1021,8 +1024,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 {trainedModels.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-10 text-center">
                     <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Brain size={18} className="text-slate-300" /></div>
-                    <p className="text-[11px] font-medium text-slate-500">暂无已训练模型</p>
-                    <p className="text-[9px] text-slate-400 mt-1">训练完成后模型将显示在这里</p>
+                    <p className="text-[11px] font-medium text-slate-500">{t('algorithm.models.noModels')}</p>
+                    <p className="text-[9px] text-slate-400 mt-1">{t('algorithm.models.noModelsHint')}</p>
                   </div>
                 ) : (
                   trainedModels.map((m: TrainedModel) => (
@@ -1034,18 +1037,18 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                             <span className="text-[10px] font-bold text-slate-700 truncate">{m.model_name}</span>
                             {m.is_active === 1 ? (
                               <span className="flex items-center gap-0.5 text-[8px] text-green-600 font-bold bg-green-50 px-1 py-0.5 rounded-full shrink-0">
-                                <ShieldCheck size={7} />激活
+                                <ShieldCheck size={7} />{t('algorithm.models.active')}
                               </span>
                             ) : null}
                           </div>
                           <div className="flex items-center gap-1.5 text-[8px] text-slate-400 flex-wrap">
                             <span>{m.created_at ? new Date(m.created_at).toLocaleDateString('zh-CN') : '--'}</span>
                             <span>·</span>
-                            <span>{m.num_classes}类</span>
+                            <span>{m.num_classes}{t('algorithm.models.classesUnit')}</span>
                             <span>·</span>
-                            <span>输入 {m.input_size}px</span>
+                            <span>{t('algorithm.models.inputSize')} {m.input_size}px</span>
                             <span>·</span>
-                            <span>使用 {m.used_count} 次</span>
+                            <span>{t('algorithm.models.usedCount')} {m.used_count} {t('algorithm.models.times')}</span>
                           </div>
                           {/* 类别标签 */}
                           {m.class_names && m.class_names.length > 0 && (
@@ -1068,7 +1071,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                               }
                             }}
                               className="flex items-center gap-0.5 px-1.5 py-0.5 text-[8px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors">
-                              <ToggleRight size={9} />激活
+                              <ToggleRight size={9} />{t('algorithm.models.activate')}
                             </button>
                           )}
                           {m.is_active === 1 && (
@@ -1080,9 +1083,9 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                                 }
                               }}
                               className="flex items-center gap-0.5 px-1.5 py-0.5 text-[8px] font-bold text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors"
-                              title="取消激活"
+                              title={t('algorithm.models.deactivate')}
                             >
-                              <X size={9} />取消激活
+                              <X size={9} />{t('algorithm.models.deactivate')}
                             </button>
                           )}
                           <button
@@ -1093,11 +1096,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                               }
                             }}
                             className="flex items-center gap-0.5 px-1.5 py-0.5 text-[8px] font-bold text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors">
-                            <Download size={8} />下载
+                            <Download size={8} />{t('algorithm.models.download')}
                           </button>
                           <button onClick={() => setModelDeleteConfirm(m.id)}
                             className="flex items-center gap-0.5 px-1.5 py-0.5 text-[8px] font-bold text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors">
-                            <Trash2 size={8} />删除
+                            <Trash2 size={8} />{t('algorithm.models.delete')}
                           </button>
                         </div>
                       </div>
@@ -1118,11 +1121,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
                     className="overflow-hidden border-t border-rose-100 bg-rose-50/50 px-3 py-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[9px] font-bold text-rose-700">确认删除此模型？此操作不可恢复。</span>
+                      <span className="text-[9px] font-bold text-rose-700">{t('algorithm.models.deleteConfirm')}</span>
                       <div className="flex gap-1.5 shrink-0">
-                        <button onClick={() => setModelDeleteConfirm(null)} className="px-2 py-0.5 text-[9px] font-bold text-slate-500 border border-slate-200 rounded-md hover:bg-white">取消</button>
+                        <button onClick={() => setModelDeleteConfirm(null)} className="px-2 py-0.5 text-[9px] font-bold text-slate-500 border border-slate-200 rounded-md hover:bg-white">{t('algorithm.models.cancel')}</button>
                         <button onClick={async () => { await removeModel(modelDeleteConfirm); setModelDeleteConfirm(null); }}
-                          className="px-2 py-0.5 text-[9px] font-bold text-white bg-rose-500 rounded-md hover:bg-rose-600">确认</button>
+                          className="px-2 py-0.5 text-[9px] font-bold text-white bg-rose-500 rounded-md hover:bg-rose-600">{t('algorithm.models.confirm')}</button>
                       </div>
                     </div>
                   </motion.div>
@@ -1145,8 +1148,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             onKeyDown={(e) => {
               if (!previewImage.visType) return;
               const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
-              if (e.key === 'ArrowLeft') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.max(0, prev.index - 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.max(0, prev.index - 1), imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${Math.max(0, prev.index - 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
-              if (e.key === 'ArrowRight') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
+              if (e.key === 'ArrowLeft') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.max(0, prev.index - 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.max(0, prev.index - 1), imageRefreshKey), name: `${vt === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : vt === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')} ${Math.max(0, prev.index - 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
+              if (e.key === 'ArrowRight') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), imageRefreshKey), name: `${vt === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : vt === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')} ${Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
             }}
             tabIndex={0}
           >
@@ -1167,7 +1170,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   e.stopPropagation();
                   const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
                   const newIndex = Math.max(0, previewImage.index - 1);
-                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${newIndex + 1}/${visualizationImages[vt].length}` });
+                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : vt === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')} ${newIndex + 1}/${visualizationImages[vt].length}` });
                 }}
               >
                 <ChevronLeft size={24} className="text-white" />
@@ -1183,7 +1186,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   e.stopPropagation();
                   const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
                   const newIndex = Math.min(visualizationImages[vt].length - 1, previewImage.index + 1);
-                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${newIndex + 1}/${visualizationImages[vt].length}` });
+                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? t('algorithm.trainingProgress.trainBatch') : vt === 'val_result' ? t('algorithm.trainingProgress.valResult') : t('algorithm.trainingProgress.predictResult')} ${newIndex + 1}/${visualizationImages[vt].length}` });
                 }}
               >
                 <ChevronRight size={24} className="text-white" />
@@ -1221,8 +1224,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                     <Download size={15} className="text-indigo-500" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-800 text-sm">加载外部权重文件</h3>
-                    <p className="text-[10px] text-slate-400">将本地 .pt/.pth/.onnx 文件注册为已训练模型</p>
+                    <h3 className="font-bold text-slate-800 text-sm">{t('algorithm.loadWeights.modalTitle')}</h3>
+                    <p className="text-[10px] text-slate-400">{t('algorithm.loadWeights.modalDesc')}</p>
                   </div>
                 </div>
                 <button onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
@@ -1236,38 +1239,38 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 {/* 权重文件路径 */}
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                    权重文件路径 <span className="text-red-400">*</span>
+                    {t('algorithm.loadWeights.weightsPath')} <span className="text-red-400">*</span>
                   </label>
                   <input
                     type="text"
                     value={loadFilePath}
                     onChange={e => setLoadFilePath(e.target.value)}
-                    placeholder="例如: E:\models\my_model.pt"
+                    placeholder={t('algorithm.loadWeights.weightsPathPlaceholder')}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
                   />
-                  <p className="text-[9px] text-slate-400 mt-1">支持 .pt、.pth、.onnx 等格式</p>
+                  <p className="text-[9px] text-slate-400 mt-1">{t('algorithm.loadWeights.weightsPathHint')}</p>
                 </div>
 
                 {/* 模型名称 */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">模型名称</label>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">{t('algorithm.loadWeights.modelName')}</label>
                   <input
                     type="text"
                     value={loadModelName}
                     onChange={e => setLoadModelName(e.target.value)}
-                    placeholder="留空则使用文件名"
+                    placeholder={t('algorithm.loadWeights.modelNamePlaceholder')}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
                   />
                 </div>
 
                 {/* 类别数量 */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">类别数量</label>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">{t('algorithm.loadWeights.numClasses')}</label>
                   <input
                     type="number"
                     value={loadNumClasses}
                     onChange={e => setLoadNumClasses(e.target.value)}
-                    placeholder="留空自动检测"
+                    placeholder={t('algorithm.loadWeights.numClassesPlaceholder')}
                     min={1}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
                   />
@@ -1275,12 +1278,12 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
 
                 {/* 类别名称 */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">类别名称</label>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">{t('algorithm.loadWeights.classNames')}</label>
                   <input
                     type="text"
                     value={loadClasses}
                     onChange={e => setLoadClasses(e.target.value)}
-                    placeholder="用英文逗号分隔，例如: person,dog,car"
+                    placeholder={t('algorithm.loadWeights.classNamesPlaceholder')}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
                   />
                 </div>
@@ -1304,16 +1307,16 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-slate-100 bg-slate-50">
                 <button onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
                   className="px-4 py-2 text-xs font-semibold text-slate-500 border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors">
-                  取消
+                  {t('algorithm.loadWeights.cancel')}
                 </button>
                 <button
                   onClick={handleLoadWeights}
                   disabled={isLoadingWeights || !!loadSuccess}
                   className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center gap-1.5 transition-colors">
                   {isLoadingWeights ? (
-                    <><Loader2 size={13} className="animate-spin" />加载中...</>
+                    <><Loader2 size={13} className="animate-spin" />{t('algorithm.loadWeights.loading')}</>
                   ) : (
-                    <><Download size={13} />确认加载</>
+                    <><Download size={13} />{t('algorithm.loadWeights.confirm')}</>
                   )}
                 </button>
               </div>

@@ -1,4 +1,3 @@
-
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Upload, Play, Square, Trash2, RefreshCw, Image, FileJson,
@@ -16,6 +15,7 @@ import useModelManagement, { Model } from '../hooks/useModelManagement';
 import { useTrainingLogic, TrainingSession, TrainedModel } from '../hooks/useTrainingLogic';
 import AlgorithmTrainingPanel from './AlgorithmTrainingPanel';
 import TemplateBuilder from './TemplateBuilder';
+import { useTranslation } from 'react-i18next';
 
 interface ConfigViewProps {
   userRole: RoleType;
@@ -26,13 +26,14 @@ interface ConfigViewProps {
 }
 
 const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode, activeConfigSub, onConfigSubChange }) => {
+  const { t } = useTranslation();
   const isAdmin = userRole === 'admin';
 
   const subTabs: { key: ConfigSubKey; label: string; icon: React.ElementType }[] = [
-    { key: 'param', label: '参数配置', icon: SlidersHorizontal },
-    { key: 'model', label: '模型管理', icon: Layers },
-    { key: 'algorithm', label: '模型训练', icon: Cpu },
-    { key: 'template', label: '模板库', icon: Target }
+    { key: 'param', label: t('config.subTabs.param'), icon: SlidersHorizontal },
+    { key: 'model', label: t('config.subTabs.model'), icon: Layers },
+    { key: 'algorithm', label: t('config.subTabs.algorithm'), icon: Cpu },
+    { key: 'template', label: t('config.subTabs.template'), icon: Target }
   ];
 
   const {
@@ -46,7 +47,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     deactivateModel
   } = useModelManagement();
 
-  // 训练模块逻辑 - 合并入算法配置
   const {
     imageList, isLoadingImages, fetchImages,
     uploadImages, uploadAnnotations, deleteImages, clearAllImages,
@@ -106,8 +106,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       await uploadModel(file, type, file.name.replace(/\.[^.]+$/, ''), userName);
       clearInterval(interval);
       setUploadProgress(100);
-      setUploadSuccess(`上传成功: ${file.name}`);
-      // 刷新激活模型
+      setUploadSuccess(`${t('config.model.uploadSuccess')}: ${file.name}`);
       const active = await fetchActiveModel(type);
       if (type === 'detection') setActiveDetection(active);
       else setActiveSegment(active);
@@ -118,18 +117,18 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       }, 2000);
     } catch (err: any) {
       clearInterval(interval);
-      setUploadError(err.message || '上传失败');
+      setUploadError(err.message || t('config.model.uploadFailed'));
       setUploadingType(null);
       setUploadProgress(0);
     }
-  }, [uploadModel, fetchActiveModel, userName]);
+  }, [uploadModel, fetchActiveModel, userName, t]);
 
   const handleDetectionFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const ext = '.' + file.name.split('.').pop()?.toLowerCase();
     if (!['.pt', '.pth', '.onnx', '.engine', '.bin'].includes(ext)) {
-      setUploadError('不支持的文件格式');
+      setUploadError(t('config.model.unsupportedFormat'));
       return;
     }
     handleUpload(file, 'detection');
@@ -141,7 +140,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     if (!file) return;
     const ext = '.' + file.name.split('.').pop()?.toLowerCase();
     if (!['.pt', '.pth', '.onnx', '.engine', '.bin'].includes(ext)) {
-      setUploadError('不支持的文件格式');
+      setUploadError(t('config.model.unsupportedFormat'));
       return;
     }
     handleUpload(file, 'segment');
@@ -149,19 +148,18 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
   };
 
   const handleDelete = async (model: Model) => {
-    if (!window.confirm(`确认删除模型 "${model.name}" 吗？此操作不可恢复。`)) return;
+    if (!window.confirm(t('config.model.deleteConfirm', { name: model.name }))) return;
     setDeletingId(model.id);
     try {
       await removeModel(model.id, userName, userRole);
       await fetchAllModels();
-      // 如果删除的是激活模型，刷新激活状态
       if (model.is_active) {
         const active = await fetchActiveModel(model.type);
         if (model.type === 'detection') setActiveDetection(active);
         else setActiveSegment(active);
       }
     } catch (err: any) {
-      alert(err.message || '删除失败');
+      alert(err.message || t('config.model.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
@@ -175,7 +173,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       if (model.type === 'detection') setActiveDetection(active);
       else setActiveSegment(active);
     } catch (err: any) {
-      alert(err.message || '激活失败');
+      alert(err.message || t('config.model.activateFailed'));
     }
   };
 
@@ -187,11 +185,10 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
       if (model.type === 'detection') setActiveDetection(active);
       else setActiveSegment(active);
     } catch (err: any) {
-      alert(err.message || '取消激活失败');
+      alert(err.message || t('config.model.deactivateFailed'));
     }
   };
 
-  // --- 渲染模型列表项 ---
   const renderModelItem = (model: Model, isActive: boolean) => (
     <div
       key={model.id}
@@ -207,13 +204,13 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           <div className="flex items-center gap-2">
             <p className="text-sm font-bold text-slate-700 truncate">{model.name}</p>
             {isActive && (
-              <span className="text-xs font-semibold bg-indigo-600 text-white px-1.5 py-0.5 rounded-full shrink-0">使用中</span>
+              <span className="text-xs font-semibold bg-indigo-600 text-white px-1.5 py-0.5 rounded-full shrink-0">{t('config.model.active')}</span>
             )}
           </div>
           <p className="text-xs text-slate-400 truncate">
             {model.file_path ? (
               <span title={model.file_path}>{model.file_path.split('/').pop()}</span>
-            ) : '无路径文件'} {model.file_size ? `· ${formatFileSize(model.file_size)}` : ''}
+            ) : t('config.model.noPath')} {model.file_size ? `· ${formatFileSize(model.file_size)}` : ''}
           </p>
         </div>
       </div>
@@ -223,7 +220,8 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             {!isActive && (
               <button
                 onClick={() => handleActivate(model)}
-                className="p-1.5 hover:bg-indigo-100 rounded-lg transition-colors text-indigo-500" title="激活使用"
+                className="p-1.5 hover:bg-indigo-100 rounded-lg transition-colors text-indigo-500" 
+                title={t('config.model.activateTitle')}
               >
                 <Check size={14} />
               </button>
@@ -232,7 +230,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
               <button
                 onClick={() => handleDeactivate(model)}
                 className="p-1.5 hover:bg-amber-100 rounded-lg transition-colors text-amber-400 hover:text-amber-600"
-                title="取消激活"
+                title={t('config.model.deactivateTitle')}
               >
                 <X size={14} />
               </button>
@@ -241,7 +239,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
               onClick={() => handleDelete(model)}
               disabled={deletingId === model.id}
               className="p-1.5 hover:bg-rose-100 rounded-lg transition-colors text-rose-400 hover:text-rose-600"
-              title={isActive ? '当前激活模型，先切换其他模型后再删除' : '删除模型'}
+              title={isActive ? t('config.model.deleteActiveWarning') : t('config.model.deleteTitle')}
             >
               {deletingId === model.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
             </button>
@@ -251,7 +249,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
     </div>
   );
 
-  // --- 渲染上传卡片 ---
   const renderUploadSection = (
     title: string,
     type: 'detection' | 'segment',
@@ -280,7 +277,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
 
     return (
       <div className="space-y-5">
-        {/* 模块标题 */}
         <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
           {type === 'detection' ? (
             <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
@@ -296,25 +292,23 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           </h4>
         </div>
 
-        {/* 当前激活 */}
         {activeModel && (
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">当前使用</p>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('config.model.currentlyUsing')}</p>
             {renderModelItem(activeModel, true)}
           </div>
         )}
 
-        {/* 模型列表 */}
         {models.length > 0 && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                {isAdmin ? '所有模型' : '其他模型'}
+                {isAdmin ? t('config.model.allModels') : t('config.model.otherModels')}
               </p>
               <button
                 onClick={() => fetchAllModels()}
                 className="p-1 hover:bg-slate-100 rounded transition-colors"
-                title="刷新列表"
+                title={t('config.model.refreshList')}
               >
                 <RefreshCw size={10} className="text-slate-400" />
               </button>
@@ -325,7 +319,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           </div>
         )}
 
-        {/* 上传区域 */}
         <div className="space-y-3">
           <input
             ref={inputRef}
@@ -335,14 +328,14 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             className="hidden"
           />
           <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Upload size={13} /> 上传新权重
+            <Upload size={13} /> {t('config.model.uploadNewWeights')}
           </label>
 
           {isUploading && (
             <div className={`p-4 ${color.bg} border ${color.border} rounded-xl space-y-2`}>
               <div className="flex items-center gap-2">
                 <Loader2 size={14} className={`${color.text} animate-spin`} />
-                <p className="text-xs font-bold text-slate-600">上传中...</p>
+                <p className="text-xs font-bold text-slate-600">{t('config.model.uploading')}</p>
                 <span className="text-xs text-slate-400 ml-auto">{Math.round(uploadProgress)}%</span>
               </div>
               <div className="w-full h-1.5 bg-white rounded-full overflow-hidden">
@@ -366,8 +359,8 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
               <div className={`w-10 h-10 ${color.iconBg} rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform`}>
                 <Upload size={18} className={color.text} />
               </div>
-              <p className="text-xs font-bold text-slate-500">点击上传权重文件</p>
-              <span className={`text-xs font-medium ${color.badge} px-2 py-0.5 rounded-full`}>支持 .pt .pth .onnx .engine .bin</span>
+              <p className="text-xs font-bold text-slate-500">{t('config.model.clickToUpload')}</p>
+              <span className={`text-xs font-medium ${color.badge} px-2 py-0.5 rounded-full`}>{t('config.model.supportedFormats')}</span>
             </motion.button>
           )}
         </div>
@@ -378,8 +371,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
   return (
     <div className="w-full max-w-[1600px] mx-auto space-y-6">
 
-      {/* 二级标签切换 */}
-      <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-2xl w-fit">
+      <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-2xl w-fit flex-wrap">
         {subTabs.map((tab) => (
           <button
             key={tab.key}
@@ -413,7 +405,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
         </div>
       )}
 
-      {/* 参数配置 */}
       {activeConfigSub === 'param' && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm min-h-[520px] w-full max-w-[1600px] relative overflow-hidden">
           <div
@@ -426,30 +417,30 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           </div>
 
           <div className="relative z-elevated">
-            <h3 className="text-xl font-bold text-slate-800 mb-1">参数配置</h3>
-            <p className="text-slate-500 text-sm mb-8 max-w-md">微调机械臂的运动动态、速度限制和加速度配置文件。</p>
+            <h3 className="text-xl font-bold text-slate-800 mb-1">{t('config.param.title')}</h3>
+            <p className="text-slate-500 text-sm mb-8 max-w-md">{t('config.param.description')}</p>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
               <div className="space-y-6">
                 <div className="space-y-3">
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <Zap size={14} className="text-amber-500" /> 最大运行速度
+                    <Zap size={14} className="text-amber-500" /> {t('config.param.maxSpeed')}
                   </label>
                   <select
                     value={maxSpeed}
                     onChange={e => setMaxSpeed(Number(e.target.value))}
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all">
-                    <option value={0}>节能模式 (0.2 m/s)</option>
-                    <option value={1}>最佳平衡 (0.5 m/s)</option>
-                    <option value={2}>高性能模式 (1.2 m/s)</option>
-                    <option value={3}>极速模式 (2.0 m/s)</option>
+                    <option value={0}>{t('config.param.speedEco')}</option>
+                    <option value={1}>{t('config.param.speedBalanced')}</option>
+                    <option value={2}>{t('config.param.speedPerformance')}</option>
+                    <option value={3}>{t('config.param.speedMax')}</option>
                   </select>
-                  <p className="text-xs text-slate-400 font-medium">更高的速度会增加机械磨损和功耗。</p>
+                  <p className="text-xs text-slate-400 font-medium">{t('config.param.speedNote')}</p>
                 </div>
 
                 <div className="space-y-3">
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <Cog size={14} className="text-indigo-500" /> 夹爪闭合力矩
+                    <Cog size={14} className="text-indigo-500" /> {t('config.param.gripForce')}
                   </label>
                   <div className="px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-4">
                     <input
@@ -462,22 +453,22 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                     />
                     <span className="text-sm font-bold text-indigo-600 mono min-w-[3ch]">{gripForce}N</span>
                   </div>
-                  <p className="text-xs text-slate-400 font-medium">建议范围 20N ~ 80N，过高可能损坏工件。</p>
+                  <p className="text-xs text-slate-400 font-medium">{t('config.param.gripNote')}</p>
                 </div>
               </div>
 
               <div className="space-y-6">
                 <div className="space-y-3">
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <ShieldCheck size={14} className="text-emerald-500" /> 碰撞感应灵敏度
+                    <ShieldCheck size={14} className="text-emerald-500" /> {t('config.param.collisionSensitivity')}
                   </label>
                   <select
                     value={collisionSensitivity}
                     onChange={e => setCollisionSensitivity(Number(e.target.value))}
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all">
-                    <option value={0}>宽松 (重型工业环境)</option>
-                    <option value={1}>标准 (平衡模式)</option>
-                    <option value={2}>严格 (人机协作环境)</option>
+                    <option value={0}>{t('config.param.sensitivityLoose')}</option>
+                    <option value={1}>{t('config.param.sensitivityStandard')}</option>
+                    <option value={2}>{t('config.param.sensitivityStrict')}</option>
                   </select>
                 </div>
 
@@ -486,9 +477,11 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                      <div className="p-2 bg-indigo-600 rounded-lg text-white">
                         <ShieldCheck size={15} />
                      </div>
-                     <h4 className="font-bold text-indigo-900 dark:text-indigo-100 text-sm">自适应负载均衡</h4>
+                     <h4 className="font-bold text-indigo-900 dark:text-indigo-100 text-sm">{t('config.param.adaptiveLoad')}</h4>
                   </div>
-                  <p className="text-xs text-indigo-600/70 dark:text-indigo-200/80 leading-relaxed">系统当前正针对不同负载进行优化（平均 2.4kg）。动态重心校正功能已 <span className="font-bold text-emerald-600 dark:text-emerald-300">激活</span>。</p>
+                  <p className="text-xs text-indigo-600/70 dark:text-indigo-200/80 leading-relaxed">
+                    {t('config.param.adaptiveLoadDesc')}
+                  </p>
                 </div>
               </div>
             </div>
@@ -496,7 +489,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
         </div>
       )}
 
-      {/* 模型配置 */}
       {activeConfigSub === 'model' && (
         <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm min-h-[520px] w-full max-w-[1600px] relative overflow-hidden">
           <div
@@ -509,22 +501,22 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
           </div>
 
           <div className="relative z-elevated">
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center justify-between mb-6 flex-wrap gap-2">
               <div>
-                <h3 className="text-xl font-bold text-slate-800">模型管理</h3>
-                <p className="text-slate-500 text-sm mt-1">管理检测和分割模型权重，{isAdmin ? '管理员可删除模型' : '查看当前激活模型'}</p>
+                <h3 className="text-xl font-bold text-slate-800">{t('config.model.title')}</h3>
+                <p className="text-slate-500 text-sm mt-1">{isAdmin ? t('config.model.adminDesc') : t('config.model.viewerDesc')}</p>
               </div>
               {isAdmin && (
                 <div className="flex items-center gap-1.5 text-xs text-rose-500 bg-rose-50 px-3 py-1.5 rounded-full border border-rose-200">
                   <Trash2 size={12} />
-                  <span>管理员可删除模型</span>
+                  <span>{t('config.model.adminBadge')}</span>
                 </div>
               )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
               {renderUploadSection(
-                '目标检测模型',
+                t('config.model.detectionModel'),
                 'detection',
                 detectionModels,
                 activeDetection,
@@ -533,7 +525,7 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
                 'indigo'
               )}
               {renderUploadSection(
-                '目标分割模型',
+                t('config.model.segmentationModel'),
                 'segment',
                 segmentModels,
                 activeSegment,
@@ -546,15 +538,14 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
             <div className="mt-5 p-4 rounded-xl flex items-start gap-3" style={{ background: 'var(--warning-bg)', borderColor: 'var(--warning-border)' }}>
               <AlertCircle size={15} className="mt-0.5 shrink-0" style={{ color: 'var(--warning)' }} />
               <div className="text-xs leading-relaxed" style={{ color: 'var(--warning)' }}>
-                <span className="font-bold">上传须知：</span>
-                仅支持 <span className="font-mono font-bold">.pt</span>、<span className="font-mono font-bold">.pth</span>、<span className="font-mono font-bold">.onnx</span>、<span className="font-mono font-bold">.engine</span>、<span className="font-mono font-bold">.bin</span> 格式。上传后自动保存到模型数据库，激活后将在检测/分割任务中生效。
+                <span className="font-bold">{t('config.model.uploadNotice')}</span>
+                {t('config.model.uploadNoticeDesc')}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* 算法配置 - 完整模型训练流程 */}
       {activeConfigSub === 'algorithm' && (
         <div className="w-full">
           <AlgorithmTrainingPanel
@@ -603,7 +594,6 @@ const ConfigView: React.FC<ConfigViewProps> = ({ userRole, userName, systemMode,
         </div>
       )}
 
-      {/* 模板库 - 球面采样数据采集 */}
       {activeConfigSub === 'template' && (
         <div className="w-full">
           <TemplateBuilder username={userName} onNavigateToTrain={() => onConfigSubChange('algorithm')} />

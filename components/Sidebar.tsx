@@ -14,7 +14,8 @@ import {
   Target,
   Monitor,
   Cpu as CpuIcon,
-  Bell
+  Bell,
+  X
 } from 'lucide-react';
 import { TabKey, RoleType, ConfigSubKey, MonitorSubKey } from '../types';
 import { useTranslation } from "react-i18next";
@@ -29,9 +30,21 @@ interface SidebarProps {
   userRole: RoleType;
   onShowNotice: () => void;
   hasUnreadNotice?: boolean;
+  onCloseMobile?: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigSub, onConfigSubChange, activeMonitorSub, onMonitorSubChange, userRole, onShowNotice, hasUnreadNotice = false }) => {
+const Sidebar: React.FC<SidebarProps> = ({ 
+  activeTab, 
+  onTabChange, 
+  activeConfigSub, 
+  onConfigSubChange, 
+  activeMonitorSub, 
+  onMonitorSubChange, 
+  userRole, 
+  onShowNotice, 
+  hasUnreadNotice = false,
+  onCloseMobile 
+}) => {
   const [isConfigExpanded, setIsConfigExpanded] = useState(false);
   const [isMonitorExpanded, setIsMonitorExpanded] = useState(true);
   const { t } = useTranslation();
@@ -61,33 +74,72 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
   const handleConfigClick = () => {
     onTabChange('config');
     setIsConfigExpanded(prev => !prev);
+    if (onCloseMobile) onCloseMobile();
   };
 
   const handleConfigSubClick = (sub: ConfigSubKey) => {
     onTabChange('config');
     onConfigSubChange(sub);
+    if (onCloseMobile) onCloseMobile();
   };
 
   const handleMonitorClick = () => {
     onTabChange('monitor');
     setIsMonitorExpanded(prev => !prev);
+    if (onCloseMobile) onCloseMobile();
   };
 
   const handleMonitorSubClick = (sub: MonitorSubKey) => {
     onTabChange('monitor');
     onMonitorSubChange(sub);
+    if (onCloseMobile) onCloseMobile();
+  };
+
+  const handleTabChange = (tab: TabKey) => {
+    onTabChange(tab);
+    if (onCloseMobile) onCloseMobile();
   };
 
   return (
     <aside
-      className="w-72 flex flex-col shrink-0 border-r"
+      className="w-full h-full flex flex-col shrink-0 border-r"
       style={{
         background: 'linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-end) 100%)',
         borderColor: 'var(--sidebar-border)'
       }}
     >
-      {/* 标志部分 */}
-      <div className="px-5 py-6 border-b" style={{ borderColor: 'var(--sidebar-border)' }}>
+      {/* Mobile Close Button */}
+      <div className="lg:hidden flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--sidebar-border)' }}>
+        <div className="flex items-center gap-3">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center"
+            style={{
+              background: 'linear-gradient(135deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
+              boxShadow: '0 0 20px var(--sidebar-glow)'
+            }}
+          >
+            <Hexagon className="text-white" size={20} />
+          </div>
+          <div>
+            <h1
+              className="text-white text-2xl font-black tracking-tight leading-none italic"
+              style={{ fontFamily: 'var(--font-heading)' }}
+            >
+              IPRIS
+            </h1>
+          </div>
+        </div>
+        <button
+          onClick={onCloseMobile}
+          className="p-2 rounded-lg hover:bg-white/10 transition-colors text-slate-300"
+          aria-label="Close menu"
+        >
+          <X size={24} />
+        </button>
+      </div>
+
+      {/* Logo - Desktop */}
+      <div className="hidden lg:flex px-5 py-6 border-b" style={{ borderColor: 'var(--sidebar-border)' }}>
         <div className="flex items-center gap-3">
           <div
             className="w-12 h-12 rounded-xl flex items-center justify-center"
@@ -109,14 +161,14 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
               className="text-[11px] font-semibold uppercase tracking-widest mt-0.5"
               style={{ color: 'var(--sidebar-text)' }}
             >
-              {t('app.subtitle') }
+              {t('app.subtitle')}
             </p>
           </div>
         </div>
       </div>
 
-      {/* 导航菜单 */}
-      <nav className="flex-1 px-3 py-5 space-y-1">
+      {/* Navigation Menu */}
+      <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
         <p
           className="text-[9px] font-bold uppercase tracking-widest px-4 mb-3"
           style={{ color: 'rgba(255,255,255,0.25)' }}
@@ -126,7 +178,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
         {filteredItems.map((item) => {
           const isActive = activeTab === item.key;
 
-          // 系统配置菜单
           if (item.key === 'config') {
             return (
               <div key={item.key} className="space-y-0.5">
@@ -172,7 +223,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
                   />
                 </button>
 
-                {/* 二级菜单 */}
                 {isConfigExpanded && (
                   <div className="ml-4 pl-3 border-l space-y-0.5 overflow-hidden" style={{ borderColor: 'rgba(124,58,237,0.12)' }}>
                     {configSubItems.map((sub) => {
@@ -216,7 +266,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
             );
           }
 
-          // 可视化监控菜单
           if (item.key === 'monitor') {
             return (
               <div key={item.key} className="space-y-0.5">
@@ -262,7 +311,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
                   />
                 </button>
 
-                {/* 二级菜单 */}
                 {isMonitorExpanded && (
                   <div className="ml-4 pl-3 border-l space-y-0.5 overflow-hidden" style={{ borderColor: 'rgba(124,58,237,0.12)' }}>
                     {monitorSubItems.map((sub) => {
@@ -306,11 +354,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
             );
           }
 
-          // 普通菜单项
           return (
             <button
               key={item.key}
-              onClick={() => onTabChange(item.key as TabKey)}
+              onClick={() => handleTabChange(item.key as TabKey)}
               className="w-full flex items-center gap-3 px-4 py-[14px] rounded-lg transition-all duration-150 group relative"
               style={isActive ? {
                 background: 'linear-gradient(90deg, var(--sidebar-active) 0%, var(--sidebar-active-light) 100%)',
@@ -349,7 +396,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
         })}
       </nav>
 
-      {/* 底部公告按钮 */}
+      {/* Bottom Notice Button */}
       <div className="px-3 py-4 border-t" style={{ borderColor: 'var(--sidebar-border)' }}>
         <motion.button
           whileHover={{ scale: 1.02 }}
@@ -378,7 +425,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, activeConfigS
               />
             )}
           </div>
-        <span className="text-[14px] font-medium tracking-wide">{t('sidebar.systemNotice')}</span>
+          <span className="text-[14px] font-medium tracking-wide">{t('sidebar.systemNotice')}</span>
         </motion.button>
       </div>
     </aside>

@@ -1,4 +1,3 @@
-
 import React, { useState, Suspense, useRef, useEffect, useCallback } from 'react';
 import { RotateCcw, Target, Save, Box, ArrowRight, ShieldCheck, UserCircle, Code2, Zap, Cpu, Radio, Loader2, Play, Pause, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -6,6 +5,7 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Grid, PerspectiveCamera, ContactShadows, SpotLight, Environment } from '@react-three/drei';
 import { RoleType, SystemMode } from '../types';
 import { useToast } from './Toast';
+import { useTranslation } from 'react-i18next';
 
 interface Waypoint {
   id: string;
@@ -131,6 +131,7 @@ const roleInfo = {
 };
 
 const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnected }) => {
+  const { t } = useTranslation();
   const [joints, setJoints] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [tcpPose, setTcpPose] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
@@ -214,10 +215,10 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
         });
       } catch (e) {
         console.error('关节运动指令失败', e);
-        toast.error('关节运动指令发送失败');
+        toast.error(t('teach.errors.jointMoveFailed'));
       }
     }, 500);
-  }, [joints, isControlDisabled]);
+  }, [joints, isControlDisabled, t, toast]);
 
   const saveWaypoint = useCallback(async () => {
     if (isControlDisabled) return;
@@ -225,7 +226,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
       const res = await fetch('/api/robot/waypoints', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `路点_${Date.now()}`, joints, tcp: tcpPose })
+        body: JSON.stringify({ name: `${t('teach.waypoint.defaultName')}_${Date.now()}`, joints, tcp: tcpPose })
       });
       const data = await res.json();
       if (data.success) {
@@ -233,17 +234,20 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
         const wpRes = await fetch('/api/robot/waypoints');
         const wpData = await wpRes.json();
         if (wpData.success) setWaypoints(wpData.waypoints || []);
+        toast.success(t('teach.waypoint.saveSuccess'));
+      } else {
+        toast.error(data.message || t('teach.waypoint.saveFailed'));
       }
     } catch (e) {
       console.error('保存路点失败', e);
-      toast.error('保存路点失败，请检查机械臂连接');
+      toast.error(t('teach.waypoint.saveFailed'));
     }
-  }, [joints, tcpPose, isControlDisabled]);
+  }, [joints, tcpPose, isControlDisabled, t, toast]);
 
   const executeTrajectory = async (ids: string[]) => {
     if (isControlDisabled || ids.length === 0) return;
     if (!robotConnected) {
-      toast.error('机械臂未连接，无法执行轨迹');
+      toast.error(t('teach.errors.robotNotConnected'));
       return;
     }
     try {
@@ -255,13 +259,13 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
       });
       const data = await res.json();
       if (!data.success) {
-        toast.error(data.message || '轨迹执行失败');
+        toast.error(data.message || t('teach.trajectory.executeFailed'));
       } else {
-        toast.success(data.message || '轨迹执行完成');
+        toast.success(data.message || t('teach.trajectory.executeSuccess'));
       }
     } catch (e) {
       console.error('轨迹执行失败', e);
-      toast.error('轨迹执行失败，请检查机械臂状态');
+      toast.error(t('teach.trajectory.executeFailed'));
     } finally {
       setIsMoving(false);
     }
@@ -269,7 +273,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
     setTimeout(() => {
       if (isMoving) {
         setIsMoving(false);
-        toast.error('运动超时，请检查机械臂状态');
+        toast.error(t('teach.errors.timeout'));
       }
     }, 30000);
   };
@@ -285,7 +289,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
   const HemisphereLight = 'hemisphereLight' as any;
 
   return (
-    <div className="max-w-[1800px] mx-auto w-full flex flex-col gap-6 h-[calc(100vh-160px)] min-h-[600px] px-6">
+    <div className="max-w-[1800px] mx-auto w-full flex flex-col gap-6 h-[calc(100vh-160px)] min-h-[600px]">
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-4 gap-6 min-h-0">
         {/* 3D 视口渲染区 - 增强灯光氛围 */}
@@ -349,11 +353,11 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                 <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
                 <div className="absolute inset-0 w-2 h-2 rounded-full bg-indigo-400 animate-ping opacity-40" />
               </div>
-              三维示教核心
+              {t('teach.viewport.title')}
             </motion.div>
             
             <button
-              title="重置视角"
+              title={t('teach.actions.resetView')}
               onClick={() => !isControlDisabled && setJoints([0, 0, 0, 0, 0, 0])}
               disabled={isControlDisabled}
               className={`w-14 h-14 bg-white/70 hover:bg-indigo-50/80 backdrop-blur-md rounded-[1.25rem] text-slate-500 hover:text-indigo-600 flex items-center justify-center transition-all border border-slate-200/80 hover:border-indigo-200 shadow-lg shadow-slate-200/30 hover:shadow-indigo-200/30 group pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -377,7 +381,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
               <div className="relative">
                 <div className={`w-1.5 h-1.5 rounded-full ${robotConnected ? 'bg-emerald-500 animate-ping' : 'bg-rose-500'}`} />
               </div>
-              {isLoading ? '连接中...' : robotConnected ? '已连接' : '未连接'}
+              {isLoading ? t('teach.status.connecting') : robotConnected ? t('teach.status.connected') : t('teach.status.disconnected')}
             </motion.div>
             <motion.div
               initial={{ opacity: 0, x: 20 }}
@@ -390,17 +394,17 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
               {!robotConnected ? (
                 <>
                   <AlertCircle size={12} className="text-slate-400" />
-                  离线
+                  {t('teach.status.offline')}
                 </>
               ) : isMoving ? (
                 <>
                   <Loader2 size={12} className="animate-spin text-amber-500" />
-                  运动中
+                  {t('teach.status.moving')}
                 </>
               ) : (
                 <>
                   <Zap size={12} className="text-emerald-500" />
-                  在线
+                  {t('teach.status.online')}
                 </>
               )}
             </motion.div>
@@ -429,7 +433,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                className={`px-10 py-5 text-white rounded-[1.5rem] font-black flex items-center gap-4 transition-all pointer-events-auto ${isControlDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                style={{ background: 'var(--primary)' }}
              >
-               <Save size={20} /> {isControlDisabled ? '生产模式禁止保存' : '保存当前路点'}
+               <Save size={20} /> {isControlDisabled ? t('teach.actions.saveDisabled') : t('teach.actions.saveWaypoint')}
              </motion.button>
           </div>
         </div>
@@ -446,9 +450,9 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                 <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'var(--primary-bg)' }}>
                   <Target size={18} style={{ color: 'var(--primary)' }} />
                 </div>
-                关节精密参数
+                {t('teach.panel.jointTitle')}
               </h3>
-              <span className="text-xs font-semibold px-3 py-1 rounded-full" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>度</span>
+              <span className="text-xs font-semibold px-3 py-1 rounded-full" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>{t('teach.panel.degrees')}</span>
             </div>
             
             <div className="space-y-10 overflow-y-auto pr-2 pb-2 min-h-0">
@@ -456,8 +460,8 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                 <div key={i} className="group">
                   <div className="flex justify-between items-end mb-4">
                     <div className="flex flex-col">
-                      <label className="text-xs font-semibold text-indigo-400/70 uppercase tracking-wider">轴 J{i+1}</label>
-                      <span className="text-xs text-slate-300 font-medium uppercase">关节控制系统</span>
+                      <label className="text-xs font-semibold text-indigo-400/70 uppercase tracking-wider">{t('teach.panel.axis', { num: i + 1 })}</label>
+                      <span className="text-xs text-slate-300 font-medium uppercase">{t('teach.panel.jointControl')}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <input
@@ -471,7 +475,6 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                     </div>
                   </div>
                   <div className="relative flex items-center">
-                    {/* 滑块轨道发光背景 */}
                     <div className="absolute inset-0 h-1.5 bg-gradient-to-r from-indigo-100 via-indigo-200/50 to-indigo-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" />
                     <input
                       type="range"
@@ -491,17 +494,16 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
 
           {/* 示教点序列 - 增强光效 */}
           <div className="bg-gradient-to-b from-slate-50 to-indigo-50/20 rounded-[2.5rem] p-6 border border-indigo-100/30 shadow-lg shadow-indigo-500/5 relative overflow-hidden">
-            {/* 底部光晕 */}
             <div className="absolute bottom-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-indigo-200/40 to-transparent" />
              <p className="text-xs font-semibold text-indigo-400/70 uppercase tracking-wider mb-4 ml-2 flex items-center gap-2">
                <Radio size={10} className="text-indigo-400" />
-               路点序列记录
+               {t('teach.waypoint.sequenceTitle')}
              </p>
              <div className="space-y-3">
                 <AnimatePresence>
                   {waypoints.length === 0 ? (
                     <div className="text-center py-8 text-slate-400 text-xs">
-                      {robotConnected ? '暂无保存的路点' : '机械臂未连接'}
+                      {robotConnected ? t('teach.waypoint.noWaypoints') : t('teach.waypoint.robotDisconnected')}
                     </div>
                   ) : (
                     <>
@@ -513,7 +515,7 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                       exit={{ opacity: 0, x: -20 }}
                       onClick={async () => {
                         if (!robotConnected) {
-                          toast.error('机械臂未连接');
+                          toast.error(t('teach.errors.robotNotConnected'));
                           return;
                         }
                         try {
@@ -529,13 +531,13 @@ const TeachView: React.FC<TeachViewProps> = ({ userRole, systemMode, robotConnec
                           const data = await res.json();
                           if (data.success) {
                             setJoints(wp.joints);
-                            toast.success('已移动到路点');
+                            toast.success(t('teach.waypoint.moveSuccess'));
                           } else {
-                            toast.error(data.message || '移动失败');
+                            toast.error(data.message || t('teach.waypoint.moveFailed'));
                           }
                         } catch (e) {
                           console.error('移动到路点失败', e);
-                          toast.error('移动到路点失败');
+                          toast.error(t('teach.waypoint.moveFailed'));
                         } finally { setIsMoving(false); }
                       }}
                       className="w-full p-4 bg-white/80 hover:bg-indigo-50/80 border border-slate-200/80 hover:border-indigo-200 rounded-2xl flex items-center justify-between group transition-all shadow-sm hover:shadow-md hover:shadow-indigo-100/50"

@@ -747,3 +747,34 @@ h1, h2, h3, h4, h5, h6 {
     transition-duration: 0.01ms !important;
   }
 }
+
+:root {
+  /* Existing variables... */
+  
+  /* Responsive breakpoints */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
+
+/* Custom responsive utility classes for metrics */
+@media (max-width: 768px) {
+  .metric-label {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .metric-gpu,
+  .metric-temp {
+    display: none;
+  }
+}
+
+@media (max-width: 1280px) {
+  .metric-memory-label {
+    display: none;
+  }
+}

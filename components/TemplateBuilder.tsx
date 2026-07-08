@@ -1,4 +1,3 @@
-
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import {
   Play, Square, Eye, Camera, Target, Settings,
@@ -12,6 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Sphere, Line, Html, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
+import { useTranslation } from 'react-i18next';
 
 interface TemplateBuilderProps {
   username?: string;
@@ -53,6 +53,7 @@ interface CollectionSession {
 }
 
 const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', onNavigateToTrain }) => {
+  const { t } = useTranslation();
   // 当前步骤
   const [currentStep, setCurrentStep] = useState('target');
 
@@ -61,7 +62,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   const [collectionProgress, setCollectionProgress] = useState(0);
 
   // 模板配置
-  const [templateName, setTemplateName] = useState('新模板');
+  const [templateName, setTemplateName] = useState(t('template.defaultName'));
   const [centerX, setCenterX] = useState(88.0);
   const [centerY, setCenterY] = useState(-595.0);
   const [centerZ, setCenterZ] = useState(0.0);
@@ -75,17 +76,17 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
   // 预设颜色方案
   const colorPresets = [
-    { name: '红色', lower: [0, 100, 100], upper: [10, 255, 255], color: '#ef4444' },
-    { name: '橙色', lower: [11, 100, 100], upper: [25, 255, 255], color: '#f97316' },
-    { name: '黄色', lower: [26, 100, 100], upper: [40, 255, 255], color: '#eab308' },
-    { name: '绿色', lower: [41, 100, 100], upper: [80, 255, 255], color: '#22c55e' },
-    { name: '青色', lower: [81, 100, 100], upper: [100, 255, 255], color: '#06b6d4' },
-    { name: '蓝色', lower: [101, 100, 100], upper: [130, 255, 255], color: '#3b82f6' },
-    { name: '紫色', lower: [131, 100, 100], upper: [160, 255, 255], color: '#8b5cf6' },
-    { name: '粉色', lower: [161, 100, 100], upper: [179, 255, 255], color: '#ec4899' },
-    { name: '白色', lower: [0, 0, 200], upper: [180, 30, 255], color: '#f8fafc' },
-    { name: '灰色', lower: [0, 0, 80], upper: [180, 30, 150], color: '#94a3b8' },
-    { name: '黑色', lower: [0, 0, 0], upper: [180, 255, 80], color: '#1e293b' },
+    { name: t('template.colors.red'), lower: [0, 100, 100], upper: [10, 255, 255], color: '#ef4444' },
+    { name: t('template.colors.orange'), lower: [11, 100, 100], upper: [25, 255, 255], color: '#f97316' },
+    { name: t('template.colors.yellow'), lower: [26, 100, 100], upper: [40, 255, 255], color: '#eab308' },
+    { name: t('template.colors.green'), lower: [41, 100, 100], upper: [80, 255, 255], color: '#22c55e' },
+    { name: t('template.colors.cyan'), lower: [81, 100, 100], upper: [100, 255, 255], color: '#06b6d4' },
+    { name: t('template.colors.blue'), lower: [101, 100, 100], upper: [130, 255, 255], color: '#3b82f6' },
+    { name: t('template.colors.purple'), lower: [131, 100, 100], upper: [160, 255, 255], color: '#8b5cf6' },
+    { name: t('template.colors.pink'), lower: [161, 100, 100], upper: [179, 255, 255], color: '#ec4899' },
+    { name: t('template.colors.white'), lower: [0, 0, 200], upper: [180, 30, 255], color: '#f8fafc' },
+    { name: t('template.colors.gray'), lower: [0, 0, 80], upper: [180, 30, 150], color: '#94a3b8' },
+    { name: t('template.colors.black'), lower: [0, 0, 0], upper: [180, 255, 80], color: '#1e293b' },
   ];
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
@@ -222,62 +223,63 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       checkDeviceStatus();
     }
   }, [currentStep, checkDeviceStatus]);
+
   const getStepGuide = () => {
     const guides: Record<string, { title: string; content: string[] }> = {
       target: {
-        title: '🎯 第一步：选择采集目标',
+        title: t('template.steps.target.title'),
         content: [
-          '请将要采集的物体放置在相机正下方的工作台上',
-          '在右侧选择目标物体最接近的颜色（红色、蓝色、绿色等）',
-          '如果颜色列表中没有您需要的，可以拖动下方的滑块进行调整',
-          '点击"下一步"继续，系统会自动识别您选中的颜色区域',
+          t('template.steps.target.content.0'),
+          t('template.steps.target.content.1'),
+          t('template.steps.target.content.2'),
+          t('template.steps.target.content.3'),
         ]
       },
       range: {
-        title: '📐 第二步：设置采集范围',
+        title: t('template.steps.range.title'),
         content: [
-          '「球心坐标」：目标物体在空间中的中心位置（X、Y、Z），这是相机拍摄物体时的参照点',
-          '「采样半径」：相机距离物体表面的距离。建议包含近、中、远三个距离，距离越多样本越丰富',
-          '「采样步长」：角度采样的间隔大小。步长越小，采集的点越多（15° 为常用值）',
-          '「最大极角」：相机向下倾斜的最大角度。值越大，采集角度越丰富（45° 为常用值）',
+          t('template.steps.range.content.0'),
+          t('template.steps.range.content.1'),
+          t('template.steps.range.content.2'),
+          t('template.steps.range.content.3'),
         ]
       },
       generate: {
-        title: '⚡ 第三步：生成采集位姿',
+        title: t('template.steps.generate.title'),
         content: [
-          '点击「生成位姿列表」按钮，系统会自动根据您的参数计算所有相机位置',
-          '生成公式：将球面按设定角度分割，在每个分割点上计算相机应有的位置和角度',
-          '计算完成后自动跳转到「位姿预览」页面，您可以检查位姿是否合理',
-          '如需调整参数，可返回上一步修改后重新生成',
+          t('template.steps.generate.content.0'),
+          t('template.steps.generate.content.1'),
+          t('template.steps.generate.content.2'),
+          t('template.steps.generate.content.3'),
         ]
       },
       preview: {
-        title: '👁️ 第四步：预览采集位姿',
+        title: t('template.steps.preview.title'),
         content: [
-          '左侧 3D 视图展示了相机将要移动到的所有位置（蓝色为安全起点，红色为采样点）',
-          '请确认：所有红色点都能拍摄到目标物体，相机前方没有遮挡物',
-          '右侧「位姿列表」展示了每个位姿的具体坐标 [X, Y, Z, Rx, Ry, Rz]',
-          '确认无误后，点击「开始采集」进入正式采集流程',
+          t('template.steps.preview.content.0'),
+          t('template.steps.preview.content.1'),
+          t('template.steps.preview.content.2'),
+          t('template.steps.preview.content.3'),
         ]
       },
       collect: {
-        title: '📸 第五步：开始数据采集',
+        title: t('template.steps.collect.title'),
         content: [
-          '采集开始后，机械臂将按照规划好的路径依次移动到每个位姿',
-          '在每个位姿停下时，相机会自动拍摄一张 RGB 彩色图和一张 Depth 深度图',
-          '左侧实时画面可监控当前相机拍摄到的画面',
-          '采集过程中可随时点击「停止采集」终止，当前已采集的数据会保留',
-          '采集完成后，所有图片会自动保存到本地文件夹',
+          t('template.steps.collect.content.0'),
+          t('template.steps.collect.content.1'),
+          t('template.steps.collect.content.2'),
+          t('template.steps.collect.content.3'),
+          t('template.steps.collect.content.4'),
         ]
       },
       annotate: {
-        title: '🔮 第六步：自动标注（SAM）',
+        title: t('template.steps.annotate.title'),
         content: [
-          '模板库采集的数据会自动加载到这里，无需手动上传',
-          '点击「开始自动标注」，SAM 模型将自动识别图像中的目标并生成标注文件',
-          '支持 HBB（水平框）和 OBB（旋转框）两种标注格式',
-          '标注完成后，标注文件会自动保存到训练数据集目录，可直接用于模型训练',
-          '「前往训练」按钮可直接将标注好的数据集导入模型训练界面',
+          t('template.steps.annotate.content.0'),
+          t('template.steps.annotate.content.1'),
+          t('template.steps.annotate.content.2'),
+          t('template.steps.annotate.content.3'),
+          t('template.steps.annotate.content.4'),
         ]
       },
     };
@@ -355,7 +357,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     } catch {
       setSessions(prev => prev.map(s =>
         s.id === newSession.id
-          ? { ...s, status: 'failed', errorMsg: '采集失败' }
+          ? { ...s, status: 'failed', errorMsg: t('template.collect.collectionFailed') }
           : s
       ));
     } finally {
@@ -367,7 +369,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     setIsCollecting(false);
     setSessions(prev => prev.map(s =>
       s.status === 'running'
-        ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: '用户停止' }
+        ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: t('template.collect.userStopped') }
         : s
     ));
   };
@@ -418,7 +420,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
     const newSession = {
       id: Date.now().toString(),
-      name: `${templateName}_标注`,
+      name: `${templateName}_${t('template.annotate.annotationSuffix')}`,
       templateName,
       status: 'running' as const,
       totalCount: annotationDataset.imageCount,
@@ -468,7 +470,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     } catch (error) {
       setAnnotationSessions(prev => prev.map(s =>
         s.id === newSession.id
-          ? { ...s, status: 'failed', errorMsg: '标注失败，请重试' }
+          ? { ...s, status: 'failed', errorMsg: t('template.annotate.annotationFailed') }
           : s
       ));
     } finally {
@@ -480,7 +482,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     setIsAnnotating(false);
     setAnnotationSessions(prev => prev.map(s =>
       s.status === 'running'
-        ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: '用户停止' }
+        ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: t('template.annotate.userStopped') }
         : s
     ));
   };
@@ -509,10 +511,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   };
 
   // ==================== 坐标变换 ====================
-  // 机械臂坐标 (x, y, z) -> Three.js 场景坐标
-  // Three.js: x向右, y向上, z朝外(屏幕)
-  // 机械臂: x朝前, y朝左, z朝上
-  // 变换: sceneX = (armX - centerX) * scale, sceneY = (armZ - centerZ) * scale, sceneZ = -(armY - centerY) * scale
   const SCALE = 0.003;
   const toScene = (x: number, y: number, z: number): [number, number, number] => [
     (x - centerX) * SCALE,
@@ -522,7 +520,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
   // ==================== 3D 场景组件 ====================
   const Scene3D = () => {
-    // 预计算所有圆弧线（每个半径一层）
     const circleLines = useMemo(() => {
       const lines: { radius: number; theta: number; points: [number, number, number][] }[] = [];
       for (const r of radiusList) {
@@ -542,16 +539,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       return lines;
     }, [radiusList, step, thetaMax]);
 
-    // 所有采样点的场景坐标
     const posePositions = useMemo(() =>
       poseList.map(p => toScene(p.x, p.y, p.z)),
       [poseList]
     );
 
-    // 安全点场景坐标
     const safePos = toScene(safePoint.x, safePoint.y, safePoint.z);
-
-    // 相机位置
     const camPos = cameraPositionMap[viewMode];
 
     return (
@@ -565,11 +558,9 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           target={[0, 0, 0]}
         />
 
-        {/* 环境光 */}
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 5, 5]} intensity={0.8} />
 
-        {/* 坐标轴 */}
         <Line
           points={[[-1, 0, 0], [1, 0, 0]] as [number, number, number][]}
           color="#ef4444"
@@ -595,7 +586,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <div className="text-xs text-blue-400 font-mono">Z</div>
         </Html>
 
-        {/* 目标物体（原点，带发光） */}
         <Sphere args={[0.04, 32, 32]}>
           <meshBasicMaterial color="#fbbf24" />
         </Sphere>
@@ -603,7 +593,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <meshBasicMaterial color="#fbbf24" transparent opacity={0.2} side={THREE.BackSide} />
         </Sphere>
 
-        {/* 球面网格线（每层） */}
         {circleLines.map((cl, i) => (
           <Line
             key={`circle-${i}`}
@@ -615,7 +604,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           />
         ))}
 
-        {/* 安全点（蓝色大球） */}
         <Sphere args={[0.035, 24, 24]} position={safePos}>
           <meshBasicMaterial color="#6366f1" />
         </Sphere>
@@ -623,7 +611,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <meshBasicMaterial color="#6366f1" transparent opacity={0.15} side={THREE.BackSide} />
         </Sphere>
 
-        {/* 采样点（粉色小圆锥） */}
         {poseList.map((pose, i) => {
           const pos = posePositions[i];
           const isSelected = pose.id === selectedPoseId;
@@ -643,39 +630,31 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           );
         })}
 
-        {/* 全局相机姿态示意 - 左下角 */}
         <group position={[-0.8, -0.6, 0]}>
           <Html center style={{ pointerEvents: 'none' }}>
             <div className="bg-black/60 backdrop-blur-sm rounded px-2 py-1.5 text-white">
-              <div className="text-[9px] text-white/70 mb-1.5 text-center">相机姿态示意</div>
+              <div className="text-[9px] text-white/70 mb-1.5 text-center">{t('template.threeD.cameraPoseHint')}</div>
               <div className="relative w-10 h-10 mx-auto">
-                {/* 相机示意图 - 用箭头表示朝向 */}
                 <svg viewBox="0 0 40 40" className="w-full h-full">
-                  {/* 相机本体 */}
                   <rect x="12" y="14" width="16" height="12" rx="2" fill="#64748b" stroke="#94a3b8" strokeWidth="0.5"/>
-                  {/* 镜头 */}
                   <circle cx="28" cy="20" r="4" fill="#1e293b" stroke="#475569" strokeWidth="0.5"/>
-                  {/* X轴 - 红色 */}
                   <line x1="20" y1="20" x2="36" y2="20" stroke="#ef4444" strokeWidth="2"/>
                   <text x="34" y="17" fill="#ef4444" fontSize="8" fontWeight="bold">X</text>
-                  {/* Y轴 - 绿色 */}
                   <line x1="20" y1="20" x2="20" y2="8" stroke="#22c55e" strokeWidth="2"/>
                   <text x="17" y="10" fill="#22c55e" fontSize="8" fontWeight="bold">Y</text>
-                  {/* Z轴 - 蓝色（指向屏幕外） */}
                   <line x1="20" y1="20" x2="8" y2="28" stroke="#3b82f6" strokeWidth="2" strokeDasharray="2,1"/>
                   <text x="4" y="30" fill="#3b82f6" fontSize="8" fontWeight="bold">Z</text>
                 </svg>
               </div>
               <div className="flex justify-center gap-2 mt-1 text-[8px]">
-                <span className="text-red-400">X:右</span>
-                <span className="text-green-400">Y:上</span>
-                <span className="text-blue-400">Z:前</span>
+                <span className="text-red-400">X:{t('template.threeD.right')}</span>
+                <span className="text-green-400">Y:{t('template.threeD.up')}</span>
+                <span className="text-blue-400">Z:{t('template.threeD.forward')}</span>
               </div>
             </div>
           </Html>
         </group>
 
-        {/* 选中高亮 */}
         {selectedPose && (
           <Sphere args={[0.05, 16, 16]} position={toScene(selectedPose.x, selectedPose.y, selectedPose.z)}>
             <meshBasicMaterial color="#f43f5e" transparent opacity={0.3} side={THREE.BackSide} />
@@ -691,8 +670,8 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       {/* 顶部标题栏 */}
       <div className="flex items-center justify-between shrink-0">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">模板构建</h2>
-          <p className="text-sm text-slate-500 mt-1">用户：{username} · 模板：{templateName}</p>
+          <h2 className="text-2xl font-bold text-slate-900">{t('template.title')}</h2>
+          <p className="text-sm text-slate-500 mt-1">{t('template.userLabel', { username })} · {t('template.templateLabel')}：{templateName}</p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -700,7 +679,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors text-sm"
           >
             <Download size={16} />
-            导出配置
+            {t('template.actions.exportConfig')}
           </button>
         </div>
       </div>
@@ -715,7 +694,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <button
               key={s.key}
               onClick={() => {
-                // 只能回退，不能跳步
                 const curIdx = STEPS.findIndex(x => x.key === currentStep);
                 const thisIdx = STEPS.findIndex(x => x.key === s.key);
                 if (thisIdx <= curIdx) setCurrentStep(s.key);
@@ -735,34 +713,32 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         })}
         <div className="ml-auto flex items-center gap-2 text-xs text-slate-500">
           <span className="px-2 py-1 bg-slate-100/80 rounded-md">{poseList.length}</span>
-          <span>个位姿</span>
+          <span>{t('template.poseCount')}</span>
         </div>
       </div>
 
       {/* 步骤1：选择目标 */}
       {currentStep === 'target' && (
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
-          {/* 左侧：相机预览 - 固定4:3比例，最大宽度 */}
+          {/* 左侧：相机预览 */}
           <div className="xl:col-span-3 flex flex-col items-center">
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 overflow-hidden w-full">
               <div className="bg-slate-100/80 px-4 py-3 border-b border-slate-300/50 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Camera size={16} className="text-indigo-500" />
-                  <span className="text-sm font-medium text-slate-900">实时画面</span>
+                  <span className="text-sm font-medium text-slate-900">{t('template.target.realTimeFeed')}</span>
                 </div>
                 <span className="text-xs text-slate-500">640×480</span>
               </div>
-              {/* 相机预览区域 - 保持4:3比例 */}
               <div className="relative bg-slate-950" style={{ paddingBottom: '75%' }}>
                 <div className="absolute inset-0 flex items-center justify-center">
                   <div className="w-3/4 h-3/4 border-2 border-dashed border-slate-700/60 rounded-xl flex items-center justify-center">
                     <div className="text-center">
                       <Camera size={48} className="text-slate-600 mx-auto mb-2" />
-                      <p className="text-slate-500 text-sm">相机未连接</p>
+                      <p className="text-slate-500 text-sm">{t('template.target.cameraNotConnected')}</p>
                     </div>
                   </div>
                 </div>
-                {/* 目标框 - 固定比例的中心框 */}
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                   <div className="w-1/2 h-1/2 border-2 border-amber-400/60 rounded-lg shadow-lg shadow-amber-400/10">
                     <div className="absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 border-amber-400 rounded-tl" />
@@ -772,21 +748,20 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   </div>
                 </div>
                 <div className="absolute bottom-3 left-4 bg-black/40 backdrop-blur-sm px-2 py-1 rounded text-xs text-white/80">
-                  将目标物体置于框内
+                  {t('template.target.placeObjectInBox')}
                 </div>
               </div>
             </div>
 
-            {/* 相机下方状态指示 */}
             <div className="mt-3 flex items-center gap-4 text-xs text-slate-500">
               <div className="flex items-center gap-1.5">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                <span>系统就绪</span>
+                <span>{t('template.status.ready')}</span>
               </div>
               <div className="h-3 w-px bg-slate-200" />
-              <span>模板: {templateName}</span>
+              <span>{t('template.templateLabel')}: {templateName}</span>
               <div className="h-3 w-px bg-slate-200" />
-              <span>已选: {selectedPreset || '自定义颜色'}</span>
+              <span>{t('template.target.selectedColor')}: {selectedPreset || t('template.target.customColor')}</span>
             </div>
           </div>
 
@@ -795,21 +770,21 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-5">
               <h3 className="text-slate-900 font-semibold mb-4 flex items-center gap-2">
                 <Target size={18} className="text-indigo-500" />
-                目标物体配置
+                {t('template.target.configTitle')}
               </h3>
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">模板名称</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.target.templateName')}</label>
                   <input
                     type="text"
                     value={templateName}
                     onChange={e => setTemplateName(e.target.value)}
                     className="w-full bg-slate-100/80 border border-slate-300/60 rounded-xl px-4 py-2.5 text-slate-900 text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-                    placeholder="输入模板名称"
+                    placeholder={t('template.target.templateNamePlaceholder')}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">选择目标颜色</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.target.selectColor')}</label>
                   <div className="grid grid-cols-4 gap-2 mb-3">
                     {colorPresets.map((preset) => (
                       <button
@@ -830,15 +805,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     ))}
                   </div>
                   <p className="text-xs text-slate-400">
-                    💡 选择最接近的颜色，也可用下方滑块微调
+                    💡 {t('template.target.colorHint')}
                   </p>
                 </div>
 
-                {/* 颜色范围滑块 - 更紧凑 */}
+                {/* 颜色范围滑块 */}
                 <div className="space-y-3 mt-4">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-500">色调 (H)</label>
+                      <label className="text-xs text-slate-500">{t('template.target.hue')}</label>
                       <span className="text-xs text-slate-400 font-mono">{colorLower[0]}° - {colorUpper[0]}°</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -871,7 +846,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-500">饱和度 (S)</label>
+                      <label className="text-xs text-slate-500">{t('template.target.saturation')}</label>
                       <span className="text-xs text-slate-400 font-mono">{colorLower[1]} - {colorUpper[1]}</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -904,7 +879,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-500">亮度 (V)</label>
+                      <label className="text-xs text-slate-500">{t('template.target.value')}</label>
                       <span className="text-xs text-slate-400 font-mono">{colorLower[2]} - {colorUpper[2]}</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -974,7 +949,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               onClick={() => setCurrentStep('range')}
               className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
             >
-              下一步：设置范围
+              {t('template.actions.nextRange')}
               <ChevronRight size={18} />
             </button>
           </div>
@@ -988,11 +963,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-5">
               <h3 className="text-slate-900 font-semibold mb-4 flex items-center gap-2">
                 <Settings size={18} className="text-indigo-500" />
-                采集空间范围
+                {t('template.range.title')}
               </h3>
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">球心 X (mm)</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.range.centerX')}</label>
                   <input
                     type="number"
                     value={centerX}
@@ -1001,7 +976,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">球心 Y (mm)</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.range.centerY')}</label>
                   <input
                     type="number"
                     value={centerY}
@@ -1010,7 +985,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">球心 Z (mm)</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.range.centerZ')}</label>
                   <input
                     type="number"
                     value={centerZ}
@@ -1021,7 +996,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               </div>
 
               <div className="mt-5">
-                <label className="block text-sm text-slate-500 mb-2">采样半径列表 (mm)</label>
+                <label className="block text-sm text-slate-500 mb-2">{t('template.range.radiusList')}</label>
                 <div className="flex flex-wrap gap-2">
                   {radiusList.map((r, i) => (
                     <div key={i} className="flex items-center gap-1 bg-slate-100/70 rounded-lg px-2 py-1">
@@ -1048,14 +1023,14 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     className="flex items-center gap-1 px-3 py-1.5 bg-slate-100/60 hover:bg-slate-200/70 rounded-lg text-slate-500 hover:text-slate-900 text-sm transition-colors"
                   >
                     <Plus size={14} />
-                    添加
+                    {t('template.range.addRadius')}
                   </button>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4 mt-5">
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">采样步长 (°)</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.range.stepAngle')}</label>
                   <input
                     type="number"
                     value={step}
@@ -1066,7 +1041,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-slate-500 mb-2">最大极角 (°)</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.range.maxPolarAngle')}</label>
                   <input
                     type="number"
                     value={thetaMax}
@@ -1083,7 +1058,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-white/85 border border-slate-300/40 rounded-xl px-5 py-4 flex items-center gap-3">
               <Grid3X3 size={20} className="text-indigo-500" />
               <div>
-                <p className="text-slate-500 text-sm">预估位姿数量</p>
+                <p className="text-slate-500 text-sm">{t('template.range.estimatedPoses')}</p>
                 <p className="text-slate-900 text-xl font-bold">
                   {radiusList.length > 0
                     ? radiusList.reduce((acc, _r) => {
@@ -1115,14 +1090,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-5">
             <h3 className="text-slate-900 font-semibold mb-4 flex items-center gap-2">
               <Eye size={16} className="text-indigo-500" />
-              参数示意图
+              {t('template.range.paramDiagram')}
             </h3>
             <div className="aspect-square bg-slate-100 rounded-xl flex items-center justify-center relative overflow-hidden">
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="relative">
-                  {/* 球心 */}
                   <div className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-amber-400/80 rounded-full shadow-lg shadow-amber-400/30" />
-                  {/* 半径圆 */}
                   {radiusList.slice(0, 3).map((r, i) => (
                     <div
                       key={i}
@@ -1132,16 +1105,16 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   ))}
                 </div>
               </div>
-              <p className="text-slate-600 text-xs">参数预览</p>
+              <p className="text-slate-600 text-xs">{t('template.range.paramPreview')}</p>
             </div>
             <div className="mt-4 space-y-2">
               <div className="flex items-center gap-2 text-xs">
                 <div className="w-3 h-3 bg-amber-400/80 rounded-full" />
-                <span className="text-slate-500">球心</span>
+                <span className="text-slate-500">{t('template.range.centerPoint')}</span>
               </div>
               <div className="flex items-center gap-2 text-xs">
                 <div className="w-3 h-3 border border-indigo-500/50 rounded-full" />
-                <span className="text-slate-500">采样球面</span>
+                <span className="text-slate-500">{t('template.range.samplingSphere')}</span>
               </div>
             </div>
           </div>
@@ -1153,13 +1126,13 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               className="flex items-center gap-1 px-4 py-2 text-slate-500 hover:text-slate-900 transition-colors text-sm"
             >
               <ChevronLeft size={18} />
-              上一步
+              {t('template.actions.prev')}
             </button>
             <button
               onClick={() => setCurrentStep('generate')}
               className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-medium transition-colors"
             >
-              下一步：生成位姿
+              {t('template.actions.nextGenerate')}
               <ChevronRight size={18} />
             </button>
           </div>
@@ -1173,27 +1146,27 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="w-20 h-20 bg-indigo-100/60 rounded-full flex items-center justify-center mx-auto mb-6">
               <Zap size={36} className="text-indigo-500" />
             </div>
-            <h3 className="text-slate-900 text-xl font-bold mb-2">准备生成采集位姿</h3>
+            <h3 className="text-slate-900 text-xl font-bold mb-2">{t('template.generate.title')}</h3>
             <p className="text-slate-500 text-sm mb-8">
-              系统将根据您的参数配置，自动计算所有相机采集位姿
+              {t('template.generate.description')}
             </p>
 
             <div className="bg-slate-100/60 rounded-xl p-4 mb-8 text-left">
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">球心坐标</span>
+                  <span className="text-slate-500">{t('template.generate.centerCoords')}</span>
                   <span className="text-slate-900 font-mono">[{centerX}, {centerY}, {centerZ}]</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">采样半径</span>
+                  <span className="text-slate-500">{t('template.generate.radiusList')}</span>
                   <span className="text-slate-900 font-mono">[{radiusList.join(', ')}] mm</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">采样步长</span>
+                  <span className="text-slate-500">{t('template.generate.stepAngle')}</span>
                   <span className="text-slate-900 font-mono">{step}°</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">最大极角</span>
+                  <span className="text-slate-500">{t('template.generate.maxPolarAngle')}</span>
                   <span className="text-slate-900 font-mono">{thetaMax}°</span>
                 </div>
               </div>
@@ -1216,7 +1189,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 onClick={() => setCurrentStep('range')}
                 className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl font-medium transition-colors"
               >
-                返回修改
+                {t('template.actions.backToModify')}
               </button>
               <button
                 onClick={() => {
@@ -1226,14 +1199,14 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="flex-[2] py-3 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Zap size={18} />
-                生成位姿列表
+                {t('template.actions.generatePoseList')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 步骤4：预览位姿 - 3D可视化 */}
+      {/* 步骤4：预览位姿 */}
       {currentStep === 'preview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* 3D 画布 */}
@@ -1241,9 +1214,8 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-slate-100/80 px-4 py-3 border-b border-slate-300/50 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Eye size={16} className="text-indigo-500" />
-                <span className="text-sm font-medium text-slate-900">3D 位姿预览</span>
+                <span className="text-sm font-medium text-slate-900">{t('template.preview.threeDTitle')}</span>
               </div>
-              {/* 视角切换 */}
               <div className="flex items-center gap-1 bg-white/95 rounded-lg p-1">
                 {(['sphere', 'top', 'front'] as const).map(mode => (
                   <button
@@ -1255,7 +1227,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                         : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
-                    {mode === 'sphere' ? '球面' : mode === 'top' ? '俯视' : '侧视'}
+                    {mode === 'sphere' ? t('template.preview.sphere') : mode === 'top' ? t('template.preview.top') : t('template.preview.front')}
                   </button>
                 ))}
               </div>
@@ -1270,26 +1242,26 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               <div className="absolute bottom-3 left-3 bg-black/50 backdrop-blur-sm rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <div className="flex items-center gap-1.5">
                   <div className="w-2.5 h-2.5 bg-amber-400 rounded-full" />
-                  <span className="text-xs text-white/90">目标物体</span>
+                  <span className="text-xs text-white/90">{t('template.preview.targetObject')}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div className="w-2.5 h-2.5 bg-indigo-500 rounded-full" />
-                  <span className="text-xs text-white/90">安全起点</span>
+                  <span className="text-xs text-white/90">{t('template.preview.safeStart')}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div className="w-2.5 h-2.5 bg-pink-500 rounded-full" />
-                  <span className="text-xs text-white/90">采样点</span>
+                  <span className="text-xs text-white/90">{t('template.preview.samplePoint')}</span>
                 </div>
                 {selectedPose && (
                   <div className="flex items-center gap-1.5">
                     <div className="w-2.5 h-2.5 bg-red-500 rounded-full" />
-                    <span className="text-xs text-white/90">已选中</span>
+                    <span className="text-xs text-white/90">{t('template.preview.selected')}</span>
                   </div>
                 )}
               </div>
 
               <div className="absolute bottom-3 right-3 bg-black/50 backdrop-blur-sm rounded-lg px-3 py-2">
-                <p className="text-xs text-white/70">鼠标拖拽旋转 · 滚轮缩放 · 点击选点</p>
+                <p className="text-xs text-white/70">{t('template.preview.interactionHint')}</p>
               </div>
             </div>
           </div>
@@ -1300,7 +1272,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             {selectedPose ? (
               <div className="bg-white/95 rounded-2xl border border-indigo-300/60 p-4">
                 <div className="flex items-center justify-between mb-3">
-                  <h4 className="text-indigo-600 text-sm font-semibold">选中的位姿</h4>
+                  <h4 className="text-indigo-600 text-sm font-semibold">{t('template.preview.selectedPose')}</h4>
                   <button
                     onClick={handleResetView}
                     className="text-slate-500 hover:text-slate-900 transition-colors"
@@ -1344,15 +1316,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             ) : (
               <div className="bg-white/85 rounded-2xl border border-slate-300/50 p-4 text-center">
                 <MousePointerClick size={24} className="text-slate-700 mx-auto mb-2" />
-                <p className="text-slate-500 text-xs">点击 3D 视图中的点查看详情</p>
+                <p className="text-slate-500 text-xs">{t('template.preview.clickToSelect')}</p>
               </div>
             )}
 
             {/* 位姿列表 */}
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-300/50 flex items-center justify-between">
-                <h4 className="text-slate-900 text-sm font-medium">位姿列表</h4>
-                <span className="text-xs text-slate-500">{poseList.length} 个</span>
+                <h4 className="text-slate-900 text-sm font-medium">{t('template.preview.poseList')}</h4>
+                <span className="text-xs text-slate-500">{poseList.length} {t('template.preview.poseCount')}</span>
               </div>
               <div className="max-h-64 overflow-y-auto divide-y divide-slate-800/60">
                 {poseList.slice(0, 50).map(pose => (
@@ -1373,7 +1345,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 ))}
                 {poseList.length > 50 && (
                   <div className="px-4 py-2 text-center text-xs text-slate-600">
-                    还有 {poseList.length - 50} 个位姿...
+                    {t('template.preview.morePoses', { count: poseList.length - 50 })}
                   </div>
                 )}
               </div>
@@ -1399,13 +1371,13 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="flex items-center gap-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl transition-colors text-sm"
               >
                 <ChevronLeft size={18} />
-                返回
+                {t('template.actions.back')}
               </button>
               <button
                 onClick={() => setCurrentStep('collect')}
                 className="flex-1 py-2.5 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
               >
-                开始采集
+                {t('template.actions.startCollect')}
                 <ChevronRight size={18} />
               </button>
             </div>
@@ -1421,12 +1393,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-slate-100/80 px-4 py-3 border-b border-slate-300/50 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Camera size={16} className="text-indigo-500" />
-                <span className="text-sm font-medium text-slate-900">采集实时监控</span>
+                <span className="text-sm font-medium text-slate-900">{t('template.collect.realtimeMonitor')}</span>
               </div>
               {isCollecting && (
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                  <span className="text-red-600 text-xs font-medium">采集中</span>
+                  <span className="text-red-600 text-xs font-medium">{t('template.collect.collecting')}</span>
                 </div>
               )}
             </div>
@@ -1434,11 +1406,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               <div className="text-center">
                 <Camera size={48} className="text-slate-600 mx-auto mb-3" />
                 <p className="text-slate-500 text-sm">
-                  {isCollecting ? '正在采集...' : '等待开始采集'}
+                  {isCollecting ? t('template.collect.collectingInProgress') : t('template.collect.waitingToStart')}
                 </p>
                 {isCollecting && (
                   <p className="text-indigo-500 text-xs mt-2">
-                    进度：{collectionProgress}%
+                    {t('template.collect.progress')}：{collectionProgress}%
                   </p>
                 )}
               </div>
@@ -1451,12 +1423,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
               <h4 className="text-slate-900 text-sm font-medium mb-3 flex items-center gap-2">
                 <ShieldCheck size={16} className="text-indigo-500" />
-                设备状态检查
+                {t('template.collect.deviceStatus')}
               </h4>
               <div className="space-y-2">
-                {/* 机械臂状态 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">机械臂</span>
+                  <span className="text-sm text-slate-500">{t('template.collect.robotArm')}</span>
                   <div className="flex items-center gap-1.5">
                     {robotStatus.checking ? (
                       <Loader2 size={14} className="text-slate-400 animate-spin" />
@@ -1466,13 +1437,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                       <AlertCircle size={14} className="text-red-500" />
                     )}
                     <span className={`text-xs ${robotStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
-                      {robotStatus.checking ? '检查中...' : robotStatus.connected ? '已连接' : '未连接'}
+                      {robotStatus.checking ? t('template.collect.checking') : robotStatus.connected ? t('template.collect.connected') : t('template.collect.disconnected')}
                     </span>
                   </div>
                 </div>
-                {/* 双目相机状态 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">双目相机</span>
+                  <span className="text-sm text-slate-500">{t('template.collect.stereoCamera')}</span>
                   <div className="flex items-center gap-1.5">
                     {cameraStatus.checking ? (
                       <Loader2 size={14} className="text-slate-400 animate-spin" />
@@ -1482,7 +1452,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                       <AlertCircle size={14} className="text-red-500" />
                     )}
                     <span className={`text-xs ${cameraStatus.connected ? 'text-green-600' : 'text-red-600'}`}>
-                      {cameraStatus.checking ? '检查中...' : cameraStatus.connected ? '已连接' : '未连接'}
+                      {cameraStatus.checking ? t('template.collect.checking') : cameraStatus.connected ? t('template.collect.connected') : t('template.collect.disconnected')}
                     </span>
                   </div>
                 </div>
@@ -1493,7 +1463,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             {isCollecting && (
               <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-slate-500 text-sm">采集进度</span>
+                  <span className="text-slate-500 text-sm">{t('template.collect.progress')}</span>
                   <span className="text-slate-900 text-sm font-medium">{collectionProgress}%</span>
                 </div>
                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -1505,7 +1475,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <p className="text-slate-500 text-xs mt-2">
-                  已采集 {Math.round(poseList.length * collectionProgress / 100)} / {poseList.length} 个位姿
+                  {t('template.collect.collectedInfo', { collected: Math.round(poseList.length * collectionProgress / 100), total: poseList.length })}
                 </p>
               </div>
             )}
@@ -1520,17 +1490,17 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 {poseList.length === 0 ? (
                   <>
                     <AlertCircle size={20} />
-                    请先生成位姿
+                    {t('template.collect.generatePosesFirst')}
                   </>
                 ) : !robotStatus.connected || !cameraStatus.connected ? (
                   <>
                     <AlertCircle size={20} />
-                    设备未就绪
+                    {t('template.collect.deviceNotReady')}
                   </>
                 ) : (
                   <>
                     <Play size={20} />
-                    开始采集
+                    {t('template.collect.startCollect')}
                   </>
                 )}
               </button>
@@ -1540,20 +1510,20 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-3 bg-red-500 text-white hover:bg-red-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Square size={20} />
-                停止采集
+                {t('template.collect.stopCollect')}
               </button>
             )}
 
             {/* 采集记录 */}
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-300/50 flex items-center justify-between">
-                <h4 className="text-slate-900 text-sm font-medium">采集记录</h4>
+                <h4 className="text-slate-900 text-sm font-medium">{t('template.collect.collectionRecords')}</h4>
               </div>
               <div className="divide-y divide-slate-800/60 max-h-48 overflow-y-auto">
                 {sessions.length === 0 ? (
                   <div className="px-4 py-8 text-center">
                     <FileText size={24} className="text-slate-700 mx-auto mb-2" />
-                    <p className="text-slate-600 text-xs">暂无采集记录</p>
+                    <p className="text-slate-600 text-xs">{t('template.collect.noRecords')}</p>
                   </div>
                 ) : (
                   sessions.map(session => (
@@ -1569,14 +1539,14 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                             ? 'bg-red-900/40 text-red-600'
                             : 'bg-slate-100 text-slate-500'
                         }`}>
-                          {session.status === 'completed' ? '已完成' :
-                           session.status === 'running' ? '采集中' :
-                           session.status === 'failed' ? '失败' : '等待'}
+                          {session.status === 'completed' ? t('template.collect.completed') :
+                           session.status === 'running' ? t('template.collect.collecting') :
+                           session.status === 'failed' ? t('template.collect.failed') : t('template.collect.pending')}
                         </span>
                       </div>
                       <p className="text-slate-500 text-xs">
-                        {session.startTime && `开始于 ${session.startTime}`}
-                        {session.collectedPoses > 0 && ` · ${session.collectedPoses} 个位姿`}
+                        {session.startTime && `${t('template.collect.startedAt')} ${session.startTime}`}
+                        {session.collectedPoses > 0 && ` · ${session.collectedPoses} ${t('template.collect.poses')}`}
                       </p>
                     </div>
                   ))
@@ -1584,13 +1554,13 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               </div>
             </div>
 
-            {/* 前往聚类（开发阶段直接显示） */}
+            {/* 前往聚类 */}
             <button
               onClick={() => setCurrentStep('cluster')}
               className="w-full py-3 bg-violet-500 text-white hover:bg-violet-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
             >
               <Grid3X3 size={18} />
-              前往聚类
+              {t('template.actions.goToCluster')}
               <ChevronRight size={18} />
             </button>
 
@@ -1613,7 +1583,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="flex items-center gap-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl transition-colors text-sm"
               >
                 <ChevronLeft size={18} />
-                返回
+                {t('template.actions.back')}
               </button>
             </div>
           </div>
@@ -1627,18 +1597,18 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <div className="lg:col-span-2 bg-white/95 rounded-2xl border border-slate-300/50 p-6">
             <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
               <Grid3X3 size={20} className="text-violet-500" />
-              图像聚类
+              {t('template.cluster.title')}
             </h3>
             <p className="text-slate-600 text-sm mb-4">
-              对采集的图像进行相似性聚类，自动将相似图像分组，便于后续标注处理。
+              {t('template.cluster.description')}
             </p>
 
-            {/* 聚类参数（可修改） */}
+            {/* 聚类参数 */}
             <div className="bg-slate-50 rounded-xl p-4 mb-4">
-              <h4 className="text-sm font-medium text-slate-700 mb-3">聚类参数</h4>
+              <h4 className="text-sm font-medium text-slate-700 mb-3">{t('template.cluster.params')}</h4>
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">t1 粗类心:</label>
+                  <label className="text-xs text-slate-500 shrink-0">t1 {t('template.cluster.coarseCenter')}:</label>
                   <input
                     type="number"
                     min="0"
@@ -1650,7 +1620,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">t2 灰度:</label>
+                  <label className="text-xs text-slate-500 shrink-0">t2 {t('template.cluster.grayscale')}:</label>
                   <input
                     type="number"
                     min="0"
@@ -1662,7 +1632,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">t3 曲线:</label>
+                  <label className="text-xs text-slate-500 shrink-0">t3 {t('template.cluster.curve')}:</label>
                   <input
                     type="number"
                     min="0"
@@ -1674,7 +1644,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 shrink-0">t4 精类心:</label>
+                  <label className="text-xs text-slate-500 shrink-0">t4 {t('template.cluster.fineCenter')}:</label>
                   <input
                     type="number"
                     min="0"
@@ -1686,16 +1656,16 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
               </div>
-              <p className="text-[10px] text-slate-400 mt-2">参数范围: 0 ~ 1，数值越大聚类越严格</p>
+              <p className="text-[10px] text-slate-400 mt-2">{t('template.cluster.paramHint')}</p>
             </div>
 
             {/* 聚类结果预览 */}
             {clusterResult && (
               <div className="bg-emerald-50 rounded-xl p-4">
-                <h4 className="text-sm font-medium text-emerald-700 mb-2">聚类结果</h4>
+                <h4 className="text-sm font-medium text-emerald-700 mb-2">{t('template.cluster.resultTitle')}</h4>
                 <div className="text-xs text-emerald-600">
-                  <p>类心数量: {clusterResult.centerCount}</p>
-                  <p>分组数量: {clusterResult.simGroups}</p>
+                  <p>{t('template.cluster.centerCount')}: {clusterResult.centerCount}</p>
+                  <p>{t('template.cluster.groupCount')}: {clusterResult.simGroups}</p>
                 </div>
               </div>
             )}
@@ -1705,7 +1675,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <div className="space-y-4">
             {/* 开始聚类按钮 */}
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
-              <h4 className="text-sm font-medium text-slate-700 mb-3">聚类控制</h4>
+              <h4 className="text-sm font-medium text-slate-700 mb-3">{t('template.cluster.control')}</h4>
               <button
                 onClick={startClustering}
                 disabled={isClustering}
@@ -1714,12 +1684,12 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 {isClustering ? (
                   <>
                     <Loader2 size={18} className="animate-spin" />
-                    聚类中... {clusterProgress}%
+                    {t('template.cluster.clustering')}... {clusterProgress}%
                   </>
                 ) : (
                   <>
                     <Grid3X3 size={18} />
-                    开始聚类
+                    {t('template.cluster.startClustering')}
                   </>
                 )}
               </button>
@@ -1735,7 +1705,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Wand2 size={18} />
-                前往自动标注
+                {t('template.actions.goToAnnotate')}
                 <ChevronRight size={18} />
               </button>
             )}
@@ -1746,7 +1716,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               className="w-full py-2.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
             >
               <ChevronLeft size={16} />
-              返回采集
+              {t('template.actions.backToCollect')}
             </button>
           </div>
         </div>
@@ -1761,7 +1731,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-slate-900 font-semibold flex items-center gap-2">
                   <FolderOpen size={18} className="text-indigo-500" />
-                  数据集信息
+                  {t('template.annotate.datasetInfo')}
                 </h3>
               </div>
               {annotationDataset ? (
@@ -1769,24 +1739,24 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   <div className="bg-slate-100/60 rounded-xl p-4 text-center">
                     <ImageIcon size={24} className="text-indigo-500 mx-auto mb-2" />
                     <p className="text-slate-900 text-xl font-bold">{annotationDataset.imageCount}</p>
-                    <p className="text-slate-500 text-xs">图像数量</p>
+                    <p className="text-slate-500 text-xs">{t('template.annotate.imageCount')}</p>
                   </div>
                   <div className="bg-slate-100/60 rounded-xl p-4 text-center">
                     <CheckCheck size={24} className="text-green-600 mx-auto mb-2" />
                     <p className="text-slate-900 text-xl font-bold">{annotationDataset.annotatedCount}</p>
-                    <p className="text-slate-500 text-xs">已标注</p>
+                    <p className="text-slate-500 text-xs">{t('template.annotate.annotated')}</p>
                   </div>
                   <div className="bg-slate-100/60 rounded-xl p-4 text-center">
                     <AlertCircle size={24} className="text-amber-600 mx-auto mb-2" />
                     <p className="text-slate-900 text-xl font-bold">{annotationDataset.unannotatedCount}</p>
-                    <p className="text-slate-500 text-xs">待标注</p>
+                    <p className="text-slate-500 text-xs">{t('template.annotate.pending')}</p>
                   </div>
                 </div>
               ) : (
                 <div className="text-center py-8">
                   <FileText size={32} className="text-slate-700 mx-auto mb-2" />
-                  <p className="text-slate-500 text-sm">暂无可用数据集</p>
-                  <p className="text-slate-600 text-xs mt-1">请先完成步骤5的数据采集</p>
+                  <p className="text-slate-500 text-sm">{t('template.annotate.noDataset')}</p>
+                  <p className="text-slate-600 text-xs mt-1">{t('template.annotate.noDatasetHint')}</p>
                 </div>
               )}
             </div>
@@ -1796,7 +1766,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
               <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-5">
                 <h3 className="text-slate-900 font-semibold mb-4 flex items-center gap-2">
                   <Brain size={18} className="text-indigo-500" />
-                  标注方法
+                  {t('template.annotate.methodTitle')}
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   <button
@@ -1815,7 +1785,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                       )}
                     </div>
                     <p className="text-xs text-slate-500">Segment Anything Model</p>
-                    <p className="text-xs text-slate-600 mt-1">推荐使用，效果最佳</p>
+                    <p className="text-xs text-slate-600 mt-1">{t('template.annotate.samRecommended')}</p>
                   </button>
                   <button
                     onClick={() => setAnnotationMethod('GrabCut')}
@@ -1832,13 +1802,13 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                         <CheckCheck size={16} className="ml-auto text-indigo-500" />
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">传统图像分割算法</p>
-                    <p className="text-xs text-slate-600 mt-1">速度较快，精度一般</p>
+                    <p className="text-xs text-slate-500">{t('template.annotate.grabCutDesc')}</p>
+                    <p className="text-xs text-slate-600 mt-1">{t('template.annotate.grabCutNote')}</p>
                   </button>
                 </div>
 
                 <div className="mt-4">
-                  <label className="block text-sm text-slate-500 mb-2">标注格式</label>
+                  <label className="block text-sm text-slate-500 mb-2">{t('template.annotate.formatLabel')}</label>
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       onClick={() => setAnnotationFormat('OBB')}
@@ -1850,7 +1820,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     >
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm">OBB</span>
-                        <span className="text-xs text-slate-500 ml-auto">旋转框</span>
+                        <span className="text-xs text-slate-500 ml-auto">{t('template.annotate.rotatedBox')}</span>
                         {annotationFormat === 'OBB' && <CheckCheck size={14} className="text-indigo-500" />}
                       </div>
                     </button>
@@ -1864,7 +1834,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     >
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm">HBB</span>
-                        <span className="text-xs text-slate-500 ml-auto">水平框</span>
+                        <span className="text-xs text-slate-500 ml-auto">{t('template.annotate.horizontalBox')}</span>
                         {annotationFormat === 'HBB' && <CheckCheck size={14} className="text-indigo-500" />}
                       </div>
                     </button>
@@ -1877,7 +1847,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             {isAnnotating && (
               <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-5">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-slate-500 text-sm">标注进度</span>
+                  <span className="text-slate-500 text-sm">{t('template.annotate.progress')}</span>
                   <span className="text-slate-900 text-sm font-medium">{annotationProgress}%</span>
                 </div>
                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -1889,7 +1859,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   />
                 </div>
                 <p className="text-slate-500 text-xs mt-2">
-                  已标注 {Math.round((annotationDataset?.imageCount ?? 0) * annotationProgress / 100)} / {annotationDataset?.imageCount ?? 0} 张图像
+                  {t('template.annotate.annotatedInfo', { annotated: Math.round((annotationDataset?.imageCount ?? 0) * annotationProgress / 100), total: annotationDataset?.imageCount ?? 0 })}
                 </p>
               </div>
             )}
@@ -1898,7 +1868,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             {annotationSessions.length > 0 && (
               <div className="bg-white/95 rounded-2xl border border-slate-300/50 overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-300/50">
-                  <h4 className="text-slate-900 text-sm font-medium">标注历史</h4>
+                  <h4 className="text-slate-900 text-sm font-medium">{t('template.annotate.historyTitle')}</h4>
                 </div>
                 <div className="divide-y divide-slate-800/60 max-h-48 overflow-y-auto">
                   {annotationSessions.map(session => (
@@ -1914,15 +1884,15 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                             ? 'bg-red-900/40 text-red-600'
                             : 'bg-slate-100 text-slate-500'
                         }`}>
-                          {session.status === 'completed' ? '已完成' :
-                           session.status === 'running' ? '标注中' :
-                           session.status === 'failed' ? '失败' : '等待'}
+                          {session.status === 'completed' ? t('template.annotate.completed') :
+                           session.status === 'running' ? t('template.annotate.annotating') :
+                           session.status === 'failed' ? t('template.annotate.failed') : t('template.annotate.pending')}
                         </span>
                       </div>
                       <div className="flex items-center gap-4 text-xs text-slate-500">
                         <span>{session.format}</span>
                         {session.startTime && <span>{session.startTime}</span>}
-                        <span>{session.annotatedCount}/{session.totalCount} 张</span>
+                        <span>{session.annotatedCount}/{session.totalCount} {t('template.annotate.images')}</span>
                       </div>
                       {session.outputPath && (
                         <p className="text-xs text-slate-600 mt-1 font-mono truncate">{session.outputPath}</p>
@@ -1951,7 +1921,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
           <div className="space-y-4">
             {/* SAM 路径 */}
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
-              <label className="block text-sm text-slate-500 mb-2">SAM 模型路径</label>
+              <label className="block text-sm text-slate-500 mb-2">{t('template.annotate.samModelPath')}</label>
               <div className="flex items-center gap-2">
                 <FolderOpen size={14} className="text-slate-600 shrink-0" />
                 <span className="text-xs text-slate-500 font-mono truncate">{samCheckpointPath}</span>
@@ -1966,7 +1936,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-3 bg-violet-500 hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Wand2 size={20} />
-                开始自动标注
+                {t('template.annotate.startAnnotation')}
               </button>
             ) : (
               <button
@@ -1974,7 +1944,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-3 bg-red-500 text-white hover:bg-red-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Square size={20} />
-                停止标注
+                {t('template.annotate.stopAnnotation')}
               </button>
             )}
 
@@ -1985,7 +1955,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-3 bg-indigo-600 text-white hover:bg-indigo-500 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 <Brain size={18} />
-                前往训练
+                {t('template.actions.goToTrain')}
                 <ChevronRight size={18} />
               </button>
             )}
@@ -2005,7 +1975,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 text-sm"
               >
                 <Download size={16} />
-                导出标注文件
+                {t('template.actions.exportAnnotations')}
               </button>
             )}
 
@@ -2016,7 +1986,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                 className="flex items-center gap-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl transition-colors text-sm"
               >
                 <ChevronLeft size={18} />
-                返回
+                {t('template.actions.back')}
               </button>
             </div>
           </div>
@@ -2027,10 +1997,9 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       <div className="bg-amber-50/60 border border-amber-200/60 rounded-xl px-5 py-4 flex items-start gap-3">
         <AlertCircle size={18} className="text-amber-600 mt-0.5 shrink-0" />
         <div>
-          <p className="text-amber-300 text-sm font-medium">接口说明</p>
+          <p className="text-amber-300 text-sm font-medium">{t('template.info.apiTitle')}</p>
           <p className="text-amber-600/80 text-xs mt-1">
-            模板构建系统需要与机械臂控制软件配合使用。位姿数据通过 TCP/IP 协议传输到机械臂控制器。
-            采集过程中请勿进入机械臂工作区域。
+            {t('template.info.apiDescription')}
           </p>
         </div>
       </div>
