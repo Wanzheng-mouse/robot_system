@@ -6,9 +6,14 @@
   "scripts": {
     "dev": "vite",
     "dev:backend": "tsx backend/server.ts",
+    "dev:all": "node scripts/dev-all.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
+    "test": "node --import tsx --test backend/tests/*.test.mjs backend/tests/*.test.js backend/tests/*.test.ts config/*.test.mjs",
+    "test:p02-e2e": "node backend/scripts/p02-e2e-regression.mjs",
+    "test:p03-e2e": "node backend/scripts/p03-e2e-regression.mjs",
+    "test:pc-e2e": "node backend/scripts/pc-e2e-regression.mjs",
     "install-backend": "cd backend && npm install"
   },
   "dependencies": {
@@ -37,6 +42,7 @@
     "@types/three": "0.170.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "3.4.17",
     "typescript": "^5.6.3",
     "vite": "^6.0.0"
   }

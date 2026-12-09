@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
+import { PYTHON_CMD } from '../utils/pythonEnv.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -58,11 +59,13 @@ function parseCameraListOutput(output) {
  */
 router.get('/cameras', async (req, res) => {
   const pythonScriptPath = path.join(__dirname, '../../algorithm/camera/RealTimeCamera.py');
-  const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
 
   try {
     const output = await new Promise((resolve, reject) => {
-      const proc = spawn(pythonCmd, ['-u', pythonScriptPath, '--list']);
+      const proc = spawn(PYTHON_CMD, ['-u', pythonScriptPath, '--list'], {
+        windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
+      });
       let stdout = '';
       let stderr = '';
       let resolved = false;

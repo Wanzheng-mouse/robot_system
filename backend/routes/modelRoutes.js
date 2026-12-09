@@ -8,23 +8,16 @@ import { fileURLToPath } from 'url';
 import * as modelModel from '../db/modelModel.js';
 import * as logModel from '../db/logModel.js';
 import { logService } from '../services/logService.js';
+import { requireAdminRole, requireControlRole } from '../middleware/permissions.js';
+import { PYTHON_CMD } from '../utils/pythonEnv.js';
+import { trackProcess, killProcessTree } from '../utils/processRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
 
-// Admin 权限中间件 - 支持通过 header 或 body 传递角色
-const requireAdmin = (req, res, next) => {
-  const role = req.body?.role || req.headers['x-user-role'];
-  if (role === 'admin') {
-    next();
-  } else {
-    res.status(403).json({ success: false, error: '需要管理员权限' });
-  }
-};
-
-const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+const pythonCmd = PYTHON_CMD;
 
 /**
  * 调用 Python 验证脚本，检查权重文件是否可加载且类型匹配
@@ -34,10 +27,11 @@ function validateModelWeight(filePath, expectedType) {
   return new Promise((resolve) => {
     const scriptPath = path.join(__dirname, '../../algorithm/validateModel.py');
     const proc = spawn(pythonCmd, ['-u', scriptPath, filePath, expectedType]);
+    trackProcess(proc);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
-      proc.kill('SIGKILL');
+      killProcessTree(proc);
       resolve({ valid: false, error: '验证脚本执行超时' });
     }, 60000);
     proc.stdout.on('data', d => { stdout += d.toString(); });
@@ -138,7 +132,7 @@ router.get('/models/active', async (req, res) => {
 /**
  * POST /api/models - 添加新模型
  */
-router.post('/models', async (req, res) => {
+router.post('/models', requireControlRole, async (req, res) => {
   try {
     const { name, type, file_path, file_size, description } = req.body;
     if (!name || !type) {
@@ -165,7 +159,7 @@ router.post('/models', async (req, res) => {
 /**
  * POST /api/models/upload - 上传模型权重文件
  */
-router.post('/models/upload', upload.single('weight'), async (req, res) => {
+router.post('/models/upload', requireControlRole, upload.single('weight'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: '未上传文件' });
@@ -255,7 +249,7 @@ router.post('/models/upload', upload.single('weight'), async (req, res) => {
  * 管理员可删除任意模型（已存在功能），同时删除物理权重文件
  * 并同步清空 trained_models 表中对应的 registered_model_id
  */
-router.delete('/models/:id', requireAdmin, async (req, res) => {
+router.delete('/models/:id', requireAdminRole, async (req, res) => {
   try {
     const { id } = req.params;
     // 获取模型信息用于日志和物理文件清理
@@ -305,7 +299,7 @@ router.delete('/models/:id', requireAdmin, async (req, res) => {
 /**
  * PUT /api/models/:id/deactivate - 取消激活指定模型（不清空 is_active 不激活其他）
  */
-router.put('/models/:id/deactivate', async (req, res) => {
+router.put('/models/:id/deactivate', requireAdminRole, async (req, res) => {
   try {
     const { id } = req.params;
     const { type } = req.body;
@@ -340,7 +334,7 @@ router.put('/models/:id/deactivate', async (req, res) => {
 /**
  * PUT /api/models/:id/activate - 激活指定模型
  */
-router.put('/models/:id/activate', async (req, res) => {
+router.put('/models/:id/activate', requireAdminRole, async (req, res) => {
   try {
     const { id } = req.params;
     const { type } = req.body;

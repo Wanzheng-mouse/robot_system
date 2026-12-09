@@ -6,9 +6,12 @@ import session from 'express-session';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { listenOnBackendPort, resolveBackendPort } from '../config/backendPort.mjs';
 
 import userRoutes from './routes/userRoutes.js';
 import detectionRoutes from './routes/detectionRoutes.js';
+import algorithmRunRoutes, { initAlgorithmRuns } from './routes/algorithmRunRoutes.js';
+import operatorFlowRoutes from './routes/operatorFlowRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
 import logRoutes from './routes/logRoutes.js';
 import modelRoutes from './routes/modelRoutes.js';
@@ -16,11 +19,21 @@ import taskRoutes from './routes/taskRoutes.js';
 import trainingRoutes from './routes/trainingRoutes.js';
 import cameraRoutes from './routes/cameraRoutes.js';
 import robotRoutes from './routes/robotRoutes.js';
+import configRoutes from './routes/configRoutes.js';
+import calibrationRoutes from './routes/calibrationRoutes.js';
+import visionRoutes from './routes/visionRoutes.js';
+import * as configModel from './db/configModel.js';
+import * as visionModel from './db/visionModel.js';
 import * as userModel from './db/userModel.js';
 import * as logModel from './db/logModel.js';
 import * as modelModel from './db/modelModel.js';
 import * as taskModel from './db/taskModel.js';
 import * as trainingModel from './db/trainingModel.js';
+import { requireAuth } from './middleware/auth.js';
+import { killAllProcesses } from './utils/processRegistry.js';
+import { robotService } from './services/robotService.js';
+import { taskEngine } from './services/taskEngine.js';
+import { validateStartupConfig, reportStartupConfig } from './services/startupConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,40 +46,38 @@ process.on('uncaughtException', (err) => {
   }
 });
 
-const DEFAULT_PORT = parseInt(process.env.PORT || '3000', 10);
-const MAX_PORT_ATTEMPTS = 10;
-
-/** 端口回退监听：被占用时自动 +1 重试，最多尝试 MAX_PORT_ATTEMPTS 次 */
-async function listenWithRetry(app: express.Application, startPort: number): Promise<{ server: any; port: number }> {
-  for (let port = startPort; port < startPort + MAX_PORT_ATTEMPTS; port++) {
-    try {
-      const server = await new Promise<any>((resolve, reject) => {
-        const srv = app.listen(port, '0.0.0.0', () => resolve(srv));
-        srv.on('error', (err: any) => {
-          if (err.code === 'EADDRINUSE' && port < startPort + MAX_PORT_ATTEMPTS - 1) {
-            console.log(`[Server] 端口 ${port} 被占用，尝试 ${port + 1}...`);
-            srv.close();
-            reject(err);
-          } else {
-            reject(err);
-          }
-        });
-      });
-      return { server, port };
-    } catch (err: any) {
-      if (err.code !== 'EADDRINUSE') throw err;
-      // EADDRINUSE → 继续尝试下一个端口
-    }
+// 服务退出时统一回收 Python 子进程，避免孤儿进程占用相机/GPU
+const shutdownChildren = () => {
+  try {
+    taskEngine.stop();
+  } catch {
+    /* ignore */
   }
-  throw new Error(`[Server] 端口 ${startPort}-${startPort + MAX_PORT_ATTEMPTS - 1} 均被占用`);
-}
+  try {
+    void robotService.shutdown();
+  } catch {
+    /* ignore */
+  }
+  try {
+    killAllProcesses();
+  } catch (err: any) {
+    console.error('[进程] 清理子进程失败:', err.message);
+  }
+};
+process.on('SIGINT', () => { shutdownChildren(); process.exit(0); });
+process.on('SIGTERM', () => { shutdownChildren(); process.exit(0); });
+process.on('exit', shutdownChildren);
 
 async function startServer() {
+  const backendPort = resolveBackendPort();
+  const startupConfig = validateStartupConfig();
+  reportStartupConfig(startupConfig);
+  if (!startupConfig.ok) throw new Error('启动配置校验失败，请检查执行模式与仿真开关');
   const app = express();
 
   // Initialize DB
   userModel.init();
-  logModel.init();
+  await logModel.init();
   // V2.1.0 迁移:password → password_hash(bcrypt 重 hash)
   try {
     const { migratePasswordHash } = await import('./db/migrations/001_password_hash.js');
@@ -98,61 +109,16 @@ async function startServer() {
   await modelModel.init();
   taskModel.init();
   trainingModel.init();
-
-  // 历史数据迁移
+  configModel.init();
+  visionModel.init();
   try {
-    const { createDatabase } = await import('./db/database.js');
-    const oldDb = createDatabase('users.db');
-
-    const oldResults: any[] = await new Promise((resolve, reject) => {
-      oldDb.all('SELECT * FROM algorithm_results ORDER BY timestamp ASC', [], (err, rows: any[]) => {
-        if (err) reject(err);
-        else resolve(rows || []);
-      });
-    });
-
-    if (oldResults.length > 0) {
-      const currentResults: any[] = await logModel.getAllResults();
-      const currentDates = new Set(currentResults.map((r: any) => r.timestamp ? r.timestamp.split(' ')[0] : ''));
-      const needMigration = currentResults.length === 0 || currentDates.size <= 1;
-
-      if (needMigration) {
-        console.log(` [DB] 检测到需要迁移: 当前${currentResults.length}条记录，${currentDates.size}个日期，users.db有${oldResults.length}条记录`);
-        if (currentResults.length > 0) {
-          await logModel.clearLogs();
-          console.log(` [DB] 已清空 system_logs (${currentResults.length}条)`);
-        }
-        for (const row of oldResults) {
-          let bjTimestamp = row.timestamp;
-          if (row.timestamp) {
-            try {
-              const utcDate = new Date(row.timestamp + 'Z');
-              const bjDate = new Date(utcDate.getTime() + 8 * 3600000);
-              bjTimestamp = bjDate.toISOString().replace('T', ' ').split('.')[0];
-            } catch (e) {
-              bjTimestamp = row.timestamp;
-            }
-          }
-          await logModel.saveResult({
-            level: 'success',
-            category: '算法结果',
-            mode: row.mode,
-            result: row.result,
-            metric: row.metric,
-            img_base64: row.img_base64 || '',
-            operator: '',
-            timestamp: bjTimestamp
-          });
-        }
-        console.log(` [DB] 已从 users.db 迁移 ${oldResults.length} 条历史算法结果`);
-      } else {
-        console.log(` [DB] 数据已存在，共${currentResults.length}条记录，${currentDates.size}个日期，跳过迁移`);
-      }
-    }
-    oldDb.close();
+    await initAlgorithmRuns();
+    app.locals.algorithmRunsReady = true;
   } catch (err: any) {
-    console.error(' [DB] 历史数据迁移失败:', err.message);
+    console.error(' [DB] 算法溯源初始化失败:', err.message);
   }
+
+  // 旧版算法结果不再自动导入。历史清理由独立维护工具显式执行。
 
   // 写入系统启动日志
   logModel.saveLog({
@@ -184,16 +150,22 @@ async function startServer() {
   }));
 
   // API Routes
+  // userRoutes 内置登录/登出/健康检查，必须保持公开；其余业务接口一律要求登录态
   app.use('/api/user', userRoutes);
   app.use('/api', userRoutes);
-  app.use('/api', detectionRoutes);
-  app.use('/api', systemRoutes);
-  app.use('/api', logRoutes);
-  app.use('/api', modelRoutes);
-  app.use('/api', taskRoutes);
-  app.use('/api', trainingRoutes);
-  app.use('/api', cameraRoutes);
-  app.use('/api', robotRoutes);
+  app.use('/api/algorithm-runs', requireAuth, algorithmRunRoutes);
+  app.use('/api/operator-flows', requireAuth, operatorFlowRoutes);
+  app.use('/api', requireAuth, detectionRoutes);
+  app.use('/api', requireAuth, systemRoutes);
+  app.use('/api', requireAuth, logRoutes);
+  app.use('/api', requireAuth, modelRoutes);
+  app.use('/api', requireAuth, taskRoutes);
+  app.use('/api', requireAuth, trainingRoutes);
+  app.use('/api', requireAuth, cameraRoutes);
+  app.use('/api', requireAuth, robotRoutes);
+  app.use('/api', requireAuth, configRoutes);
+  app.use('/api', requireAuth, calibrationRoutes);
+  app.use('/api', requireAuth, visionRoutes);
 
   // Health check
   app.get('/api/health', (req, res) => {
@@ -210,10 +182,10 @@ async function startServer() {
     app.get('*', (req, res) => res.sendFile(path.resolve(__dirname, '../dist', 'index.html')));
   }
 
-  const { server, port: actualPort } = await listenWithRetry(app, DEFAULT_PORT);
+  const server = await listenOnBackendPort(app, backendPort);
   console.log(`\n🚀 IPRIS 后端服务已就绪`);
   console.log(`-----------------------------------------`);
-  console.log(` API 地址: http://localhost:${actualPort}`);
+  console.log(` API 地址: http://localhost:${backendPort}`);
   console.log(`-----------------------------------------\n`);
 
   // Initialize logService WebSocket (before cameraService to ensure proper initialization order)
@@ -224,6 +196,17 @@ async function startServer() {
   // Initialize Camera WebSocket Service
   const { cameraService } = await import('./services/cameraService.ts');
   cameraService.init(server);
+
+  // B1：常驻机器人服务（命令队列 + 状态广播 + 看门狗）
+  await robotService.init(server);
+  console.log('[Server] 常驻机器人服务已启动');
+
+  // C1：后端任务引擎（DB 队列 + worker + 步骤落库 + 事件 WS）
+  await taskEngine.init(server);
+  console.log('[Server] 后端任务引擎已启动');
 }
 
-startServer();
+startServer().catch(error => {
+  console.error('[Server] 启动失败:', error.message);
+  process.exitCode = 1;
+});

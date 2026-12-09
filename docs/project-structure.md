@@ -1,291 +1,175 @@
 # IPRIS Robot System - 项目结构
 
-本文档展示完整的项目目录结构及其说明。
+本文档是**唯一的目录清单**，架构分层与接口契约见 [`docs/design/00-architecture.md`](design/00-architecture.md)。
+文档索引见 [`docs/design/README.md`](design/README.md)，开发制度见 [`DEVELOPMENT_GUIDE.md`](../DEVELOPMENT_GUIDE.md)。
 
 ---
 
-## 🏗️ 完整目录结构
+## 🏗️ 目录结构
 
 ```
-robot_system/                    # 项目根目录
+robot_system/
+├── AGENTS.md                        # 任务执行与防回归记录（含全部 FIX 历史）
+├── DEVELOPMENT_GUIDE.md             # 总体开发制度
+├── problem.md                       # 当前问题与待现场验收事项
+├── system_function.md               # 已验收功能档案
+├── README.md                        # 项目概览
 │
-├── .env.local                  # ⚠️ 本地环境变量（不上传）
-├── .gitignore                  # ✅ Git 忽略配置
+├── index.html                       # Vite HTML 入口
+├── package.json / package-lock.json
+├── tsconfig.json / vite.config.ts
+├── postcss.config.cjs / tailwind.config.cjs
+├── start-dev.bat / start-dev.sh     # 一键开发启动脚本（调用 scripts/dev-all.mjs）
+├── .gitignore
 │
-├── App.tsx                     # ✅ React 主应用入口
-├── index.tsx                   # ✅ React DOM 挂载
-├── index.html                  # ✅ HTML 入口
-├── index.css                   # ✅ 全局样式（Tailwind）
-├── types.ts                    # ✅ TypeScript 类型定义
-├── metadata.json               # ✅ 应用元数据
-├── package.json                # ✅ 前端依赖配置
-├── package-lock.json           # ✅ 依赖版本锁定
-├── tsconfig.json               # ✅ TypeScript 配置
-├── vite.config.ts              # ✅ Vite 构建配置
-├── start-dev.bat               # ✅ Windows 启动脚本
-├── start-dev.sh                # ✅ Linux/Mac 启动脚本
+├── src/                             # React 前端源码
+│   ├── main.tsx                     # React DOM 挂载入口
+│   ├── App.tsx                      # 主应用（路由、权限、全局轮询、安全横幅）
+│   ├── index.css                    # 全局样式（Tailwind + 设计 Token）
+│   ├── types.ts                     # 共享 TypeScript 类型
+│   ├── assets/                      # 本地静态资源（占位图等）
+│   ├── components/                  # 视图层组件
+│   │   ├── MonitorView.tsx          # 实时监控（双相机、12 节点抽屉、3D 孪生、任务横幅）
+│   │   ├── TeachView.tsx            # 示教控制（Jog、路点、轨迹）
+│   │   ├── ConfigView.tsx           # 参数配置（分区导航、变更预览、版本回滚）
+│   │   ├── TaskView.tsx             # 任务管理
+│   │   ├── LogView.tsx              # 诊断日志
+│   │   ├── AlgorithmRunsView.tsx    # 算法运行与溯源
+│   │   ├── CalibrationCenter.tsx    # 标定中心（G5）
+│   │   ├── SystemMaintenanceView.tsx# 系统自检与维护（F3）
+│   │   ├── RobotConnectionPanel.tsx # 机械臂连接（测试连接/重连）
+│   │   ├── RobotModel3D.tsx         # Three.js 3D 机械臂
+│   │   ├── CameraPickerDialog.tsx / CameraStream.tsx / DemoCameraFeed.tsx
+│   │   ├── AlgorithmInputPicker.tsx / AlgorithmParamModal.tsx
+│   │   ├── AlgorithmResultsPanel.tsx / AlgorithmResultCard.tsx / AlgorithmResultMetrics.tsx
+│   │   ├── AlgorithmTrainingPanel.tsx / TemplateBuilder.tsx
+│   │   ├── LoginView.tsx / Sidebar.tsx / SafetyBanner.tsx / NoticeModal.tsx / Skeleton.tsx / Toast.tsx
+│   │   ├── OperatorFlow/            # 算子流程图编辑器（FlowCanvas / OperatorFlowView）
+│   │   ├── Canvas/                  # 中央画布壳与用户面板
+│   │   └── MessageCenter/           # 消息中心子模块
+│   └── hooks/                       # 前端业务逻辑与 API 封装
+│       ├── useMonitorLogic.ts / useTaskLogic.ts / useLogLogic.ts
+│       ├── useModelManagement.ts / useTrainingLogic.ts
+│       ├── useAlgorithmParams.ts / useAlgorithmInput.ts
+│       ├── algorithmRuns.ts / algorithmRunPreview.ts / operatorFlow.ts
+│       ├── useRobotSafety.ts / useDialogFocus.ts
+│       └── useMessageCenter.ts / useBrowserNotification.ts
 │
-├── components/                 # ✅ React UI 组件目录
-│   ├── LoginView.tsx          # 登录页面
-│   ├── MonitorView.tsx        # 实时监控面板（含任务执行横幅）
-│   ├── TaskView.tsx           # 任务管理界面
-│   ├── TeachView.tsx          # 示教器控制界面
-│   ├── ConfigView.tsx         # 系统配置界面
-│   ├── LogView.tsx            # 诊断日志界面
-│   ├── Sidebar.tsx            # 侧边栏导航
-│   ├── CameraStream.tsx       # 摄像头画面组件
-│   ├── RobotModel3D.tsx       # Three.js 3D 机械臂可视化
-│   ├── NoticeModal.tsx        # 通知弹窗
-│   ├── TemplateBuilder.tsx    # 数据采集模板构建工具
-│   ├── AlgorithmTrainingPanel.tsx  # 算法训练流水线面板
-│   │
-│   └── Canvas/                # 中央画布（用户菜单统一弹层）★
-│       ├── CentralCanvas.tsx  #   统一画布壳（背景/ESC/X/z-account-panel）
-│       └── Panels.tsx         #   3 个面板（消息中心/改密/退出登录）
+├── config/                          # 跨端共享契约（前端与后端同时引用）
+│   ├── backendPort.mjs / backendPort.test.mjs
+│   ├── algorithmParams.ts / algorithmResultMetrics.ts
 │
-├── hooks/                      # ✅ React 自定义 Hooks
-│   ├── useMonitorLogic.ts     # 监控业务逻辑（检测/选择/分割）
-│   ├── useTaskLogic.ts        # 任务状态管理（创建/启动/完成/失败）
-│   ├── useModelManagement.ts  # 模型管理逻辑
-│   ├── useTrainingLogic.ts    # 训练流水线逻辑
-│   └── useLogLogic.ts        # 日志获取与筛选
+├── scripts/                         # 工程运维脚本
+│   └── dev-all.mjs                  # 一键前后端开发启动器（自动注入 conda sam、静默日志与进程回收）
 │
-├── docs/                       # ✅ 文档目录
-│   ├── user-manual.md         # 用户使用手册
-│   └── git-guide.md           # Git 协作指南
+├── backend/                         # Express 后端
+│   ├── server.ts                    # 主入口（中间件、路由挂载、生产静态托管）
+│   ├── package.json / package-lock.json
+│   ├── routes/                      # HTTP 契约层（14）
+│   │   ├── userRoutes.js / robotRoutes.js / cameraRoutes.js
+│   │   ├── detectionRoutes.js / visionRoutes.js / calibrationRoutes.js
+│   │   ├── algorithmRunRoutes.js / operatorFlowRoutes.js / taskRoutes.js
+│   │   ├── modelRoutes.js / trainingRoutes.js / configRoutes.js
+│   │   └── logRoutes.js / systemRoutes.js
+│   ├── services/                    # 业务服务层（31）
+│   │   ├── robotService.js / taskEngine.js / safetyGate.js / motionVerification.js
+│   │   ├── controllerCapability.js / executionMode.js / startupConfig.js
+│   │   ├── stageRegistry.js / stageAvailability.js / pipelineEngine.js / runOrchestrator.js
+│   │   ├── operatorCatalog.js / flowCompiler.js
+│   │   ├── planRefService.js / planningService.js / multiViewService.js / poseService.js
+│   │   ├── algorithmHistory.js / algorithmImageInputs.js / algorithmSample.js
+│   │   ├── artifactService.js / observationValidation.js / graspService.js
+│   │   ├── captureService.js / frameCache.js / cameraService.ts
+│   │   ├── calibrationService.js / visionTransformService.js
+│   │   └── weightPaths.js / systemCheckService.js / logService.js
+│   ├── db/                          # 数据访问层与迁移脚本
+│   │   ├── database.js              # 统一 DB 工厂（默认指向 backend/data/db/）
+│   │   ├── configModel.js / userModel.js / logModel.js / taskModel.js
+│   │   ├── modelModel.js / trainingModel.js / visionModel.js
+│   │   ├── algorithmRunModel.js / operatorFlowModel.js / legacyTraceModel.js
+│   │   ├── migrateLogV2.js / migrateLogV3.js / migrateLogV3_2.js
+│   │   └── migrations/
+│   ├── middleware/                  # auth.js / permissions.js / rateLimit.js
+│   ├── utils/                       # algorithmQueue / pythonEnv / pythonRunner / processRegistry / pose
+│   ├── tests/                       # 单元、集成与阶段回归测试（21）
+│   ├── scripts/                     # 可复用回归与迁移工具（p02/p03/pc-e2e、sim-fk-evidence-check、trace-cutover）
+│   ├── data/                        # 本地运行数据（已忽略，不得直接删除）
+│   │   ├── db/                      # 全部 SQLite 运行库统一存放于此
+│   │   └── artifacts/               # 算法产物索引与载荷
+│   └── tmp/                         # 临时抓帧缓存与 dev-*.log（已忽略，可清空）
 │
-├── backend/                   # ✅ Express.js 后端服务
-│   ├── server.ts              # Express 主入口（中间件 + 路由）
-│   ├── vitePlugin.ts         # Vite 开发插件
-│   ├── package.json          # 后端依赖配置
-│   ├── package-lock.json     # 后端依赖版本锁定
-│   │
-│   ├── routes/               # API 路由
-│   │   ├── userRoutes.js     # 用户认证路由
-│   │   ├── robotRoutes.js    # 机械臂控制路由（关节/TCP/轨迹）
-│   │   ├── detectionRoutes.js  # YOLO 检测路由
-│   │   ├── systemRoutes.js   # 系统指标/健康检查路由
-│   │   ├── logRoutes.js      # 日志查询路由
-│   │   ├── modelRoutes.js    # 模型管理路由
-│   │   ├── taskRoutes.js     # 任务管理路由
-│   │   └── trainingRoutes.js # 训练流水线路由
-│   │
-│   ├── services/             # 服务模块
-│   │   └── cameraService.ts  # 摄像头 WebSocket 流服务
-│   │
-│   ├── db/                  # SQLite 数据访问层
-│   │   ├── database.js      # 数据库初始化
-│   │   ├── userModel.js     # 用户数据模型
-│   │   ├── logModel.js      # 日志数据模型
-│   │   ├── modelModel.js    # 模型数据模型
-│   │   ├── taskModel.js     # 任务数据模型
-│   │   └── trainingModel.js # 训练数据模型
-│   │
-│   ├── users.db             # ⚠️ 用户数据库（不上传，运行自动生成）
-│   ├── models.db             # ⚠️ 模型数据库（不上传，运行自动生成）
-│   ├── tasks.db             # ⚠️ 任务数据库（不上传，运行自动生成）
-│   ├── system_logs.db        # ⚠️ 系统日志数据库（不上传，运行自动生成）
-│   ├── training.db           # ⚠️ 训练数据库（不上传，运行自动生成）
-│   ├── algorithm_results.db  # ⚠️ 算法结果数据库（不上传，运行自动生成）
-│   │
-│   └── node_modules/        # ❌ 后端依赖（不上传，npm install 安装）
+├── algorithm/                       # Python 算法层（在线与离线分离）
+│   ├── camera/                      # RealTimeCamera.py / capture_frame.py / capture_rgbd.py
+│   ├── detection/                   # YOLODetector.py
+│   ├── selection/                   # TargetSelection.py
+│   ├── segment/                     # TargetSegment.py（在线分割入口）
+│   ├── vision/                      # 标定、坐标变换、姿态、抓取位姿、仿真
+│   ├── planning/                    # robot_model / forward_kinematics / inverse_kinematics / path_planning
+│   ├── validateModel.py             # 模型校验入口
+│   ├── tools/                       # 离线工具脚本（基于SAM的自动标注、同源合成数据生成、template/*）
+│   ├── weights/                     # 本地模型权重（已忽略，须单独备份）
+│   └── training_data/ / training_output/
 │
-├── algorithm/               # ✅ Python 算法模块
-│   ├── detection/
-│   │   └── YOLODetector.py  # YOLO 目标检测
-│   │
-│   ├── selection/
-│   │   └── TargetSelection.py  # 目标选择算法（灰度质心）
-│   │
-│   ├── segment/
-│   │   ├── TargetSegment.py    # SAM 图像分割
-│   │   ├── 同源合成数据生成v4.py   # 数据增强脚本
-│   │   └── 基于SAM的自动标注.py    # 自动标注脚本
-│   │
-│   ├── camera/
-│   │   └── RealTimeCamera.py   # 实时摄像头采集
-│   │
-│   ├── template/
-│   │   ├── Simple.py           # 简单模板
-│   │   ├── cluster.py          # 图像聚类模板
-│   │   └── fairino/            # 飞科林机器人模板
-│   │       ├── Robot.py        # Python SDK
-│   │       ├── Robot.c         # C 绑定
-│   │       ├── setup.py        # 安装脚本
-│   │       └── README.txt     # 说明文档
-│   │
-│   ├── validateModel.py       # 模型验证脚本
-│   │
-│   ├── weights/              # ❌ 模型权重（不上传，需手动下载）
-│   │   ├── YOLO/             # YOLO 模型权重
-│   │   └── SAM/              # SAM 模型权重（~3.4GB）
-│   │
-│   ├── training_data/       # ❌ 训练数据（不上传，本地采集）
-│   │
-│   ├── training_output/     # ❌ 训练输出（不上传，本地生成）
-│   │
-│   ├── __pycache__/         # ❌ Python 缓存（不上传）
-│   │
-│   └── detection/ultralytics/  # ❌ ultralytics 包（不上传，pip install）
+├── robot/                           # 机械臂设备层
+│   ├── daemon/robot_daemon.py       # 常驻机器人守护进程（stdio JSON lines）
+│   ├── robot_client.py              # 机械臂客户端与路点读写
+│   ├── query_tcp.py                 # 现场 TCP 位姿查询
+│   └── fairino/                     # 法奥 SDK（本地，已忽略）
 │
-├── XNet/                    # ❌ 扩展神经网络研究模块（不上传）
-│   ├── SAM/                 # SAM 模型
-│   ├── ultralytics/         # ultralytics
-│   ├── yolo11n.pt           # YOLO 模型权重
-│   ├── prepare_and_train.py
-│   ├── train.py
-│   └── test.py
-│
-├── dist/                    # ❌ 构建输出（不上传，npm run build 生成）
-│
-├── .claude/                 # ❌ Claude Code 配置（工具专用）
-│
-└── README.md                # ✅ 项目说明文档
+└── docs/                            # 三层精简文档体系
+    ├── project-structure.md         # 本文（唯一目录清单）
+    ├── roadmap.md                   # 全系统路线图
+    ├── design/                      # 现行设计基线（00–08、12–14、README）
+    ├── guides/                      # 用户手册与技术专题（user-manual / camera-streaming / diagnostic-logs / segmentation-algorithm）
+    ├── reviews/                     # 待收口静态审查（cpu-performance-analysis.md）
+    └── archive/                     # 已完工专项归档（09 / 10 / 11 / auto-annotation / template-builder）
 ```
 
 ---
 
-## 📋 文件状态说明
+## 📋 本地资产与运行数据说明（`.gitignore` 已覆盖）
 
-| 标记 | 含义 | 处理方式 |
-|------|------|----------|
-| ✅ | 上传到 GitHub | 直接同步 |
-| ❌ | 不上传 GitHub | 本地生成或安装 |
-| ⚠️ | 敏感文件不上传 | 本地配置文件 |
-
----
-
-## 📦 新电脑首次配置
-
-克隆仓库后，按以下顺序安装依赖：
-
-### 1. 安装前端依赖
-
-```bash
-npm install
-```
-
-### 2. 安装后端依赖
-
-```bash
-cd backend
-npm install
-cd ..
-```
-
-### 3. 安装 Python 算法依赖
-
-```bash
-# 基础依赖
-pip install opencv-python
-
-# YOLO 检测（包含 ultralytics）
-pip install ultralytics
-
-# SAM 分割（如需要）
-# SAM 模型权重需从 https://github.com/facebookresearch/segment-anything 下载
-```
-
-### 4. 数据库初始化
-
-数据库文件（*.db）会在后端首次运行时自动创建，无需手动初始化。
+| 对象 | 性质与注意事项 |
+|------|------|
+| `node_modules/`、`backend/node_modules/` | 依赖，按锁文件重装；`backend/node_modules/` 含后端独有依赖，不可删 |
+| `dist/` | 构建产物，`npm run build` 重建 |
+| `backend/data/db/*.db` | 全部 SQLite 运行库，含验收与历史数据，**不得直接删除**；维护前先备份 |
+| `backend/data/artifacts/` | 运行产物索引与载荷，清理前确认无在途运行 |
+| `backend/tmp/` | 临时抓帧缓存与 `dev-backend.log` / `dev-frontend.log`，停机时可清空 |
+| `algorithm/weights/`、`training_data/`、`training_output/` | 本地模型与训练资产，不可再生，须单独备份 |
+| `.env.local`、`.env.development.local` | 本地环境与端口覆盖配置 |
+| `XNet/`、`algorithm/detection/ultralytics/` | 本地研究/第三方包，不入库 |
 
 ---
 
-## 🗂️ 目录用途详解
+## 📦 快速启动与配置
 
-### 前端目录 (`/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `App.tsx` | 主应用组件，包含路由、权限控制、任务状态管理 |
-| `components/` | 所有 UI 组件，按功能模块划分 |
-| `components/Canvas/CentralCanvas.tsx` | 统一中央画布壳（用户菜单 3 类弹层共用）★ v1.0.0 |
-| `components/Canvas/Panels.tsx` | 画布承载的 3 个面板（消息/改密/退出登录）★ v1.0.0 |
-| `hooks/` | 业务逻辑 Hook，封装 API 调用和数据处理 |
-| `types.ts` | 共享的 TypeScript 类型定义 |
-
-### 后端目录 (`backend/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `server.ts` | Express 服务器主入口，配置中间件和路由 |
-| `routes/` | API 路由处理，按功能模块划分 |
-| `services/` | 公共服务，如摄像头流媒体服务 |
-| `db/` | SQLite 数据库的数据访问层 |
-
-### 算法目录 (`algorithm/`)
-
-| 文件/目录 | 用途 |
-|-----------|------|
-| `detection/` | YOLO 目标检测模块 |
-| `selection/` | 目标选择算法（灰度质心计算） |
-| `segment/` | SAM 图像分割模块 |
-| `camera/` | 摄像头采集和视频流服务 |
-| `template/` | 机器人控制模板 |
+1. **安装依赖**：`npm install` 且 `cd backend && npm install`
+2. **一键开发启动**（自动为后端注入 Conda `sam` 环境）：
+   - 终端执行：`npm run dev:all`（加 `-- --verbose` 显示实时详细日志）
+   - Windows 双击：`start-dev.bat`
+3. **常用环境变量**（写入 `.env.local` 或 `.env.development.local`）：
+   - `IPRIS_BACKEND_PORT` / `PORT`：后端端口（默认 3000，前后端共用 `config/backendPort.mjs`）
+   - `IPRIS_CONDA_ENV`：一键启动使用的 Conda 环境名（默认 `sam`）
+   - `IPRIS_PYTHON`：显式覆盖 Python 解释器路径
+   - `IPRIS_SIM` / `IPRIS_ROBOT_SIM` / `IPRIS_VISION_SIM` / `IPRIS_TASK_SIM`：仿真开关（默认关闭）
+   - `IPRIS_REQUIRE_CALIBRATION`：生产环境必须为 `1`
 
 ---
 
-## ⚙️ 环境变量
-
-克隆后需要创建 `.env.local` 文件：
-
-```bash
-# 复制示例配置
-cp .env.local.example .env.local
-```
-
-或手动创建：
-
-```bash
-# .env.local
-GEMINI_API_KEY=your_api_key_here
-```
-
----
-
-## 🐛 常见问题
-
-### Q: 缺少依赖报错
-
-```bash
-# 前端缺失
-npm install
-
-# 后端缺失
-cd backend && npm install
-
-# Python 缺失
-pip install ultralytics opencv-python torch
-```
-
-### Q: 摄像头无法使用
-
-1. 检查摄像头是否正常连接
-2. 修改后端配置 `CAMERA_INDEX`（默认 0）
-3. 检查摄像头权限
-
-### Q: 数据库初始化失败
-
-删除 `backend/*.db` 文件，后端会自动重新创建。
-
----
-
-## 📂 相关文档
+## 📂 核心文档索引
 
 | 文档 | 路径 | 说明 |
 |------|------|------|
-| 用户手册 | `docs/user-manual.md` | 详细功能操作指南 |
-| Git 协作指南 | `docs/git-guide.md` | 多电脑同步操作说明 |
-| 相机视频流 | `docs/camera-streaming.md` | 视频流架构与实现详解 |
-| 分割算法 | `docs/segmentation-algorithm.md` | SAM/GrabCut 分割算法说明 |
-| 模板库模块 | `docs/template-builder.md` | TemplateBuilder 技术文档 |
-| 自动标注方案 | `docs/auto-annotation.md` | 基于 SAM 的 YOLO 数据集标注 |
-| README | `README.md` | 项目概览和技术栈 |
-| 组件文档 | `docs/components/` | 各页面组件详细技术文档 |
-| 中央画布 | `docs/components/central-canvas.md` | 用户菜单统一弹层架构（Props/规格/动画/扩展指南）★ |
-| 密码面板 | `docs/components/password-panel.md` | 画布内的修改密码面板（替代旧 change-password-modal.md）★ |
+| 开发制度 | `DEVELOPMENT_GUIDE.md` | 任务分类、验收与文档归档 |
+| 任务执行与防回归 | `AGENTS.md` | FIX 历史与防回归要点 |
+| 当前问题 | `problem.md` | 待解决与待现场验收事项 |
+| 已验收功能 | `system_function.md` | 功能档案 |
+| 架构与契约 | `docs/design/00-architecture.md` | 分层、存储、API/WS、错误码、权限 |
+| 设计索引 | `docs/design/README.md` | 现行设计基线索引与实现状态 |
+| 用户手册 | `docs/guides/user-manual.md` | 功能操作指南 |
+| 性能审查 | `docs/reviews/cpu-performance-analysis.md` | CPU 占用静态审查（待实测） |
 
 ---
 
-**最后更新**：2026-06-01
+**最后更新**：2026-12-09

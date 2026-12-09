@@ -1,6 +1,7 @@
 import express from 'express';
 import * as logModel from '../db/logModel.js';
 import { logService } from '../services/logService.js';
+import { requireAdminRole } from '../middleware/permissions.js';
 
 const router = express.Router();
 
@@ -179,7 +180,7 @@ router.post('/logs', async (req, res) => {
       level,
       category,
       message,
-      operator: operator || req.session?.user?.name || 'system',
+      operator: operator || req.user?.username || 'system',
       event_data: event_data || {}
     });
 
@@ -193,16 +194,11 @@ router.post('/logs', async (req, res) => {
 /**
  * DELETE /api/logs - 批量删除日志
  */
-router.delete('/logs', async (req, res) => {
+router.delete('/logs', requireAdminRole, async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids)) {
       return res.status(400).json({ error: '缺少 ids 参数' });
-    }
-
-    // 仅管理员可删除
-    if (req.session?.user?.role !== 'admin') {
-      return res.status(403).json({ error: '需要管理员权限' });
     }
 
     const result = await logModel.deleteByIds(ids);
@@ -216,13 +212,8 @@ router.delete('/logs', async (req, res) => {
 /**
  * DELETE /api/logs/all - 清空所有日志
  */
-router.delete('/logs/all', async (req, res) => {
+router.delete('/logs/all', requireAdminRole, async (req, res) => {
   try {
-    // 仅管理员可清空
-    if (req.session?.user?.role !== 'admin') {
-      return res.status(403).json({ error: '需要管理员权限' });
-    }
-
     const result = await logModel.clear();
     res.json(result);
   } catch (error) {

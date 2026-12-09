@@ -84,7 +84,7 @@ class TargetSelector:
         img_base64 = base64.b64encode(buffer).decode('utf-8')
         return f"data:image/jpeg;base64,{img_base64}"
 
-    def select_target_from_detections(self, image_path, detections, manual_index=None):
+    def select_target_from_detections(self, image_path, detections, manual_index=None, strategy='gray_centroid'):
         """
         基于已有的检测结果进行目标选择（不再重新检测）
         image_path: 图片路径
@@ -133,37 +133,72 @@ class TargetSelector:
                 "visual_summary": visual_summary
             }
 
-        # 自动选择模式：计算每个目标的灰度重心
-        centroids = []
-        for det in detections:
-            if det["type"] == "box":
-                coords = det["coords"]
-            else:
-                # 兼容 polygon 和 coords 两种字段名
-                polygon_data = det.get("polygon") or det.get("coords")
-                if polygon_data is None:
-                    return {"success": False, "error": "检测结果缺少 polygon 或 coords 字段"}
-                pts = np.array(polygon_data).reshape(-1, 2)
-                x1, y1 = pts.min(axis=0)
-                x2, y2 = pts.max(axis=0)
-                coords = [x1, y1, x2, y2]
-            
-            centroid = self.calculate_gray_centroid(image, coords)
-            centroids.append(centroid)
-            det["centroid"] = centroid
+        def bbox_of(det):
+            if det.get("type") == "box":
+                return list(map(float, det.get("coords", [])))
+            polygon_data = det.get("polygon") or det.get("coords")
+            if polygon_data is None:
+                return None
+            pts = np.array(polygon_data).reshape(-1, 2)
+            x1, y1 = pts.min(axis=0)
+            x2, y2 = pts.max(axis=0)
+            return [float(x1), float(y1), float(x2), float(y2)]
 
-        # 根据最离群原则选择目标
-        num_targets = len(detections)
-        dist_sums = []
-        for i in range(num_targets):
-            current_dist_sum = 0
-            for j in range(num_targets):
-                if i == j: continue
-                d = np.sqrt((centroids[i][0] - centroids[j][0])**2 + (centroids[i][1] - centroids[j][1])**2)
-                current_dist_sum += d
-            dist_sums.append(current_dist_sum)
+        # 自动选择模式：根据策略挑选目标
+        if strategy == 'confidence':
+            confidences = [float(det.get('confidence') or 0) for det in detections]
+            best_idx = int(np.argmax(confidences))
+        elif strategy == 'largest':
+            areas = []
+            for det in detections:
+                bb = bbox_of(det)
+                areas.append((bb[2] - bb[0]) * (bb[3] - bb[1]) if bb and len(bb) == 4 else 0)
+            best_idx = int(np.argmax(areas))
+        elif strategy == 'center':
+            h, w = image.shape[:2]
+            cx0, cy0 = w / 2.0, h / 2.0
+            distances = []
+            for det in detections:
+                bb = bbox_of(det)
+                if not bb or len(bb) != 4:
+                    distances.append(float('inf'))
+                    continue
+                cx = (bb[0] + bb[2]) / 2.0
+                cy = (bb[1] + bb[3]) / 2.0
+                distances.append((cx - cx0) ** 2 + (cy - cy0) ** 2)
+            best_idx = int(np.argmin(distances))
+        else:
+            # 默认：灰度重心离群原则
+            centroids = []
+            for det in detections:
+                if det["type"] == "box":
+                    coords = det["coords"]
+                else:
+                    # 兼容 polygon 和 coords 两种字段名
+                    polygon_data = det.get("polygon") or det.get("coords")
+                    if polygon_data is None:
+                        return {"success": False, "error": "检测结果缺少 polygon 或 coords 字段"}
+                    pts = np.array(polygon_data).reshape(-1, 2)
+                    x1, y1 = pts.min(axis=0)
+                    x2, y2 = pts.max(axis=0)
+                    coords = [x1, y1, x2, y2]
 
-        best_idx = int(np.argmax(dist_sums))
+                centroid = self.calculate_gray_centroid(image, coords)
+                centroids.append(centroid)
+                det["centroid"] = centroid
+
+            num_targets = len(detections)
+            dist_sums = []
+            for i in range(num_targets):
+                current_dist_sum = 0
+                for j in range(num_targets):
+                    if i == j: continue
+                    d = np.sqrt((centroids[i][0] - centroids[j][0])**2 + (centroids[i][1] - centroids[j][1])**2)
+                    current_dist_sum += d
+                dist_sums.append(current_dist_sum)
+
+            best_idx = int(np.argmax(dist_sums))
+
         selected = detections[best_idx]
         selected["is_selected"] = True
 
@@ -175,6 +210,7 @@ class TargetSelector:
             "selected_index": best_idx,
             "all_targets": detections,
             "selection_mode": "auto",
+            "strategy": strategy,
             "visual_summary": visual_summary
         }
 
@@ -200,12 +236,18 @@ if __name__ == "__main__":
 
             detections = payload.get("detections", [])
             manual_index = payload.get("manual_index", None)
+            strategy = payload.get("strategy") or ("manual" if manual_index is not None else "gray_centroid")
 
             if not detections:
                 sys.stdout.write(json.dumps({"success": False, "error": "检测结果为空"}))
                 sys.exit(0)
 
-            result = selector.select_target_from_detections(img_path, detections, manual_index=manual_index)
+            result = selector.select_target_from_detections(
+                img_path,
+                detections,
+                manual_index=manual_index,
+                strategy=strategy,
+            )
         elif len(sys.argv) >= 3:
             # 兼容旧方式：通过命令行参数传递
             detections_json = sys.argv[2]
@@ -226,7 +268,12 @@ if __name__ == "__main__":
                 except ValueError:
                     pass
 
-            result = selector.select_target_from_detections(img_path, detections, manual_index=manual_index)
+            result = selector.select_target_from_detections(
+                img_path,
+                detections,
+                manual_index=manual_index,
+                strategy="manual" if manual_index is not None else "gray_centroid",
+            )
         else:
             result = {"success": False, "error": "缺少检测结果参数，请先执行目标检测"}
 

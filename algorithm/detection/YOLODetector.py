@@ -14,9 +14,12 @@ logging.getLogger("ultralytics").setLevel(logging.ERROR)
 from ultralytics import YOLO
 
 
+# v0.2.1 P0.1：权重路径去硬编码，允许环境变量覆盖，缺省相对脚本目录解析。
+ALGORITHM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_YOLO_WEIGHT = os.path.join(ALGORITHM_ROOT, "weights", "YOLO", "best.pt")
 MODEL_PATHS = {
-    "yolo26": "E:/robot/robot_system/algorithm/weights/YOLO/best.pt",
-    "XNet": "E:/robot/robot_system/algorithm/weights/YOLO/best.pt"
+    "yolo26": os.environ.get("IPRIS_WEIGHT_YOLO") or DEFAULT_YOLO_WEIGHT,
+    "XNet": os.environ.get("IPRIS_WEIGHT_XNET") or os.environ.get("IPRIS_WEIGHT_YOLO") or DEFAULT_YOLO_WEIGHT
 }
 
 def output(data):
@@ -58,11 +61,22 @@ def read_image(image_path):
     return img
 
 
-def detect_yolov8(model, image_path):
+def _predict_options(options=None):
+    options = options or {}
+    return {
+        "verbose": False,
+        "conf": float(options.get("conf", 0.25)),
+        "iou": float(options.get("iou", 0.45)),
+        "max_det": int(options.get("max_det", 300)),
+        "imgsz": int(options.get("imgsz", 640)),
+    }
+
+
+def detect_yolov8(model, image_path, options=None):
 
     img = read_image(image_path)
 
-    results = model(img, verbose=False)
+    results = model(img, **_predict_options(options))
 
     detections = []
 
@@ -98,11 +112,11 @@ def detect_yolov8(model, image_path):
     return detections, base64_img
 
 
-def detect_faster_rcnn(model, image_path):
+def detect_faster_rcnn(model, image_path, options=None):
 
     img = read_image(image_path)
 
-    results = model(img, verbose=False)
+    results = model(img, **_predict_options(options))
 
     detections = []
 
@@ -136,6 +150,31 @@ def detect_faster_rcnn(model, image_path):
     base64_img = base64.b64encode(buffer).decode("utf-8")
 
     return detections, base64_img
+
+
+def parse_detect_options(argv):
+    """解析可选的检测参数：--conf --iou --max-det --imgsz"""
+    options = {"conf": 0.25, "iou": 0.45, "max_det": 300, "imgsz": 640}
+    i = 3
+    while i < len(argv):
+        arg = argv[i]
+        value = argv[i + 1] if i + 1 < len(argv) else None
+
+        if arg == "--conf" and value is not None:
+            options["conf"] = float(value)
+            i += 2
+        elif arg == "--iou" and value is not None:
+            options["iou"] = float(value)
+            i += 2
+        elif arg == "--max-det" and value is not None:
+            options["max_det"] = int(float(value))
+            i += 2
+        elif arg == "--imgsz" and value is not None:
+            options["imgsz"] = int(float(value))
+            i += 2
+        else:
+            i += 1
+    return options
 
 
 def main():
@@ -148,14 +187,20 @@ def main():
         image_path = sys.argv[1]
         model_name = sys.argv[2]
         # 第三个参数：可选的自定义权重路径（从数据库配置传入）
-        custom_weight_path = sys.argv[3] if len(sys.argv) > 3 else None
+        custom_weight_path = (
+            sys.argv[3]
+            if len(sys.argv) > 3 and not str(sys.argv[3]).startswith("--")
+            else None
+        )
+
+        options = parse_detect_options(sys.argv)
 
         model, actual_model = load_model(model_name, custom_weight_path)
 
         if actual_model == "yolo26":
-            detections, base64_img = detect_yolov8(model, image_path)
+            detections, base64_img = detect_yolov8(model, image_path, options)
         else:
-            detections, base64_img = detect_faster_rcnn(model, image_path)
+            detections, base64_img = detect_faster_rcnn(model, image_path, options)
 
         result = {
             "success": True,

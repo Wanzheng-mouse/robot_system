@@ -29,12 +29,12 @@ def get_available_cameras():
     for i in range(10):
         cap = cv2.VideoCapture(i)
         if cap.isOpened():
-            name = f"Camera {i}"
+            backend = "Unknown"
             try:
                 backend = cap.getBackendName()
-                name = f"{backend}-Camera{i}"
-            except:
+            except Exception:
                 pass
+            name = f"{backend}-Camera{i}"
             cameras.append((i, name, "webcam", {"backend": backend}))
             cap.release()
     return cameras

@@ -24,7 +24,7 @@ class TargetSegmenter:
             except Exception as e:
                 print(f"SAM load error: {e}", file=sys.stderr)
 
-    def segment_target(self, image_path, box, method='SAM'):
+    def segment_target(self, image_path, box, method='SAM', sam_threshold=0.5, grabcut_iterations=5):
 
         if not os.path.exists(image_path):
             return {"success": False, "error": f"Image not found: {image_path}"}
@@ -85,7 +85,7 @@ class TargetSegmenter:
 
                     mask2 = results[0].masks.data[0].cpu().numpy()
 
-                    mask2 = (mask2 > 0.5).astype("uint8")
+                    mask2 = (mask2 > float(sam_threshold)).astype("uint8")
 
                     if mask2.shape[:2] != (h, w):
                         mask2 = cv2.resize(
@@ -117,7 +117,7 @@ class TargetSegmenter:
                     rect,
                     bgdModel,
                     fgdModel,
-                    5,
+                    int(grabcut_iterations),
                     cv2.GC_INIT_WITH_RECT
                 )
 
@@ -176,6 +176,9 @@ class TargetSegmenter:
 
         img_base64 = base64.b64encode(buffer).decode("utf-8")
 
+        _, mask_buffer = cv2.imencode(".png", (mask2 * 255).astype(np.uint8))
+        mask_base64 = base64.b64encode(mask_buffer).decode("utf-8")
+
         return {
             "success": True,
             "mode": "目标分割",
@@ -183,7 +186,8 @@ class TargetSegmenter:
             "method": method,
             "mask_area": int(np.sum(mask2)),
             "metric": f"Mask面积: {int(np.sum(mask2))} px | 方法: {method}",
-            "visual_summary": f"data:image/jpeg;base64,{img_base64}"
+            "visual_summary": f"data:image/jpeg;base64,{img_base64}",
+            "mask_base64": f"data:image/png;base64,{mask_base64}"
         }
 
 
@@ -213,11 +217,35 @@ if __name__ == "__main__":
         # 第三个参数为分割方法，默认 SAM
         method = sys.argv[3] if len(sys.argv) >= 4 else 'SAM'
         # 第四个参数为可选的自定义权重路径
-        weight_path = sys.argv[4] if len(sys.argv) >= 5 else r"E:/robot/robot_system/algorithm/weights/SAM/sam3.pt"
+        default_sam_weight = os.environ.get("IPRIS_WEIGHT_SAM") or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "weights", "SAM", "sam3.pt")
+        weight_path = sys.argv[4] if len(sys.argv) >= 5 else default_sam_weight
+
+        # 可选参数：--sam-threshold 0.5 --grabcut-iterations 5
+        sam_threshold = 0.5
+        grabcut_iterations = 5
+        i = 5
+        while i < len(sys.argv):
+            arg = sys.argv[i]
+            value = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+            if arg == '--sam-threshold' and value is not None:
+                sam_threshold = float(value)
+                i += 2
+            elif arg == '--grabcut-iterations' and value is not None:
+                grabcut_iterations = int(float(value))
+                i += 2
+            else:
+                i += 1
 
         segmenter = TargetSegmenter(weight_path)
 
-        result = segmenter.segment_target(img_path, box, method=method)
+        result = segmenter.segment_target(
+            img_path,
+            box,
+            method=method,
+            sam_threshold=sam_threshold,
+            grabcut_iterations=grabcut_iterations,
+        )
 
         sys.stdout.write(json.dumps(result))
 

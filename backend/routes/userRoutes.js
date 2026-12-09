@@ -4,6 +4,8 @@ import * as userModel from '../db/userModel.js';
 import * as logModel from '../db/logModel.js';
 import { requireAuth } from '../middleware/auth.js';
 import { loginLimiter, changePasswordLimiter } from '../middleware/rateLimit.js';
+import { TRACE_RULE_VERSION } from '../db/algorithmRunModel.js';
+import { ALGORITHM_IMAGE_INPUT_VERSION } from '../services/algorithmImageInputs.js';
 
 const router = express.Router();
 
@@ -22,7 +24,12 @@ router.get('/health', (req, res) => {
   res.json({
     status: 'online',
     timestamp: new Date().toISOString(),
-    version: '2.1.0-password-hash'
+    version: '2.1.0-password-hash',
+    features: {
+      algorithmRuns: req.app.locals.algorithmRunsReady === true,
+      algorithmTraceRule: req.app.locals.algorithmRunsReady === true ? TRACE_RULE_VERSION : null,
+      algorithmInputVersion: req.app.locals.algorithmRunsReady === true ? ALGORITHM_IMAGE_INPUT_VERSION : null
+    }
   });
 });
 

@@ -6,9 +6,12 @@ import path from 'path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const db = createDatabase('tasks.db');
+const db = createDatabase(process.env.IPRIS_TASK_DB || 'tasks.db');
 
-export const init = () => {
+export const closeTaskDb = () => new Promise(resolve => db.close(() => resolve()));
+
+export const init = () => new Promise((resolve, reject) => {
+  db.serialize(() => {
   db.run(`
     CREATE TABLE IF NOT EXISTS tasks (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,7 +43,56 @@ export const init = () => {
       FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
     )
   `);
-};
+
+  // C1/C2：队列、心跳、步骤详情
+  const ensureColumn = (table, column, ddl) => {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${ddl}`, (err) => {
+      if (err && !/duplicate column name/i.test(err.message)) {
+        console.warn(` [TaskModel] 添加字段 ${table}.${column} 失败:`, err.message);
+      }
+    });
+  };
+
+  ensureColumn('tasks', 'recipe_id', 'recipe_id INTEGER');
+  ensureColumn('tasks', 'payload', "payload TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('tasks', 'max_retries', 'max_retries INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'attempts', 'attempts INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'timeout_sec', 'timeout_sec INTEGER NOT NULL DEFAULT 180');
+  ensureColumn('tasks', 'worker_id', "worker_id TEXT NOT NULL DEFAULT ''");
+  ensureColumn('tasks', 'heartbeat_at', 'heartbeat_at DATETIME');
+  ensureColumn('tasks', 'paused', 'paused INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'cancel_requested', 'cancel_requested INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'resume_pending', 'resume_pending INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'current_step', 'current_step INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tasks', 'error_code', "error_code TEXT NOT NULL DEFAULT ''");
+  ensureColumn('tasks', 'unconfirmed_command_id', "unconfirmed_command_id TEXT NOT NULL DEFAULT ''");
+  // 阶段 E：已验证计划引用（PlanRef）的任务级快照与追溯字段。
+  ensureColumn('tasks', 'plan_ref_json', "plan_ref_json TEXT NOT NULL DEFAULT ''");
+  ensureColumn('tasks', 'plan_run_id', "plan_run_id TEXT NOT NULL DEFAULT ''");
+  ensureColumn('tasks', 'object_ref', "object_ref TEXT NOT NULL DEFAULT ''");
+
+  ensureColumn('task_steps', 'step_type', "step_type TEXT NOT NULL DEFAULT ''");
+  ensureColumn('task_steps', 'attempt', 'attempt INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('task_steps', 'params', "params TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('task_steps', 'result_data', "result_data TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('task_steps', 'image_path', "image_path TEXT NOT NULL DEFAULT ''");
+  ensureColumn('task_steps', 'error_code', "error_code TEXT NOT NULL DEFAULT ''");
+  ensureColumn('task_steps', 'duration_ms', 'duration_ms INTEGER');
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS task_events (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id    INTEGER NOT NULL,
+      type       TEXT    NOT NULL,
+      payload    TEXT    NOT NULL DEFAULT '{}',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+    )
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id)');
+  db.run('SELECT 1', err => err ? reject(err) : resolve());
+  });
+});
 
 /**
  * 创建新任务
@@ -48,8 +100,8 @@ export const init = () => {
 export const createTask = (data) => {
   return new Promise((resolve, reject) => {
     const sql = `
-      INSERT INTO tasks (name, type, target, priority, status, progress, operator, description)
-      VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)
+      INSERT INTO tasks (name, type, target, priority, status, progress, operator, description, payload, max_retries, timeout_sec, plan_ref_json, plan_run_id, object_ref)
+      VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     db.run(sql, [
       data.name || '未命名任务',
@@ -57,7 +109,13 @@ export const createTask = (data) => {
       data.target || 'Zone-A',
       data.priority || 'normal',
       data.operator || '',
-      data.description || ''
+      data.description || '',
+      JSON.stringify(data.payload || {}),
+      Number.isFinite(Number(data.max_retries)) ? Number(data.max_retries) : 0,
+      Number.isFinite(Number(data.timeout_sec)) ? Number(data.timeout_sec) : 180,
+      data.plan_ref_json || '',
+      data.plan_run_id || '',
+      data.object_ref || ''
     ], function (err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
@@ -217,6 +275,267 @@ export const updateTaskStep = (stepId, data) => {
       if (err) reject(err);
       else resolve({ id: stepId, changes: this.changes });
     });
+  });
+};
+
+/* ============================================================
+   C1/C2：队列、步骤详情、事件时间线
+   ============================================================ */
+
+const TASK_FIELDS = new Set([
+  'status', 'progress', 'error_msg', 'error_code', 'current_step',
+  'worker_id', 'heartbeat_at', 'paused', 'cancel_requested',
+  'attempts', 'max_retries', 'payload', 'started_at', 'completed_at', 'resume_pending',
+  'unconfirmed_command_id', 'plan_ref_json', 'plan_run_id', 'object_ref'
+]);
+
+export const updateTaskFields = (id, data) => {
+  return new Promise((resolve, reject) => {
+    const fields = [];
+    const values = [];
+    for (const [key, value] of Object.entries(data || {})) {
+      if (!TASK_FIELDS.has(key)) continue;
+      fields.push(`${key} = ?`);
+      values.push(value);
+    }
+    if (fields.length === 0) return resolve({ changes: 0 });
+    values.push(id);
+    db.run(`UPDATE tasks SET ${fields.join(', ')} WHERE id = ?`, values, function (err) {
+      if (err) reject(err);
+      else resolve({ id, changes: this.changes });
+    });
+  });
+};
+
+/** 原子领取一个 queued 任务 */
+export const claimNextTask = (workerId) => {
+  return new Promise((resolve, reject) => {
+    db.serialize(() => {
+      db.run('BEGIN IMMEDIATE');
+      db.get(
+        `SELECT * FROM tasks WHERE status = 'queued'
+         ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, id ASC
+         LIMIT 1`,
+        [],
+        (err, row) => {
+          if (err) { db.run('ROLLBACK'); return reject(err); }
+          if (!row) { db.run('COMMIT'); return resolve(null); }
+          db.run(
+            `UPDATE tasks SET status='running', worker_id=?,
+              attempts = attempts + CASE WHEN resume_pending = 1 THEN 0 ELSE 1 END,
+              resume_pending = 0,
+              heartbeat_at=datetime('now'), started_at=COALESCE(started_at, datetime('now'))
+             WHERE id=?`,
+            [workerId, row.id],
+            (updateErr) => {
+              if (updateErr) { db.run('ROLLBACK'); return reject(updateErr); }
+              db.get('SELECT * FROM tasks WHERE id=?', [row.id], (getErr, task) => {
+                if (getErr) { db.run('ROLLBACK'); return reject(getErr); }
+                db.run('COMMIT', (commitErr) => (commitErr ? reject(commitErr) : resolve(task)));
+              });
+            }
+          );
+        }
+      );
+    });
+  });
+};
+
+/** 是否存在任何尚未人工确认的运动命令，用于设备级入队冻结 */
+export const hasUnconfirmedCommands = () => new Promise((resolve, reject) => {
+  db.get("SELECT 1 AS found FROM tasks WHERE COALESCE(unconfirmed_command_id, '') <> '' OR error_code = 'ROBOT_UNCONFIRMED' LIMIT 1",
+    (err, row) => err ? reject(err) : resolve(Boolean(row?.found)));
+});
+
+/** 启动时把失去 worker 的 running 任务标记为 interrupted */
+export const recoverInterrupted = () => {
+  return new Promise((resolve, reject) => {
+    db.all("SELECT id, name, unconfirmed_command_id FROM tasks WHERE status='running'", [], (err, rows) => {
+      if (err) return reject(err);
+      if (!rows || rows.length === 0) return resolve([]);
+      db.run(
+        `UPDATE tasks SET status='interrupted',
+          error_code = CASE WHEN COALESCE(unconfirmed_command_id, '') <> '' THEN 'ROBOT_UNCONFIRMED' ELSE 'WORKER_LOST' END,
+          error_msg = CASE WHEN COALESCE(unconfirmed_command_id, '') <> ''
+            THEN '服务重启，运动命令结果未确认，禁止恢复或重试' ELSE '服务重启，任务执行中断' END
+         WHERE status='running'`,
+        (updateErr) => {
+          if (updateErr) return reject(updateErr);
+          const run = (sql, params = []) => new Promise((done, fail) => db.run(sql, params, err => err ? fail(err) : done()));
+          const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+          Promise.all([
+            run(`UPDATE task_steps SET status='unknown', error_code='ROBOT_UNCONFIRMED'
+              WHERE status='running' AND task_id IN (SELECT id FROM tasks WHERE COALESCE(unconfirmed_command_id, '') <> '')`),
+            run(`UPDATE task_steps SET status='failed', error_code='WORKER_LOST'
+              WHERE status='running' AND task_id NOT IN (SELECT id FROM tasks WHERE COALESCE(unconfirmed_command_id, '') <> '')`),
+            ...rows.map(row => run(
+              "INSERT INTO task_events (task_id, type, payload, created_at) VALUES (?, 'status', ?, ?)",
+              [row.id, JSON.stringify({
+                status: 'interrupted',
+                reason: row.unconfirmed_command_id ? 'ROBOT_UNCONFIRMED' : 'WORKER_LOST',
+                commandId: row.unconfirmed_command_id || null
+              }), now]
+            ))
+          ]).then(() => resolve(rows), reject);
+        }
+      );
+    });
+  });
+};
+
+export const addEvent = (taskId, type, payload = {}) => {
+  return new Promise((resolve, reject) => {
+    db.run(
+      'INSERT INTO task_events (task_id, type, payload) VALUES (?, ?, ?)',
+      [taskId, type, JSON.stringify(payload)],
+      function (err) {
+        if (err) reject(err);
+        else resolve({ id: this.lastID });
+      }
+    );
+  });
+};
+
+export const getEvents = (taskId, afterId = 0, limit = 200) => {
+  return new Promise((resolve, reject) => {
+    db.all(
+      'SELECT * FROM task_events WHERE task_id = ? AND id > ? ORDER BY id ASC LIMIT ?',
+      [taskId, Number(afterId) || 0, Math.max(1, Math.min(1000, Number(limit) || 200))],
+      (err, rows) => {
+        if (err) reject(err);
+        else resolve((rows || []).map((row) => ({
+          ...row,
+          payload: (() => { try { return JSON.parse(row.payload); } catch { return {}; } })()
+        })));
+      }
+    );
+  });
+};
+
+export const createStep = (taskId, step) => {
+  return new Promise((resolve, reject) => {
+    db.run(
+      `INSERT INTO task_steps
+       (task_id, step_name, step_order, step_type, attempt, params, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        taskId,
+        step.name,
+        step.order,
+        step.type || '',
+        step.attempt || 1,
+        JSON.stringify(step.params || {})
+      ],
+      function (err) {
+        if (err) reject(err);
+        else resolve({ id: this.lastID });
+      }
+    );
+  });
+};
+
+/** 步骤完成与命令保护解除必须同事务落库，避免两次写入之间崩溃导致重复执行 */
+export const completeStepAndClearCommand = (
+  taskId, stepId, result, durationMs, { commandId = null, failAt = null } = {}
+) => new Promise((resolve, reject) => {
+  const run = (sql, params = []) => new Promise((done, fail) => db.run(sql, params, function (err) {
+    if (err) fail(err);
+    else done(this.changes);
+  }));
+  const rollback = () => new Promise(done => db.run('ROLLBACK', () => done()));
+  db.serialize(() => {
+    run('BEGIN IMMEDIATE').then(async () => {
+      if (failAt === 'step') throw new Error('injected step failure');
+      const stepChanges = await run(
+        `UPDATE task_steps SET status='completed', result_data = ?, duration_ms = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [JSON.stringify(result || {}), durationMs ?? null, stepId]
+      );
+      if (stepChanges !== 1) throw new Error('STEP_UPDATE_MISSING');
+      if (failAt === 'task') throw new Error('injected task failure');
+      const taskSql = commandId
+        ? "UPDATE tasks SET unconfirmed_command_id = '', error_code = '' WHERE id = ? AND unconfirmed_command_id = ?"
+        : "UPDATE tasks SET unconfirmed_command_id = '', error_code = '' WHERE id = ?";
+      const taskChanges = await run(taskSql, commandId ? [taskId, commandId] : [taskId]);
+      if (taskChanges !== 1) throw new Error('TASK_UPDATE_MISSING');
+      if (failAt === 'commit') {
+        const err = new Error('injected commit failure');
+        err.code = 'SQLITE_BUSY';
+        throw err;
+      }
+      await run('COMMIT');
+      resolve({ taskId, stepId });
+    }).catch(async err => {
+      await rollback();
+      // 命令可能已执行但完成状态无法可靠落库：无论原始错误码是什么，
+      // 统一映射为未知状态错误；原始 SQLite 错误保留在 cause/originalCode。
+      const wrapped = new Error('任务步骤完成事务失败，命令结果未知');
+      wrapped.code = 'TASK_STEP_COMMIT_FAILED';
+      wrapped.cause = err;
+      wrapped.originalCode = err?.code || null;
+      wrapped.detail = err?.message || null;
+      reject(wrapped);
+    });
+  });
+});
+
+export const updateStep = (stepId, data) => {
+  return new Promise((resolve, reject) => {
+    const fields = [];
+    const values = [];
+    const mapping = {
+      status: 'status',
+      result: 'result',
+      result_data: 'result_data',
+      image_path: 'image_path',
+      error_code: 'error_code',
+      duration_ms: 'duration_ms'
+    };
+    for (const [key, column] of Object.entries(mapping)) {
+      if (data[key] === undefined) continue;
+      fields.push(`${column} = ?`);
+      values.push(key === 'result_data' ? JSON.stringify(data[key]) : data[key]);
+    }
+    if (data.status === 'running') {
+      fields.push('started_at = CURRENT_TIMESTAMP');
+    }
+    if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
+      fields.push('completed_at = CURRENT_TIMESTAMP');
+    }
+    if (fields.length === 0) return resolve({ changes: 0 });
+    values.push(stepId);
+    db.run(`UPDATE task_steps SET ${fields.join(', ')} WHERE id = ?`, values, function (err) {
+      if (err) reject(err);
+      else resolve({ id: stepId, changes: this.changes });
+    });
+  });
+};
+
+export const getTaskSteps = (taskId, attempt) => {
+  return new Promise((resolve, reject) => {
+    const sql = attempt
+      ? 'SELECT * FROM task_steps WHERE task_id = ? AND attempt = ? ORDER BY step_order'
+      : 'SELECT * FROM task_steps WHERE task_id = ? ORDER BY id';
+    db.all(sql, attempt ? [taskId, attempt] : [taskId], (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows || []);
+    });
+  });
+};
+
+export const resetTaskForRetry = (id) => {
+  return new Promise((resolve, reject) => {
+    db.run(
+      `UPDATE tasks SET status='queued', progress=0, error_msg='', error_code='',
+        current_step=0, paused=0, cancel_requested=0, resume_pending=0, worker_id='',
+        started_at=NULL, completed_at=NULL,
+        attempts=COALESCE((SELECT MAX(attempt) FROM task_steps WHERE task_id = tasks.id), 0)
+       WHERE id=?`,
+      [id],
+      function (err) {
+        if (err) reject(err);
+        else resolve({ changes: this.changes });
+      }
+    );
   });
 };
 

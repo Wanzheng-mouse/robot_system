@@ -1,449 +1,783 @@
 import express from 'express';
+import { spawn } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// 获取当前文件的目录 (backend/routes/)
+import { requireAuth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/permissions.js';
+import { PYTHON_CMD } from '../utils/pythonEnv.js';
+import { trackProcess, killProcessTree } from '../utils/processRegistry.js';
+import * as configModel from '../db/configModel.js';
+import { robotService } from '../services/robotService.js';
+import { probeControllerCapability } from '../services/controllerCapability.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// 获取项目根目录 (robot_system/)
+// 项目根目录 (robot_system/)
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
+const ROBOT_PATH = path.join(PROJECT_ROOT, 'robot');
+const TEMPLATE_PATH = path.join(PROJECT_ROOT, 'algorithm', 'template');
+const ROBOT_IP = process.env.ROBOT_IP || '192.168.58.4';
 
 const router = express.Router();
 
-// 获取 robot 模块路径
-const getRobotPath = () => path.join(PROJECT_ROOT, 'robot');
-// 获取 algorithm/template 模块路径
-const getTemplatePath = () => path.join(PROJECT_ROOT, 'algorithm', 'template');
+// 机器人控制属于高危接口，全部要求登录态
+router.use(requireAuth);
 
-// GET /api/robot/status
-router.get('/robot/status', async (req, res) => {
+// 运动/抓取/轨迹等会驱动物理设备的操作仅限管理员与技术工程师
+const canControl = requireRole('admin', 'engineer');
+
+/** 机器人 IP 以配置中心为准（读取失败回退环境变量/默认值） */
+async function getRobotIp() {
   try {
-    // Use robot_client.py to check connection status
-    const { spawn } = await import('child_process');
+    return await configModel.getRobotIp();
+  } catch {
+    return ROBOT_IP;
+  }
+}
 
-    const checkScript = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
+/** 运动超时以配置中心为准 */
+async function getMotionTimeout() {
+  try {
+    const cfg = await configModel.getConfig();
+    const value = Number(cfg.data?.robot?.motionTimeoutSec);
+    return Number.isFinite(value) && value > 0 ? value : 60;
+  } catch {
+    return 60;
+  }
+}
+
+// B1：默认走常驻机器人服务；IPRIS_ROBOT_LEGACY=1 可回退到一次性 spawn
+const USE_LEGACY = process.env.IPRIS_ROBOT_LEGACY === '1';
+
+function useRobotService() {
+  return !USE_LEGACY && robotService.isReady();
+}
+
+async function robotAction(action, params = {}, opts = {}) {
+  if (useRobotService()) {
+    return robotService.execute(action, params, opts);
+  }
+  return runPythonJson(
+    ROBOT_PROGRAM,
+    { action, ...params, ip: await getRobotIp() },
+    { timeoutMs: opts.timeoutMs || 60000 }
+  );
+}
+
+/* ===============================
+   通用 Python 执行
+   - 参数只通过 argv 的 JSON 传递，杜绝代码注入
+   - Robot.py 会向 stdout 打印调试信息，因此用 RESULT: 标记提取结果
+================================ */
+function extractResult(stdout) {
+  const marker = 'RESULT:';
+  const idx = stdout.lastIndexOf(marker);
+  if (idx < 0) return null;
+  const line = stdout.slice(idx + marker.length).split(/\r?\n/)[0].trim();
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+function runPythonJson(code, params = {}, { timeoutMs = 15000, cwd = PROJECT_ROOT } = {}) {
+  return new Promise((resolve, reject) => {
+    let proc;
+    try {
+      proc = spawn(PYTHON_CMD, ['-u', '-c', code, JSON.stringify(params)], {
+        cwd,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
+      });
+      trackProcess(proc);
+    } catch (err) {
+      return reject(new Error(`无法启动 Python: ${err.message}`));
+    }
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(value);
+    };
+
+    const timer = setTimeout(() => {
+      killProcessTree(proc);
+      finish(reject, new Error(`操作超时 (${timeoutMs / 1000}s)`));
+    }, timeoutMs);
+
+    proc.stdout.on('data', (d) => { stdout += d.toString('utf-8'); });
+    proc.stderr.on('data', (d) => { stderr += d.toString('utf-8'); });
+    proc.on('error', (err) => finish(reject, new Error(`Python 启动失败: ${err.message}`)));
+    proc.on('close', (exitCode) => {
+      const result = extractResult(stdout);
+      if (result) return finish(resolve, result);
+      console.error('[Robot] stderr:', stderr.slice(-500));
+      finish(reject, new Error(stderr.trim().slice(-300) || `Python 未返回结果 (exit ${exitCode})`));
+    });
+  });
+}
+
+// 一次连接完成一个动作；动作名由服务端代码固定，参数全部走 JSON
+const ROBOT_PROGRAM = `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(ROBOT_PATH)})
 from robot_client import RobotClient
 
-robot = RobotClient(ip='192.168.58.4')
-success, msg = robot.connect()
-print('CONNECTED' if success else 'DISCONNECTED')
+params = json.loads(sys.argv[1])
+robot = RobotClient(ip=params.get('ip', ${JSON.stringify(ROBOT_IP)}))
+
+def emit(obj):
+    print('RESULT:' + json.dumps(obj, ensure_ascii=False))
+    sys.exit(0)
+
+try:
+    ok, msg = robot.connect()
+except Exception as e:
+    ok, msg = False, str(e)
+
+if not ok:
+    emit({'success': False, 'connected': False, 'message': msg})
+
+action = params.get('action', 'status')
+try:
+    if action == 'status':
+        result = {'success': True, 'connected': bool(robot.is_connected())}
+    elif action == 'emergency_stop':
+        success, message = robot.emergency_stop()
+        result = {'success': bool(success), 'message': message}
+    elif action == 'joints':
+        success, joints, message = robot.get_joint_positions()
+        result = {'success': bool(success), 'joints': joints, 'message': message}
+    elif action == 'tcp':
+        success, pose, message = robot.get_tcp_position()
+        result = {'success': bool(success), 'pose': pose, 'message': message}
+    elif action == 'move_joints':
+        success, message = robot.move_joints(*params['joints'], params.get('speed', 50), timeout=params.get('motion_timeout', 60))
+        result = {'success': bool(success), 'message': message}
+    elif action == 'move_tcp':
+        success, message = robot.move_to_position(*params['pose'], params.get('speed', 50), timeout=params.get('motion_timeout', 60))
+        result = {'success': bool(success), 'message': message}
+    elif action == 'waypoints':
+        success, waypoints, message = robot.load_waypoints()
+        result = {'success': bool(success), 'waypoints': waypoints, 'message': message}
+    elif action == 'save_waypoint':
+        if params.get('joints'):
+            robot.move_joints(*params['joints'], 30, timeout=params.get('motion_timeout', 60))
+        success, message = robot.save_waypoint(params['name'])
+        result = {'success': bool(success), 'message': message}
+    elif action == 'execute_trajectory':
+        waypoint_ids = [str(w) for w in params['waypoint_ids']]
+        success, message = robot.execute_trajectory(waypoint_ids, params.get('speed', 30), timeout=params.get('motion_timeout', 60))
+        result = {'success': bool(success), 'message': message}
+    elif action == 'grasp':
+        success, message = robot.grasp_at_position(*params['pose'], params.get('gripper_position', 50), params.get('speed', 30), timeout=params.get('motion_timeout', 60))
+        result = {'success': bool(success), 'message': message}
+    elif action == 'place':
+        success, message = robot.place_at_position(*params['pose'], params.get('speed', 30), timeout=params.get('motion_timeout', 60))
+        result = {'success': bool(success), 'message': message}
+    else:
+        result = {'success': False, 'message': '未知动作: ' + action}
+except Exception as e:
+    result = {'success': False, 'message': str(e)}
+
+emit(result)
 `;
 
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', checkScript], {
-        cwd: PROJECT_ROOT,
-        timeout: 5000
+/* ===============================
+   参数校验
+================================ */
+function toNumber(value, name) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) throw new Error(`${name} 必须是有效数字`);
+  return num;
+}
+
+function toNumberArray(value, name, expectedLength) {
+  if (!Array.isArray(value)) throw new Error(`${name} 必须是数组`);
+  if (expectedLength && value.length !== expectedLength) {
+    throw new Error(`${name} 需要 ${expectedLength} 个数值`);
+  }
+  return value.map((item, i) => toNumber(item, `${name}[${i}]`));
+}
+
+function sendError(res, err, fallbackMessage) {
+  res.status(500).json({
+    success: false,
+    message: err?.message || fallbackMessage
+  });
+}
+
+/* ===============================
+   状态（带 5 秒缓存 + 单飞，避免多客户端重复 spawn）
+================================ */
+let statusCache = { at: 0, value: null };
+let statusInFlight = null;
+
+router.get('/robot/capabilities', async (_req, res) => {
+  res.json({ success: true, data: await probeControllerCapability() });
+});
+
+router.get('/robot/command-stats', canControl, (_req, res) => {
+  res.json({ success: true, data: robotService.commandStats() });
+});
+
+router.get('/robot/status', async (req, res) => {
+  if (useRobotService()) {
+    return res.json(await robotService.getStatus());
+  }
+
+  const now = Date.now();
+  if (statusCache.value && now - statusCache.at < 5000) {
+    return res.json(statusCache.value);
+  }
+
+  if (!statusInFlight) {
+    statusInFlight = runPythonJson(
+      ROBOT_PROGRAM,
+      { action: 'status', ip: await getRobotIp() },
+      { timeoutMs: 10000 }
+    )
+      .then((result) => {
+        const value = {
+          success: result.success !== false,
+          connected: Boolean(result.connected),
+          message: result.connected ? 'Robot is connected' : (result.message || 'Robot is not connected')
+        };
+        statusCache = { at: Date.now(), value };
+        return value;
+      })
+      .catch((err) => {
+        const value = { success: false, connected: false, message: err.message };
+        statusCache = { at: Date.now(), value };
+        return value;
+      })
+      .finally(() => {
+        statusInFlight = null;
       });
+  }
 
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
+  const value = await statusInFlight;
+  res.json(value);
+});
 
-      proc.on('close', (code) => {
-        resolve(output.trim());
+/* ===============================
+   连接管理（参数配置页「机械臂连接」）
+   - /robot/connect:   可选写入新 IP（版本化）+ 重启守护 + 轮询至连接/超时
+   - /robot/diagnose:  主动对当前/指定 IP 做 connect()，不触发动作
+   - /robot/reconnect: 用配置当前 IP 重启守护并等待
+================================ */
+
+async function waitForRobotConnected(retries = 6, intervalMs = 1500) {
+  let last = null
+  for (let i = 0; i < retries; i += 1) {
+    last = await robotService.getStatus()
+    if (last.connected) return { connected: true, ...last }
+    if (!useRobotService()) return { connected: false, ...last, message: '机器人常驻服务未就绪' }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs))
+  }
+  return { connected: false, ...(last || { success: false, connected: false }), message: last?.message || '等待连接超时' }
+}
+
+router.post('/robot/connect', canControl, async (req, res) => {
+  const operator = req.body.operator || '未知用户'
+  const newIp = typeof req.body.ip === 'string' && req.body.ip.trim() ? req.body.ip.trim() : null
+
+  try {
+    // 1) 若传入 IP 且与配置不同：写入配置中心（整体版本化，留审计），再重启守护使新 IP 生效
+    if (newIp) {
+      const current = await configModel.getConfig()
+      if (current.data?.robot?.ip !== newIp) {
+        const next = JSON.parse(JSON.stringify(current.data))
+        next.robot = { ...next.robot, ip: newIp }
+        await configModel.saveConfig(next, operator, `机器人 IP 变更为 ${newIp}`)
+      }
+      // 重启守护以加载新 IP
+      await robotService.restart()
+      const result = await waitForRobotConnected()
+      res.json({
+        success: result.connected,
+        connected: result.connected,
+        ip: newIp,
+        message: result.connected ? `已应用 IP ${newIp} 并连接成功` : `已应用 IP ${newIp}，${result.message || '连接尚未成功'}`
+      })
+      return
+    }
+
+    // 2) 未传 IP：对当前配置 IP 做一次主动连接
+    const data = await robotService.requestConnect()
+    res.json({
+      success: data.success,
+      connected: data.connected,
+      ip: await getRobotIp(),
+      message: data.message
+    })
+  } catch (err) {
+    console.error('Robot connect error:', err.message)
+    sendError(res, err, '连接机械臂失败')
+  }
+})
+
+router.post('/robot/diagnose', canControl, async (req, res) => {
+  try {
+    if (!useRobotService()) {
+      // legacy 模式：仅读状态，不主动重连
+      const status = await robotService.getStatus()
+      return res.json({
+        success: status.connected,
+        connected: status.connected,
+        estop: Boolean(status.estop),
+        simulated: Boolean(status.simulated),
+        message: status.message || '',
+        ip: await getRobotIp()
+      })
+    }
+    const data = await robotService.requestConnect()
+    const status = await robotService.getStatus()
+    res.json({
+      success: data.success,
+      connected: data.connected,
+      estop: Boolean(status.estop),
+      simulated: Boolean(status.simulated),
+      message: data.message || status.message || '',
+      ip: await getRobotIp()
+    })
+  } catch (err) {
+    console.error('Robot diagnose error:', err.message)
+    sendError(res, err, '连接诊断失败')
+  }
+})
+
+router.post('/robot/reconnect', canControl, async (req, res) => {
+  try {
+    if (!useRobotService()) {
+      return res.json({ success: false, connected: false, message: '机器人常驻服务未就绪，无法重连' })
+    }
+    await robotService.restart()
+    const result = await waitForRobotConnected()
+    res.json({
+      success: result.connected,
+      connected: result.connected,
+      ip: await getRobotIp(),
+      message: result.connected ? '守护进程已重连' : `重连未完成：${result.message || '等待连接超时'}`
+    })
+  } catch (err) {
+    console.error('Robot reconnect error:', err.message)
+    sendError(res, err, '重连失败')
+  }
+})
+
+/* ===============================
+   急停（连接握手本身要 ~1.5s+，超时放宽到 15s）
+================================ */
+router.post('/robot/emergency-stop', async (req, res) => {
+  try {
+    if (useRobotService()) {
+      const data = await robotService.emergencyStop();
+      return res.json({
+        success: data.success !== false,
+        message: data.message || '急停已触发'
       });
+    }
 
-      setTimeout(() => {
-        try { proc.kill(); } catch {}
-        resolve('TIMEOUT');
-      }, 5000);
-    });
-
-    const connected = result === 'CONNECTED';
-
+    const result = await runPythonJson(
+      ROBOT_PROGRAM,
+      { action: 'emergency_stop', ip: await getRobotIp() },
+      { timeoutMs: 15000 }
+    );
     res.json({
-      success: true,
-      connected,
-      message: connected ? 'Robot is connected' : 'Robot is not connected'
+      success: result.success === true,
+      message: result.message || (result.success ? '急停已触发' : '急停执行失败')
     });
-  } catch (error) {
-    console.error('Robot status check error:', error.message);
-    res.json({
-      success: false,
-      connected: false,
-      error: error.message
-    });
+  } catch (err) {
+    console.error('Emergency stop error:', err.message);
+    sendError(res, err, '急停执行失败');
   }
 });
 
-router.post('/robot/emergency-stop', async (req, res) => {
+/** 实时状态快照（B1） */
+router.get('/robot/state', async (req, res) => {
+  const state = robotService.getState();
+  if (!state) {
+    const status = await robotService.getStatus().catch(() => null);
+    return res.json({ success: Boolean(status?.connected), data: null, status });
+  }
+  res.json({ success: true, data: state });
+});
+
+/** 取消当前运动（B1） */
+router.post('/robot/cancel', async (req, res) => {
+  if (!useRobotService()) {
+    return res.status(503).json({ success: false, message: '常驻机器人服务未启用' });
+  }
   try {
-    const { spawn } = await import('child_process');
+    const result = await robotService.cancelCurrent();
+    res.json(result);
+  } catch (err) {
+    sendError(res, err, '取消失败');
+  }
+});
 
-    const stopScript = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
+/** 复位软件急停标志（B1；硬件急停需物理复位） */
+router.post('/robot/reset-estop', canControl, async (req, res) => {
+  if (!useRobotService()) {
+    return res.status(503).json({ success: false, message: '常驻机器人服务未启用' });
+  }
+  try {
+    const data = await robotService.resetEstop();
+    res.json({ success: data.success !== false, message: data.message || '急停标志已复位' });
+  } catch (err) {
+    sendError(res, err, '复位急停失败');
+  }
+});
 
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, message = robot.emergency_stop()
-print(f'RESULT:{success}:{message}')
+/* ===============================
+   示教器：关节 / TCP
+================================ */
+router.get('/robot/joints', async (req, res) => {
+  try {
+    if (useRobotService()) {
+      return res.json(await robotService.getJoints());
+    }
+    const result = await runPythonJson(ROBOT_PROGRAM, { action: 'joints', ip: await getRobotIp() }, { timeoutMs: 12000 });
+    if (!result.success) {
+      return res.json({ success: false, joints: [], message: result.message || '获取关节角度失败' });
+    }
+    res.json({ success: true, joints: result.joints || [], message: result.message || '' });
+  } catch (err) {
+    res.json({ success: false, joints: [], message: err.message });
+  }
+});
+
+router.get('/robot/tcp', async (req, res) => {
+  try {
+    if (useRobotService()) {
+      return res.json(await robotService.getTcp());
+    }
+    const result = await runPythonJson(ROBOT_PROGRAM, { action: 'tcp', ip: await getRobotIp() }, { timeoutMs: 12000 });
+    if (!result.success) {
+      return res.json({ success: false, pose: [], message: result.message || '获取TCP位置失败' });
+    }
+    res.json({ success: true, pose: result.pose || [], message: result.message || '' });
+  } catch (err) {
+    res.json({ success: false, pose: [], message: err.message });
+  }
+});
+
+/* ===============================
+   B3：点动 / 速度倍率
+================================ */
+router.post('/robot/jog', canControl, async (req, res) => {
+  try {
+    if (!useRobotService()) {
+      return res.status(503).json({ success: false, message: '点动需要常驻机器人服务' });
+    }
+    const mode = req.body.mode === 'cartesian' ? 'cartesian' : 'joint';
+    const axis = Number(req.body.axis);
+    if (!Number.isInteger(axis) || axis < 0 || axis > 5) {
+      return res.status(400).json({ success: false, message: 'axis 必须是 0-5' });
+    }
+    const direction = Number(req.body.direction) >= 0 ? 1 : -1;
+    const step = toNumber(req.body.step ?? 1, '步长');
+    if (step <= 0) {
+      return res.status(400).json({ success: false, message: '步长必须大于 0' });
+    }
+    const speed = toNumber(req.body.speed ?? 20, '速度');
+
+    const result = await robotAction('jog', {
+      mode,
+      axis,
+      direction,
+      step,
+      speed,
+      motion_timeout: 30
+    }, { timeoutMs: 30000, priority: 'motion' });
+
+    res.json({
+      success: result.success === true,
+      message: result.message || (result.success ? '点动完成' : '点动失败'),
+      data: result
+    });
+  } catch (err) {
+    sendError(res, err, '点动失败');
+  }
+});
+
+router.post('/robot/speed', canControl, async (req, res) => {
+  try {
+    if (!useRobotService()) {
+      return res.status(503).json({ success: false, message: '速度倍率需要常驻机器人服务' });
+    }
+    const percent = toNumber(req.body.percent, '速度倍率');
+    if (percent < 1 || percent > 100) {
+      return res.status(400).json({ success: false, message: '速度倍率范围 1-100' });
+    }
+    const data = await robotService.execute('set_speed', { percent }, { timeoutMs: 10000, priority: 'query' });
+    res.json({ success: true, speedPercent: data.speedPercent ?? percent });
+  } catch (err) {
+    sendError(res, err, '设置速度倍率失败');
+  }
+});
+
+router.get('/robot/speed', (req, res) => {
+  const state = robotService.getState();
+  res.json({ success: true, speedPercent: state?.speedPercent ?? 100 });
+});
+
+router.post('/robot/jog/stop', canControl, async (req, res) => {
+  if (!useRobotService()) {
+    return res.status(503).json({ success: false, message: '常驻机器人服务未启用' });
+  }
+  try {
+    res.json(await robotService.cancelCurrent());
+  } catch (err) {
+    sendError(res, err, '停止点动失败');
+  }
+});
+
+/* ===============================
+   夹爪 / IO
+================================ */
+router.post('/robot/gripper', canControl, async (req, res) => {
+  try {
+    const action = req.body.action === 'open' ? 'open' : req.body.action === 'close' ? 'close' : 'position';
+    const position = toNumber(req.body.position ?? 50, '夹爪位置');
+    const objectId = typeof req.body.objectId === 'string' && req.body.objectId.trim()
+      ? req.body.objectId : undefined;
+    const result = await robotAction(
+      'gripper',
+      { action, position, ...(objectId ? { objectId } : {}) },
+      { timeoutMs: 15000, priority: 'io' }
+    );
+    res.json({
+      success: result.success === true,
+      message: result.message || '夹爪指令已发送',
+      data: result
+    });
+  } catch (err) {
+    sendError(res, err, '夹爪控制失败');
+  }
+});
+
+/* ===============================
+   运动控制
+================================ */
+router.post('/robot/move_joints', canControl, async (req, res) => {
+  try {
+    const joints = toNumberArray([req.body.j1, req.body.j2, req.body.j3, req.body.j4, req.body.j5, req.body.j6], '关节角度', 6);
+    const speed = toNumber(req.body.speed ?? 50, '速度');
+    const motionTimeout = await getMotionTimeout();
+    const result = await robotAction(
+      'move_joints',
+      { joints, speed, motion_timeout: motionTimeout },
+      { timeoutMs: motionTimeout * 1000 + 15000, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '运动指令已发送' : '运动失败') });
+  } catch (err) {
+    sendError(res, err, '运动失败');
+  }
+});
+
+router.post('/robot/move_tcp', canControl, async (req, res) => {
+  try {
+    const pose = toNumberArray([req.body.x, req.body.y, req.body.z, req.body.rx, req.body.ry, req.body.rz], 'TCP 位姿', 6);
+    const speed = toNumber(req.body.speed ?? 50, '速度');
+    const motionTimeout = await getMotionTimeout();
+    const result = await robotAction(
+      'move_tcp',
+      { pose, speed, motion_timeout: motionTimeout },
+      { timeoutMs: motionTimeout * 1000 + 15000, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '运动指令已发送' : '运动失败') });
+  } catch (err) {
+    sendError(res, err, '运动失败');
+  }
+});
+
+/* ===============================
+   路点
+================================ */
+router.get('/robot/waypoints', async (req, res) => {
+  try {
+    const result = await robotAction('waypoints', {}, { timeoutMs: 12000, priority: 'query' });
+    if (!result.success) {
+      return res.json({ success: false, waypoints: [], message: result.message || '获取路点失败' });
+    }
+    res.json({ success: true, waypoints: result.waypoints || [], message: result.message || '' });
+  } catch (err) {
+    res.json({ success: false, waypoints: [], message: err.message });
+  }
+});
+
+router.post('/robot/waypoints', canControl, async (req, res) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!name || name.length > 64 || /[\/\\|:\r\n]/.test(name)) {
+      return res.status(400).json({ success: false, message: '路点名称无效（1-64 字符，不能包含路径分隔符）' });
+    }
+    const joints = req.body.joints ? toNumberArray(req.body.joints, '关节角度', 6) : undefined;
+    const motionTimeout = await getMotionTimeout();
+    const result = await robotAction(
+      'save_waypoint',
+      { name, joints, motion_timeout: motionTimeout },
+      { timeoutMs: motionTimeout * 1000 + 15000, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '保存成功' : '保存失败') });
+  } catch (err) {
+    sendError(res, err, '保存失败');
+  }
+});
+
+router.delete('/robot/waypoints/:id', canControl, async (req, res) => {
+  try {
+    const waypointId = String(req.params.id || '').trim();
+    if (!waypointId || waypointId.length > 64) {
+      return res.status(400).json({ success: false, message: '路点 ID 无效' });
+    }
+    const result = await robotAction(
+      'delete_waypoint',
+      { waypoint_id: waypointId },
+      { timeoutMs: 12000, priority: 'query' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '删除成功' : '删除失败') });
+  } catch (err) {
+    sendError(res, err, '删除失败');
+  }
+});
+
+router.put('/robot/waypoints/:id', canControl, async (req, res) => {
+  try {
+    const waypointId = String(req.params.id || '').trim();
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!waypointId || waypointId.length > 64) {
+      return res.status(400).json({ success: false, message: '路点 ID 无效' });
+    }
+    if (!name || name.length > 64 || /[\/\\|:\r\n]/.test(name)) {
+      return res.status(400).json({ success: false, message: '路点名称无效（1-64 字符，不能包含路径分隔符）' });
+    }
+    const result = await robotAction(
+      'rename_waypoint',
+      { waypoint_id: waypointId, name },
+      { timeoutMs: 12000, priority: 'query' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '重命名成功' : '重命名失败') });
+  } catch (err) {
+    sendError(res, err, '重命名失败');
+  }
+});
+
+router.post('/robot/execute_trajectory', canControl, async (req, res) => {
+  try {
+    const waypointIds = toNumberArray(req.body.waypointIds, '路点列表');
+    const speed = toNumber(req.body.speed ?? 30, '速度');
+    const motionTimeout = await getMotionTimeout();
+    const routeTimeout = Math.min(600000, motionTimeout * 1000 * Math.max(1, waypointIds.length) + 15000);
+    const result = await robotAction(
+      'execute_trajectory',
+      { waypoint_ids: waypointIds, speed, motion_timeout: motionTimeout },
+      { timeoutMs: routeTimeout, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '轨迹执行完成' : '执行失败') });
+  } catch (err) {
+    sendError(res, err, '执行失败');
+  }
+});
+
+/* ===============================
+   抓取 / 放置
+================================ */
+router.post('/robot/grasp', canControl, async (req, res) => {
+  try {
+    const pose = toNumberArray([req.body.x, req.body.y, req.body.z, req.body.rx ?? 180, req.body.ry ?? 0, req.body.rz ?? 0], '目标位姿', 6);
+    const gripperPosition = toNumber(req.body.gripper_position ?? 50, '夹爪位置');
+    const speed = toNumber(req.body.speed ?? 30, '速度');
+    const motionTimeout = await getMotionTimeout();
+    const result = await robotAction(
+      'grasp',
+      { pose, gripper_position: gripperPosition, speed, motion_timeout: motionTimeout },
+      { timeoutMs: motionTimeout * 1000 + 20000, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '抓取完成' : '抓取失败') });
+  } catch (err) {
+    sendError(res, err, '抓取失败');
+  }
+});
+
+router.post('/robot/place', canControl, async (req, res) => {
+  try {
+    const pose = toNumberArray([req.body.x, req.body.y, req.body.z, req.body.rx ?? 180, req.body.ry ?? 0, req.body.rz ?? 0], '目标位姿', 6);
+    const speed = toNumber(req.body.speed ?? 30, '速度');
+    const motionTimeout = await getMotionTimeout();
+    const result = await robotAction(
+      'place',
+      { pose, speed, motion_timeout: motionTimeout },
+      { timeoutMs: motionTimeout * 1000 + 20000, priority: 'motion' }
+    );
+    res.json({ success: result.success === true, message: result.message || (result.success ? '放置完成' : '放置失败') });
+  } catch (err) {
+    sendError(res, err, '放置失败');
+  }
+});
+
+/* ===============================
+   图像聚类（模板库）
+================================ */
+const CLUSTER_PROGRAM = `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(TEMPLATE_PATH)})
+from cluster import cluster_images
+
+params = json.loads(sys.argv[1])
+cluster_images(params['folder'], params['t1'], params['t2'], params['t3'], params['t4'])
+print('RESULT:' + json.dumps({'success': True}))
 `;
 
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', stopScript], {
-        cwd: PROJECT_ROOT,
-        timeout: 5000
-      });
-
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-
-      proc.on('close', (code) => {
-        resolve(output.trim());
-      });
-
-      setTimeout(() => {
-        try { proc.kill(); } catch {}
-        resolve('TIMEOUT');
-      }, 5000);
-    });
-
-    // Parse result like "RESULT:True:急停已触发"
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    if (match) {
-      res.json({
-        success: match[1] === 'True',
-        message: match[2]
-      });
-    } else {
-      res.json({ success: false, message: '急停执行失败' });
+router.post('/template/cluster', canControl, async (req, res) => {
+  try {
+    const folder = typeof req.body.folder === 'string' ? req.body.folder.trim() : '';
+    if (!folder) {
+      return res.status(400).json({ success: false, message: '缺少文件夹参数' });
     }
-  } catch (error) {
-    console.error('Emergency stop error:', error.message);
-    res.json({ success: false, message: error.message });
+
+    const resolvedFolder = path.resolve(PROJECT_ROOT, folder);
+    const rootWithSep = PROJECT_ROOT.endsWith(path.sep) ? PROJECT_ROOT : `${PROJECT_ROOT}${path.sep}`;
+    if (resolvedFolder !== PROJECT_ROOT && !resolvedFolder.startsWith(rootWithSep)) {
+      return res.status(400).json({ success: false, message: '目录必须位于项目根目录内' });
+    }
+
+    const params = {
+      folder: resolvedFolder,
+      t1: toNumber(req.body.t1 ?? 0.6, 't1'),
+      t2: toNumber(req.body.t2 ?? 0.95, 't2'),
+      t3: toNumber(req.body.t3 ?? 0.90, 't3'),
+      t4: toNumber(req.body.t4 ?? 0.60, 't4')
+    };
+
+    const result = await runPythonJson(CLUSTER_PROGRAM, params, { timeoutMs: 120000 });
+    if (!result.success) {
+      return res.json({ success: false, message: result.message || '聚类失败' });
+    }
+
+    const centerDir = path.join(resolvedFolder, 'center');
+    const simDir = path.join(resolvedFolder, 'sim');
+    const centerCount = fs.existsSync(centerDir) ? fs.readdirSync(centerDir).length : 0;
+    const simGroups = fs.existsSync(simDir)
+      ? fs.readdirSync(simDir).filter((f) => fs.statSync(path.join(simDir, f)).isDirectory()).length
+      : 0;
+
+    res.json({ success: true, message: '聚类完成', centerCount, simGroups });
+  } catch (err) {
+    sendError(res, err, '聚类失败');
   }
 });
 
 export default router;
-
-// ==================== 示教器 API 端点 ====================
-
-// GET /api/robot/joints - 获取关节角度
-router.get('/robot/joints', async (req, res) => {
-  try {
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, joints, msg = robot.get_joint_positions()
-print(f'RESULT:{success}:{joints}:{msg}' if success else f'ERROR:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):\[(.+)\]:(.+)/);
-    if (match) {
-      const joints = match[2].split(',').map(Number);
-      res.json({ success: true, joints, message: match[3] });
-    } else {
-      res.json({ success: false, joints: [], message: '获取关节角度失败' });
-    }
-  } catch (error) {
-    res.json({ success: false, joints: [], error: error.message });
-  }
-});
-
-// GET /api/robot/tcp - 获取 TCP 位姿
-router.get('/robot/tcp', async (req, res) => {
-  try {
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, pose, msg = robot.get_tcp_position()
-print(f'RESULT:{success}:{pose}:{msg}' if success else f'ERROR:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):\[(.+)\]:(.+)/);
-    if (match) {
-      const pose = match[2].split(',').map(Number);
-      res.json({ success: true, pose, message: match[3] });
-    } else {
-      res.json({ success: false, pose: [], message: '获取TCP位置失败' });
-    }
-  } catch (error) {
-    res.json({ success: false, pose: [], error: error.message });
-  }
-});
-
-// POST /api/robot/move_joints - 关节运动
-router.post('/robot/move_joints', async (req, res) => {
-  try {
-    const { j1, j2, j3, j4, j5, j6, speed = 50 } = req.body;
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, msg = robot.move_joints(${j1},${j2},${j3},${j4},${j5},${j6},${speed})
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '运动失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// POST /api/robot/move_tcp - TCP 运动
-router.post('/robot/move_tcp', async (req, res) => {
-  try {
-    const { x, y, z, rx, ry, rz, speed = 50 } = req.body;
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, msg = robot.move_to_position(${x},${y},${z},${rx},${ry},${rz},${speed})
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '运动失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// GET /api/robot/waypoints - 获取路点列表
-router.get('/robot/waypoints', async (req, res) => {
-  try {
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-import json
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, waypoints, msg = robot.load_waypoints()
-print(f'RESULT:{success}:{json.dumps(waypoints)}:{msg}' if success else f'ERROR:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 5000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 5000);
-    });
-    const match = result.match(/RESULT:(True|False):(\[.*\]):(.+)/);
-    if (match) {
-      const waypoints = JSON.parse(match[2]);
-      res.json({ success: true, waypoints, message: match[3] });
-    } else {
-      res.json({ success: false, waypoints: [], message: '获取路点失败' });
-    }
-  } catch (error) {
-    res.json({ success: false, waypoints: [], error: error.message });
-  }
-});
-
-// POST /api/robot/waypoints - 保存路点
-router.post('/robot/waypoints', async (req, res) => {
-  try {
-    const { name, joints, tcp } = req.body;
-    const { spawn } = await import('child_process');
-    const jointsStr = joints ? joints.join(',') : '0,0,0,0,0,0';
-    const tcpStr = tcp ? tcp.join(',') : '0,0,0,0,0,0';
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-# 先移动到指定关节位置
-if joints:
-    robot.move_joints(${jointsStr.split(',').join(',')}, 30)
-import time; time.sleep(2)
-success, msg = robot.save_waypoint('${name}')
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 10000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 10000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '保存失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// POST /api/robot/execute_trajectory - 执行轨迹
-router.post('/robot/execute_trajectory', async (req, res) => {
-  try {
-    const { waypointIds, speed = 30 } = req.body;
-    const { spawn } = await import('child_process');
-    const idsStr = JSON.stringify(waypointIds || []);
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-import json
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, msg = robot.execute_trajectory(${idsStr}, ${speed})
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 60000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 60000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '执行失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// POST /api/robot/grasp - 移动到目标位置并抓取
-router.post('/robot/grasp', async (req, res) => {
-  try {
-    const { x, y, z, rx = 180, ry = 0, rz = 0, gripper_position = 50, speed = 30 } = req.body;
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, msg = robot.grasp_at_position(${x},${y},${z},${rx},${ry},${rz},${gripper_position},${speed})
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 30000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '抓取失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// POST /api/robot/place - 移动到目标位置并放置
-router.post('/robot/place', async (req, res) => {
-  try {
-    const { x, y, z, rx = 180, ry = 0, rz = 0, speed = 30 } = req.body;
-    const { spawn } = await import('child_process');
-    const script = `
-import sys
-sys.path.insert(0, r'${getRobotPath()}')
-from robot_client import RobotClient
-robot = RobotClient(ip='192.168.58.4')
-robot.connect()
-success, msg = robot.place_at_position(${x},${y},${z},${rx},${ry},${rz},${speed})
-print(f'RESULT:{success}:{msg}')
-`;
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], { cwd: PROJECT_ROOT, timeout: 30000 });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 30000);
-    });
-    const match = result.match(/RESULT:(True|False):(.+)/);
-    res.json({ success: match?.[1] === 'True', message: match?.[2] || '放置失败' });
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});
-
-// POST /api/template/cluster - 图像聚类
-router.post('/template/cluster', async (req, res) => {
-  try {
-    const { folder, t1 = 0.6, t2 = 0.95, t3 = 0.90, t4 = 0.60 } = req.body;
-    const { spawn } = await import('child_process');
-
-    const script = `
-import sys
-sys.path.insert(0, r'${getTemplatePath()}')
-from cluster import cluster_images
-cluster_images(r'${folder}', ${t1}, ${t2}, ${t3}, ${t4})
-print('CLUSTER_DONE')
-`;
-
-    const result = await new Promise((resolve) => {
-      const proc = spawn('python', ['-c', script], {
-        cwd: PROJECT_ROOT,
-        timeout: 120000
-      });
-      let output = '';
-      proc.stdout.on('data', (data) => { output += data.toString(); });
-      proc.stderr.on('data', (data) => { console.error('Python stderr:', data.toString()); });
-      proc.on('close', () => resolve(output.trim()));
-      setTimeout(() => { try { proc.kill(); } catch {} resolve('TIMEOUT'); }, 120000);
-    });
-
-    if (result.includes('CLUSTER_DONE') || result.includes('聚类任务圆满完成')) {
-      const fs = await import('fs');
-      const centerDir = `${folder}/center`;
-      const simDir = `${folder}/sim`;
-      const centerCount = fs.existsSync(centerDir) ? fs.readdirSync(centerDir).length : 0;
-      const simGroups = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter(f => fs.statSync(`${simDir}/${f}`).isDirectory()).length : 0;
-
-      res.json({ success: true, message: '聚类完成', centerCount, simGroups });
-    } else {
-      res.json({ success: false, message: '聚类失败' });
-    }
-  } catch (error) {
-    res.json({ success: false, message: error.message });
-  }
-});

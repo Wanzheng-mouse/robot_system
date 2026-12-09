@@ -1,12 +1,17 @@
 import sqlite3 from 'sqlite3';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// 默认数据库文件位置：backend/users.db
-const defaultDbPath = path.resolve(__dirname, '../users.db');
+// 统一数据库目录：backend/data/db/（新环境首次启动自动创建）
+export const DB_DIR = path.resolve(__dirname, '../data/db');
+fs.mkdirSync(DB_DIR, { recursive: true });
+
+// 默认数据库文件位置：backend/data/db/users.db
+const defaultDbPath = path.join(DB_DIR, 'users.db');
 
 const db = new (sqlite3.verbose()).Database(defaultDbPath, (err) => {
   if (err) {
@@ -18,11 +23,11 @@ const db = new (sqlite3.verbose()).Database(defaultDbPath, (err) => {
 
 /**
  * 创建独立数据库连接的工厂函数
- * @param {string} filename - 数据库文件名（相对于 backend 目录）
+ * @param {string} filename - 数据库文件名（相对于 backend/data/db 目录，或绝对路径）
  * @returns {sqlite3.Database}
  */
 export function createDatabase(filename) {
-  const dbPath = path.resolve(__dirname, '..', filename);
+  const dbPath = filename === ':memory:' ? ':memory:' : path.resolve(DB_DIR, filename);
   const newDb = new (sqlite3.verbose()).Database(dbPath, (err) => {
     if (err) {
       console.error(` [DB] 数据库 ${filename} 连接失败:`, err.message);

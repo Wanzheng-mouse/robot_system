@@ -1,8 +1,9 @@
 # ====================
-# 依赖（通过 npm install/pip install 本地安装）
+# 依赖（本地安装）
 # ====================
 node_modules/
-backend/node_modules/
+.venv/
+venv/
 
 # ====================
 # 构建输出
@@ -11,32 +12,30 @@ dist/
 build/
 
 # ====================
-# 数据库（本地数据，每次运行生成）
+# 数据库与运行数据（本地生成，不入库）
 # ====================
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+/backend/data/db/
+/backend/data/artifacts/
+/backend/tmp/
 
 # ====================
 # 环境变量（包含敏感信息）
 # ====================
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
 
 # ====================
-# 训练数据与输出（本地生成）
+# 算法权重、训练资产与研究目录
 # ====================
+algorithm/weights/
 algorithm/training_data/
 algorithm/training_output/
-algorithm/weights/
-
-# ====================
-# YOLO 算法包（通过 pip install ultralytics 安装）
-# ====================
 algorithm/detection/ultralytics/
-
-# ====================
-# 大模型权重
-# ====================
+XNet/
 *.pt
 *.pth
 *.onnx
@@ -44,49 +43,32 @@ algorithm/detection/ultralytics/
 *.bin
 
 # ====================
-# XNet 研究模块（使用说明已在上游项目）
+# 法奥机械臂内置 SDK 与示教路点
 # ====================
-XNet/
+robot/fairino/
+waypoints_*.dat
 
 # ====================
-# Python 缓存
+# Python 缓存与构建产物
 # ====================
 __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
-
-# ====================
-# 法奥机械臂内置 SDK（本地使用，不上传）
-# ====================
-robot/fairino/
-
-# ====================
-# Python 构建产物
-# ====================
-algorithm/template/fairino/build/
-algorithm/template/fairino/dist/
-algorithm/template/fairino/*.egg-info/
-
-# ====================
-# IDE 配置（个性化，无需同步）
-# ====================
-.vscode/
-.idea/
-
-# ====================
-# Claude Code 配置（工具专用）
-# ====================
-.claude/
-
-# ====================
-# 系统文件
-# ====================
-.DS_Store
-Thumbs.db
+runs/
 
 # ====================
 # 日志文件
 # ====================
 *.log
 npm-debug.log*
+
+# ====================
+# IDE、工具与系统文件
+# ====================
+.vscode/
+.idea/
+.claude/
+.slidep/
+.DS_Store
+Thumbs.db

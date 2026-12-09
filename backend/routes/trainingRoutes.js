@@ -8,13 +8,20 @@ import * as trainingModel from '../db/trainingModel.js';
 import * as modelModel from '../db/modelModel.js';
 import * as logModel from '../db/logModel.js';
 import { logService } from '../services/logService.js';
+import { requireRole } from '../middleware/permissions.js';
+import { PYTHON_CMD } from '../utils/pythonEnv.js';
+import { trackProcess, killProcessTree } from '../utils/processRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
 
-const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+// 训练与数据集管理仅限管理员 / 技术工程师
+// 必须限定 /training 前缀：路由挂在 /api 下，无前缀的 use 会拦截所有 /api 请求
+router.use('/training', requireRole('admin', 'engineer'));
+
+const pythonCmd = PYTHON_CMD;
 
 // 训练图片存储目录
 const TRAINING_DATA_DIR = path.join(__dirname, '../../algorithm/training_data');
@@ -785,6 +792,7 @@ router.post('/training/start', async (req, res) => {
       cwd: path.join(__dirname, '../../XNet'),
       env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
     });
+    trackProcess(trainProcess);
 
     let outputData = '';
     const startTime = Date.now();
@@ -806,6 +814,7 @@ router.post('/training/start', async (req, res) => {
     // 保存进程状态到内存（追加 session_id）
     const processInfo = {
       pid: trainProcess.pid,
+      child: trainProcess,
       sessionId,
       startTime,
       epochs,
@@ -1365,9 +1374,13 @@ router.post('/training/stop', async (req, res) => {
       return res.status(404).json({ success: false, error: '训练不存在或已结束' });
     }
     
-    // 杀死训练进程
+    // 杀死训练进程（含子进程树）
     try {
-      process.kill(processInfo.pid, 'SIGTERM');
+      if (processInfo.child) {
+        killProcessTree(processInfo.child);
+      } else {
+        process.kill(processInfo.pid, 'SIGTERM');
+      }
       console.log(`[训练] 手动停止训练，PID: ${processInfo.pid}, outputDir: ${outputDir}`);
     } catch (err) {
       console.error('[训练] 停止进程失败:', err);

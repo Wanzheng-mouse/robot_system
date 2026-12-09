@@ -16,7 +16,7 @@ db.on('error', (err) => {
  * 因为 callback 异步排队会晚于后续操作，导致写入时列仍不存在。
  * "duplicate column name" 错误被 callback 吞噬即可。
  */
-export const init = () => {
+export const init = () => new Promise((resolve, reject) => db.serialize(() => {
   db.run(`CREATE TABLE IF NOT EXISTS system_logs (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     event_type      TEXT NOT NULL DEFAULT 'system',
@@ -77,16 +77,45 @@ export const init = () => {
     PRIMARY KEY (event_type, sub_type)
   )`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_registry_event_type ON event_sub_type_registry(event_type, enabled)`);
-};
+  db.get('SELECT id FROM system_logs LIMIT 1', (error) => error ? reject(error) : resolve());
+}));
 
 /**
- * 获取北京时间戳
+ * 获取时间戳
+ *
+ * 注意：函数名是历史遗留，实际返回的是 UTC 时间（与前端 +8h 显示配合）。
+ * 不要直接用它切割日期，日期分区请使用 toBeijingParts()。
  */
 export function getBeijingTimestamp() {
   const now = new Date();
   const utc = now.getTime() + now.getTimezoneOffset() * 60000;
   const bjTime = new Date(utc + 8 * 3600000);
   return bjTime.toISOString().replace('T', ' ').split('.')[0];
+}
+
+/**
+ * UTC 时间字符串 → 北京时间的日期分区
+ * 库里 timestamp 存 UTC；ts_day/ts_hour/ts_minute/ts_month 按北京时间切分，
+ * 否则北京时间 00:00-07:59 的记录会被归到前一天。
+ */
+function toBeijingParts(utcTimestamp) {
+  const base = new Date(`${String(utcTimestamp).replace(' ', 'T')}Z`);
+  if (Number.isNaN(base.getTime())) {
+    const fallback = String(utcTimestamp);
+    return {
+      day: fallback.slice(0, 10),
+      hour: fallback.slice(0, 13),
+      minute: fallback.slice(0, 16),
+      month: fallback.slice(0, 7)
+    };
+  }
+  const bj = new Date(base.getTime() + 8 * 3600000).toISOString().replace('T', ' ').split('.')[0];
+  return {
+    day: bj.slice(0, 10),
+    hour: bj.slice(0, 13),
+    minute: bj.slice(0, 16),
+    month: bj.slice(0, 7)
+  };
 }
 
 /**
@@ -102,6 +131,7 @@ export function getBeijingTimestamp() {
 export const write = (data) => {
   return new Promise((resolve, reject) => {
     const bjTimestamp = getBeijingTimestamp();
+    const parts = toBeijingParts(bjTimestamp);
     const eventData = typeof data.event_data === 'object' ? JSON.stringify(data.event_data) : (data.event_data || '{}');
 
     const sql = `
@@ -127,10 +157,10 @@ export const write = (data) => {
       data.algo_metric || null,
       data.algo_image || null,
       data.sub_type || 'general',
-      bjTimestamp.slice(0, 10),    // ts_day    = 'YYYY-MM-DD'
-      bjTimestamp.slice(0, 13),    // ts_hour   = 'YYYY-MM-DD HH'
-      bjTimestamp.slice(0, 16),    // ts_minute = 'YYYY-MM-DD HH:MM'
-      bjTimestamp.slice(0, 7)      // ts_month  = 'YYYY-MM'  (V3.2)
+      parts.day,    // ts_day    = 'YYYY-MM-DD' (北京时间)
+      parts.hour,   // ts_hour   = 'YYYY-MM-DD HH'
+      parts.minute, // ts_minute = 'YYYY-MM-DD HH:MM'
+      parts.month   // ts_month  = 'YYYY-MM'  (V3.2)
     ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID, timestamp: bjTimestamp });
@@ -144,6 +174,7 @@ export const write = (data) => {
 export const saveResult = (data) => {
   return new Promise((resolve, reject) => {
     const bjTimestamp = data.timestamp || getBeijingTimestamp();
+    const parts = toBeijingParts(bjTimestamp);
     const eventData = {
       algo_name: data.algo_name || data.category || '',
       algo_mode: data.mode || '',
@@ -175,9 +206,9 @@ export const saveResult = (data) => {
       data.metric || null,
       data.img_base64 || null,
       data.sub_type || 'result',
-      bjTimestamp.slice(0, 10),
-      bjTimestamp.slice(0, 13),
-      bjTimestamp.slice(0, 16)
+      parts.day,
+      parts.hour,
+      parts.minute
     ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
@@ -739,67 +770,6 @@ export const deleteByIds = (ids) => {
     db.run(sql, ids, function(err) {
       if (err) reject(err);
       else resolve({ deleted: this.changes });
-    });
-  });
-};
-
-/**
- * 获取所有算法结果（用于日志迁移）- 兼容旧接口
- */
-export const getAllResults = () => {
-  return new Promise((resolve, reject) => {
-    const sql = `SELECT * FROM system_logs WHERE algo_mode IS NOT NULL AND algo_mode != '' ORDER BY timestamp ASC`;
-    db.all(sql, [], (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
-  });
-};
-
-/**
- * 获取某日算法历史结果（兼容 /api/results?date=YYYY-MM-DD）
- */
-export const getResultsByDate = (date) => {
-  return new Promise((resolve, reject) => {
-    const day = date || getBeijingTimestamp().slice(0, 10);
-    const sql = `
-      SELECT
-        id,
-        algo_mode   as mode,
-        algo_result as result,
-        algo_metric as metric,
-        algo_image  as img,
-        timestamp
-      FROM system_logs
-      WHERE event_type = 'algorithm'
-        AND algo_mode IS NOT NULL
-        AND algo_mode != ''
-        AND substr(timestamp, 1, 10) = ?
-      ORDER BY timestamp DESC
-    `;
-    db.all(sql, [day], (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
-  });
-};
-
-/**
- * 获取存在算法历史结果的日期列表（兼容 /api/results/dates）
- */
-export const getDatesWithResults = () => {
-  return new Promise((resolve, reject) => {
-    const sql = `
-      SELECT DISTINCT substr(timestamp, 1, 10) as date
-      FROM system_logs
-      WHERE event_type = 'algorithm'
-        AND algo_mode IS NOT NULL
-        AND algo_mode != ''
-      ORDER BY date DESC
-    `;
-    db.all(sql, [], (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows.map((row) => row.date));
     });
   });
 };

@@ -16,48 +16,13 @@
       } catch (e) { /* noop */ }
     })();
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    // Tailwind CDN 模式:扩展 z-index 语义化类名(对应 index.css 的 --z-* 变量)
-    // v2.3.1:15 级语义化体系,新增 overlay-content(78)
-    //         修复 popover 被 scrim 遮的问题
-    // v2.3.0:14 级语义化体系,新增 user-menu(90)
-    //         z-sticky 降级 — header 现在用 z-user-menu 持久可访问
-    // v2.2.0:13 级语义化体系,新增 floating-rail/popover/overlay-scrim,
-    //         重命名 drawer→side-drawer, canvas→account-panel
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          zIndex: {
-            base: 'var(--z-base)',
-            decor: 'var(--z-decor)',
-            elevated: 'var(--z-elevated)',
-            'floating-rail': 'var(--z-floating-rail)',
-            sticky: 'var(--z-sticky)',
-            dropdown: 'var(--z-dropdown)',
-            popover: 'var(--z-popover)',
-            'side-drawer': 'var(--z-side-drawer)',
-            'overlay-scrim': 'var(--z-overlay-scrim)',
-            'overlay-content': 'var(--z-overlay-content)',   /* v2.3.1 新增 */
-            'overlay-drawer': 'var(--z-overlay-drawer)',
-            'user-menu': 'var(--z-user-menu)',         /* v2.3.0 新增 */
-            modal: 'var(--z-modal)',
-            'account-panel': 'var(--z-account-panel)',
-            toast: 'var(--z-toast)',
-            system: 'var(--z-system)',
-          }
-        }
-      }
-    };
-  </script>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/index.css">
   <style>
     * { cursor: default; }
     :root {
-      --font-heading: 'Plus Jakarta Sans', system-ui, sans-serif;
-      --font-body: 'Inter', system-ui, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+      --font-heading: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+      --font-body: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
     }
     body {
       font-family: var(--font-body);
@@ -79,25 +44,9 @@
     .scrollbar-hide::-webkit-scrollbar { display: none; }
     canvas { touch-action: none; }
   </style>
-<script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@^19.2.3",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "framer-motion": "https://esm.sh/framer-motion@^12.29.0",
-    "lucide-react": "https://esm.sh/lucide-react@^0.563.0",
-    "vite": "https://esm.sh/vite@^7.3.1",
-    "@vitejs/plugin-react": "https://esm.sh/@vitejs/plugin-react@^5.1.2",
-    "@react-three/drei": "https://esm.sh/@react-three/drei@^10.7.7",
-    "@react-three/fiber": "https://esm.sh/@react-three/fiber@^9.5.0"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
 </head>
 <body class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
   <div id="root"></div>
-  <script type="module" src="/index.tsx"></script>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
