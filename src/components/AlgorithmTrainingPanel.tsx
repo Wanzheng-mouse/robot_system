@@ -1,19 +1,20 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Upload, Play, Square, Trash2, RefreshCw, Image, FileJson,
-  Layers, Activity, CheckCircle2, XCircle, AlertCircle, Loader2,
-  X, FolderOpen, TrendingUp, Clock, Target, HardDrive, Zap,
-  ChevronLeft, ChevronRight, Star, ShieldCheck, Database,
-  Brain, Eye, ToggleLeft, ToggleRight, Cpu, Settings, Save,
-  RotateCcw, AlertTriangle, PlusCircle, SlidersHorizontal,
-  FileCheck, CheckCircle, Trash, Check, Settings2, ZoomIn, Download
+  Layers, CheckCircle2, XCircle, AlertCircle, Loader2,
+  X, FolderOpen, TrendingUp, Clock, HardDrive,
+  ChevronLeft, ChevronRight, Brain, ToggleRight, Cpu,
+  AlertTriangle, SlidersHorizontal, Download, Sparkles, Eye, FileText, ArrowRight,
+  Pencil, Check, StickyNote, Plus, Database
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrainingSession, TrainedModel, TrainingBatch,
-  TrainingImageList, TrainingProgress
+  TrainingImageList, TrainingProgress, MergedDatasetMeta, TrainingStartDatasetSource
 } from '../hooks/useTrainingLogic';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { PLACEHOLDER_IMAGE } from '../assets/placeholders';
+import Sam3AnnotateWorkspace from './Sam3AnnotateWorkspace';
 
 interface AlgorithmTrainingPanelProps {
   userName: string;
@@ -21,7 +22,7 @@ interface AlgorithmTrainingPanelProps {
   imageList: TrainingImageList;
   isLoadingImages: boolean;
   fetchImages: () => Promise<void>;
-  uploadImages: (files: FileList | File[], onProgress?: (loaded: number, total: number) => void) => Promise<{ success: boolean; error?: string; data?: any }>;
+  uploadImages: (files: FileList | File[], onProgress?: (loaded: number, total: number) => void, batchName?: string) => Promise<{ success: boolean; error?: string; data?: any }>;
   uploadAnnotations: (files: FileList | File[], folder: string, onProgress?: (loaded: number, total: number) => void) => Promise<{ success: boolean; error?: string; data?: any }>;
   deleteImages: (folders?: string[], filenames?: string[]) => Promise<any>;
   clearAllImages: () => Promise<any>;
@@ -45,13 +46,13 @@ interface AlgorithmTrainingPanelProps {
   setEpochs: (v: number) => void;
   batchSize: number;
   setBatchSize: (v: number) => void;
-  model: 'XNet' | 'YOLO11-OBB' | 'YOLO11';
-  setModel: (v: 'XNet' | 'YOLO11-OBB' | 'YOLO11') => void;
+  model: 'OARS-net' | 'YOLO11-OBB' | 'YOLO11';
+  setModel: (v: 'OARS-net' | 'YOLO11-OBB' | 'YOLO11') => void;
   // 训练状态
   isTraining: boolean;
   trainingProgress: TrainingProgress | null;
   lastTrainingResult: any;
-  startTraining: () => Promise<any>;
+  startTraining: (datasetSource?: TrainingStartDatasetSource) => Promise<any>;
   stopTraining: () => Promise<void>;
   subscribeToProgress: (outputDir: string) => void;
   unsubscribe: () => void;
@@ -71,43 +72,104 @@ interface AlgorithmTrainingPanelProps {
   onRefreshModels?: () => void;
 }
 
-// JSON 文件预览组件
-const JsonPreview: React.FC<{ url: string }> = ({ url }) => {
+type WorkspaceStage = 'data_annotate' | 'train_models';
+
+function formatModelDisplayName(name?: string | null): string {
+  if (!name) return 'OARS-net';
+  return name.replace(/\bXNet\b/gi, 'OARS-net');
+}
+
+function safeFixed(val: unknown, digits: number, fallback = '--'): string {
+  if (val === null || val === undefined || val === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n.toFixed(digits) : fallback;
+}
+
+function safePercent(val: unknown): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, n));
+}
+
+// JSON / TXT 标注文本预览组件
+const TextFilePreview: React.FC<{ url: string }> = ({ url }) => {
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     fetch(url)
       .then(r => r.text())
-      .then(text => { setContent(text); setLoading(false); })
-      .catch(() => { setContent('加载失败'); setLoading(false); });
+      .then(text => { if (active) { setContent(text); setLoading(false); } })
+      .catch(() => { if (active) { setContent('加载失败'); setLoading(false); } });
+    return () => { active = false; };
   }, [url]);
 
   return (
-    <motion.div
-      initial={{ scale: 0.8, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      exit={{ scale: 0.8, opacity: 0 }}
-      className="bg-[#1e1e1e] rounded-xl shadow-2xl w-[85vw] max-w-[900px] max-h-[85vh] flex flex-col overflow-hidden border border-white/10"
-    >
+    <div className="bg-[#1e1e1e] rounded-xl shadow-2xl w-[85vw] max-w-[900px] max-h-[82vh] flex flex-col overflow-hidden border border-white/10">
       <div className="flex items-center gap-2 px-4 py-2 bg-[#2d2d2d] border-b border-white/10 shrink-0">
         <div className="flex gap-1.5">
           <div className="w-3 h-3 rounded-full bg-red-500" />
           <div className="w-3 h-3 rounded-full bg-yellow-500" />
           <div className="w-3 h-3 rounded-full bg-green-500" />
         </div>
-        <span className="text-[10px] text-white/40 font-mono ml-2">{url.split('/').pop()}</span>
+        <span className="text-[11px] text-white/60 font-mono ml-2 truncate">{url.split('/').pop()}</span>
       </div>
       {loading ? (
         <div className="flex items-center justify-center flex-1 p-8">
           <Loader2 size={20} className="animate-spin text-white/40" />
         </div>
       ) : (
-        <pre className="text-[11px] text-green-400 font-mono overflow-auto p-4 leading-relaxed whitespace-pre-wrap break-all flex-1">
+        <pre className="text-[11px] text-emerald-300 font-mono overflow-auto p-4 leading-relaxed whitespace-pre-wrap break-all flex-1">
           {content}
         </pre>
       )}
-    </motion.div>
+    </div>
+  );
+};
+
+// 训练可视化图片组件
+const TrainingPreviewImage: React.FC<{
+  src: string;
+  label: string;
+  onOpen: (src: string) => void;
+}> = ({ src, label, onOpen }) => {
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+
+  useEffect(() => {
+    setStatus('loading');
+  }, [src]);
+
+  return (
+    <div
+      className="relative w-full h-full flex items-center justify-center cursor-pointer group"
+      onClick={() => status === 'loaded' && onOpen(src)}
+    >
+      {status === 'loading' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-50">
+          <Loader2 size={18} className="animate-spin text-slate-300" />
+          <span className="text-[11px] text-slate-400">加载 {label}...</span>
+        </div>
+      )}
+      {status === 'error' && (
+        <div className="flex flex-col items-center justify-center gap-1 text-center px-4">
+          <Image size={20} className="text-slate-300" />
+          <span className="text-[11px] text-slate-400">暂无 {label} 图像</span>
+        </div>
+      )}
+      <img
+        src={src}
+        alt={label}
+        onLoad={() => setStatus('loaded')}
+        onError={() => setStatus('error')}
+        className={`max-w-full max-h-full object-contain transition-opacity ${status === 'loaded' ? 'opacity-100' : 'opacity-0'}`}
+      />
+      {status === 'loaded' && (
+        <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/55 text-white text-[10px] font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+          点击放大 · {label}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -119,68 +181,222 @@ const SESSION_STATUS_MAP: Record<string, { label: string; bg: string; color: str
   stopped:   { label: '已中断', bg: 'bg-amber-100 text-amber-700', color: 'text-amber-600', dot: 'bg-amber-500' }
 };
 
-function TrainingPreviewImage({ src, label, onOpen }: {
-  src: string;
-  label: string;
-  onOpen: (src: string) => void;
-}) {
-  const [displaySrc, setDisplaySrc] = useState('');
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    const next = new window.Image();
-    next.onload = () => {
-      if (current) {
-        setDisplaySrc(src);
-        setFailed(false);
-      }
-    };
-    next.onerror = () => { if (current) setFailed(true); };
-    next.src = src;
-    return () => { current = false; };
-  }, [src]);
-
-  return displaySrc ? (
-    <button type="button" aria-label={`放大${label}`} className="block w-full h-full cursor-zoom-in"
-      onClick={() => onOpen(displaySrc)}>
-      <img src={displaySrc} alt={label} className="w-full h-full object-contain" />
-      {failed && <span role="status" className="absolute top-1 right-1 px-2 rounded bg-slate-900 text-white text-xs">显示上次加载的图像</span>}
-    </button>
-  ) : (
-    <div role="status" className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">
-      {failed ? '训练图像暂不可用' : '正在加载训练图像…'}
-    </div>
-  );
-}
-
 const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
-  userName,
-  imageList, isLoadingImages, fetchImages,
-  uploadImages, uploadAnnotations, deleteImages, clearAllImages,
-  sessions, sessionTotal, sessionTotalPages, isLoadingSessions,
-  fetchSessions, sessionStats, fetchSessionStats,
-  trainedModels, fetchTrainedModels, activateModel, deactivateModel, removeModel, downloadWeights,
-  epochs, setEpochs, batchSize, setBatchSize, model, setModel,
-  isTraining, trainingProgress, lastTrainingResult,
-  startTraining, stopTraining, subscribeToProgress, unsubscribe, resetTraining,
-  error, clearError,
-  visualizationImages, fetchTrainingVisualizations, getVisualizationImageUrl,
+  imageList,
+  isLoadingImages,
+  fetchImages,
+  uploadImages,
+  uploadAnnotations,
+  deleteImages,
+  clearAllImages,
+  sessions,
+  sessionTotal,
+  sessionTotalPages,
+  isLoadingSessions,
+  fetchSessions,
+  sessionStats,
+  fetchSessionStats,
+  trainedModels,
+  fetchTrainedModels,
+  activateModel,
+  deactivateModel,
+  removeModel,
+  downloadWeights,
+  epochs,
+  setEpochs,
+  batchSize,
+  setBatchSize,
+  model,
+  setModel,
+  isTraining,
+  trainingProgress,
+  lastTrainingResult,
+  startTraining,
+  stopTraining,
+  resetTraining,
+  error,
+  clearError,
+  visualizationImages,
+  fetchTrainingVisualizations,
+  getVisualizationImageUrl,
   onRefreshModels
 }) => {
-  const [sessionPage, setSessionPage] = useState(1);
-  const [isDraggingImages, setIsDraggingImages] = useState(false);
-  const [activeRightTab, setActiveRightTab] = useState<'history' | 'models'>('history');
-  const [modelDeleteConfirm, setModelDeleteConfirm] = useState<number | null>(null);
+  // 两阶段工作区 Tab：默认进入「① 数据与自动标注」
+  const [activeStage, setActiveStage] = useState<WorkspaceStage>('data_annotate');
+  const [stageNotice, setStageNotice] = useState<string | null>(null);
+
+  // 阶段一：左侧批次管理状态
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const annotationInputRef = useRef<HTMLInputElement>(null);
+  const [selectedBatchFolder, setSelectedBatchFolder] = useState<string | null>(null);
+  const [expandedBatches, setExpandedBatches] = useState<Set<string>>(new Set());
+  const [isUploading, setIsUploading] = useState(false);
+  const [newBatchName, setNewBatchName] = useState('');
+  const [renamingBatch, setRenamingBatch] = useState<string | null>(null);
+  const [renamingBatchValue, setRenamingBatchValue] = useState('');
+  const [savingBatchRename, setSavingBatchRename] = useState(false);
+
+  // 多批次合成数据集管理与训练数据源选择
+  const [mergedDatasets, setMergedDatasets] = useState<MergedDatasetMeta[]>([]);
+  const [loadingDatasets, setLoadingDatasets] = useState(false);
+  const [selectedDatasetSource, setSelectedDatasetSource] = useState<string>('all'); // 'all' 或 'merged:<name>'
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [mergeSelectedBatches, setMergeSelectedBatches] = useState<string[]>([]);
+  const [mergeName, setMergeName] = useState('');
+  const [mergeBoxFormat, setMergeBoxFormat] = useState<'obb' | 'hbb'>('obb');
+  const [mergeOnlyAnnotated, setMergeOnlyAnnotated] = useState(true);
+  const [mergeIncludeMosaic, setMergeIncludeMosaic] = useState(true);
+  const [mergingDataset, setMergingDataset] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+
+  const closeMergeModal = useCallback(() => {
+    if (!mergingDataset) setMergeModalOpen(false);
+  }, [mergingDataset]);
+  const mergeDialogRef = useDialogFocus<HTMLDivElement>(mergeModalOpen, closeMergeModal);
+
+  const fetchMergedDatasets = useCallback(async () => {
+    setLoadingDatasets(true);
+    try {
+      const res = await fetch('/api/training/datasets');
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.data)) {
+        setMergedDatasets(json.data);
+      }
+    } catch {
+      // 忽略瞬断
+    } finally {
+      setLoadingDatasets(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchMergedDatasets();
+  }, [fetchMergedDatasets]);
+
+  const openMergeModal = () => {
+    const annotatedBatches = (imageList.batches || [])
+      .filter(b => b.totalAnnotations > 0)
+      .map(b => b.folder);
+    const allFolders = (imageList.batches || []).map(b => b.folder);
+    setMergeSelectedBatches(annotatedBatches.length > 0 ? annotatedBatches : allFolders);
+    setMergeName('');
+    setMergeError(null);
+    setMergeModalOpen(true);
+  };
+
+  const handleMergeDatasets = async () => {
+    if (mergeSelectedBatches.length === 0) {
+      setMergeError('请至少勾选 1 个原始数据批次');
+      return;
+    }
+    setMergingDataset(true);
+    setMergeError(null);
+    try {
+      const res = await fetch('/api/training/datasets/merge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: mergeName.trim() || undefined,
+          batches: mergeSelectedBatches,
+          boxFormat: mergeBoxFormat,
+          onlyAnnotated: mergeOnlyAnnotated,
+          includeMosaic: mergeIncludeMosaic
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setMergeError(json.error || '合成数据集失败');
+        return;
+      }
+      await fetchMergedDatasets();
+      setMergeModalOpen(false);
+      if (json.data?.name) {
+        setSelectedDatasetSource(`merged:${json.data.name}`);
+        if (json.data.box_format === 'hbb') setModel('YOLO11');
+        else if (model === 'YOLO11') setModel('OARS-net');
+      }
+      setStageNotice(json.message || '多批次数据集已合成，可在「步骤 2：模型训练与模型库」中选择该数据集开训');
+    } catch {
+      setMergeError('合成数据集失败，请检查后端服务');
+    } finally {
+      setMergingDataset(false);
+    }
+  };
+
+  const handleDeleteMergedDataset = async (dsName: string) => {
+    try {
+      const res = await fetch(`/api/training/datasets/${encodeURIComponent(dsName)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        if (selectedDatasetSource === `merged:${dsName}`) {
+          setSelectedDatasetSource('all');
+        }
+        await fetchMergedDatasets();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const activeMergedDataset = useMemo(() => {
+    if (!selectedDatasetSource.startsWith('merged:')) return null;
+    const name = selectedDatasetSource.slice('merged:'.length);
+    return mergedDatasets.find(d => d.name === name) || null;
+  }, [selectedDatasetSource, mergedDatasets]);
+  const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const [isUploadingAnn, setIsUploadingAnn] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [previewImage, setPreviewImage] = useState<{ src: string; folder: string; name: string; visType: string; index: number } | null>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadTotal, setUploadTotal] = useState(0);
-  const [isUploadingImages, setIsUploadingImages] = useState(false);
-  const [annotationLoading, setAnnotationLoading] = useState(false);
-  const [annotationUploadProgress, setAnnotationUploadProgress] = useState(0);
-  const [isUploadingAnnotation, setIsUploadingAnnotation] = useState(false);
-  const [annotationTargetFolder, setAnnotationTargetFolder] = useState<string>('');
-  // 加载外部权重
+  // 形态一：同批次追加类别子组状态
+  const [addingClassForBatch, setAddingClassForBatch] = useState<string | null>(null);
+  const [baseClassNameInput, setBaseClassNameInput] = useState('');
+  const [newClassName, setNewClassName] = useState('');
+  const [isUploadingClass, setIsUploadingClass] = useState(false);
+  const [classUploadMsg, setClassUploadMsg] = useState<string | null>(null);
+  const classFileInputRef = useRef<HTMLInputElement>(null);
+
+  // 阶段二：训练进度、历史会话可视化与模型管理状态
+  const [activeRightTab, setActiveRightTab] = useState<'history' | 'models'>('history');
+  const [sessionPage, setSessionPage] = useState(1);
+  const [selectedHistorySession, setSelectedHistorySession] = useState<TrainingSession | null>(null);
+  const [activeVisType, setActiveVisType] = useState<'train_batch' | 'val_result' | 'predict_result'>('train_batch');
+  const [activeVisIndex, setActiveVisIndex] = useState(0);
+  const [imageRefreshKey, setImageRefreshKey] = useState(0);
+  const [modelDeleteConfirm, setModelDeleteConfirm] = useState<number | null>(null);
+
+  // 训练历史：备注编辑、删除确认与长报错折叠
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editingNoteText, setEditingNoteText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<number | null>(null);
+  const [deletingSessionId, setDeletingSessionId] = useState<number | null>(null);
+  const [showCleanFailedConfirm, setShowCleanFailedConfirm] = useState(false);
+  const [cleaningFailed, setCleaningFailed] = useState(false);
+  const [expandedErrors, setExpandedErrors] = useState<Set<number>>(new Set());
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  const [registeringSessionId, setRegisteringSessionId] = useState<number | null>(null);
+
+  // 已训练模型：备注行内编辑状态
+  const [editingModelNoteId, setEditingModelNoteId] = useState<number | null>(null);
+  const [editingModelNoteText, setEditingModelNoteText] = useState('');
+  const [savingModelNote, setSavingModelNote] = useState(false);
+  const [modelNotice, setModelNotice] = useState<string | null>(null);
+
+  const registeredSessionIds = useMemo(
+    () => new Set(trainedModels.map(m => m.training_session_id).filter((id): id is number => id != null)),
+    [trainedModels]
+  );
+
+  // 预览弹窗（支持图片、JSON/TXT、可视化大图）
+  const [previewImage, setPreviewImage] = useState<{
+    src: string;
+    folder: string;
+    name: string;
+    visType?: 'train_batch' | 'val_result' | 'predict_result';
+    index?: number;
+    sessionId?: number;
+  } | null>(null);
+
+  // 外部权重加载弹窗
   const [showLoadModal, setShowLoadModal] = useState(false);
   const [loadFilePath, setLoadFilePath] = useState('');
   const [loadModelName, setLoadModelName] = useState('');
@@ -189,152 +405,376 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   const [isLoadingWeights, setIsLoadingWeights] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadSuccess, setLoadSuccess] = useState<string | null>(null);
-  // 每个批次独立的文件选择 ref
-  const annotationInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const loadWeightsInputRef = useRef<HTMLInputElement>(null);
-  // 可视化图片刷新 key（用于打破浏览器缓存）
-  const [imageRefreshKey, setImageRefreshKey] = useState(0);
-  // 当前选中的可视化图片类型
-  const [activeVisType, setActiveVisType] = useState<'train_batch' | 'val_result' | 'predict_result'>('train_batch');
-  // 当前选中图片在数组中的索引
-  const [activeVisIndex, setActiveVisIndex] = useState(0);
 
-  const imageInputRef = useRef<HTMLInputElement>(null);
+  // 对话框焦点与 Esc 键盘管理
+  const closeClearModal = useCallback(() => setShowClearConfirm(false), []);
+  const closePreviewModal = useCallback(() => setPreviewImage(null), []);
+  const closeLoadModal = useCallback(() => {
+    setShowLoadModal(false);
+    setLoadError(null);
+    setLoadSuccess(null);
+  }, []);
 
-  // 训练后订阅 SSE 进度
+  const clearDialogRef = useDialogFocus<HTMLDivElement>(showClearConfirm, closeClearModal);
+  const previewDialogRef = useDialogFocus<HTMLDivElement>(Boolean(previewImage), closePreviewModal);
+  const loadDialogRef = useDialogFocus<HTMLDivElement>(showLoadModal, closeLoadModal);
+
+  // 默认选中第一个批次
   useEffect(() => {
-    if (lastTrainingResult?.output_dir && trainingProgress?.status === 'running') {
-      subscribeToProgress(lastTrainingResult.output_dir);
+    const batches = imageList.batches || [];
+    if (batches.length === 0) {
+      setSelectedBatchFolder(null);
+      return;
     }
-    // 训练结束后刷新历史和统计
-    if (trainingProgress?.status === 'completed' || trainingProgress?.status === 'failed') {
-      fetchSessions();
-      fetchSessionStats();
-      fetchTrainedModels();
+    if (!selectedBatchFolder || !batches.some(b => b.folder === selectedBatchFolder)) {
+      setSelectedBatchFolder(batches[0].folder);
     }
-  }, [lastTrainingResult?.output_dir, trainingProgress?.status]);
+  }, [imageList.batches, selectedBatchFolder]);
 
-  // 训练过程中定时刷新可视化图片
+  const selectedBatch = useMemo<TrainingBatch | null>(() => {
+    if (!selectedBatchFolder) return null;
+    return (imageList.batches || []).find(b => b.folder === selectedBatchFolder) || null;
+  }, [imageList.batches, selectedBatchFolder]);
+
+  // 当前用于可视化的会话 ID（优先当前运行/刚完成训练，否则为点击选中的历史会话）
+  const activeVisSessionId: number | null = useMemo(() => {
+    if (isTraining && lastTrainingResult?.session_id) {
+      return lastTrainingResult.session_id;
+    }
+    if (selectedHistorySession?.id) {
+      return selectedHistorySession.id;
+    }
+    if (lastTrainingResult?.session_id) {
+      return lastTrainingResult.session_id;
+    }
+    return null;
+  }, [isTraining, lastTrainingResult?.session_id, selectedHistorySession?.id]);
+
+  // 训练进行中轮询可视化图像
   useEffect(() => {
-    if (!lastTrainingResult?.session_id || trainingProgress?.status !== 'running') return;
+    if (!lastTrainingResult?.session_id) return;
+    if (trainingProgress?.status !== 'running' && trainingProgress?.status !== 'completed') return;
+
     fetchTrainingVisualizations(lastTrainingResult.session_id);
-    const interval = setInterval(() => {
-      setImageRefreshKey(k => k + 1);
-      fetchTrainingVisualizations(lastTrainingResult.session_id);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [lastTrainingResult?.session_id, trainingProgress?.status]);
+    if (trainingProgress?.status === 'running') {
+      const timer = setInterval(() => {
+        fetchTrainingVisualizations(lastTrainingResult.session_id);
+        setImageRefreshKey(k => k + 1);
+      }, 5000);
+      return () => clearInterval(timer);
+    }
+  }, [lastTrainingResult?.session_id, trainingProgress?.status, fetchTrainingVisualizations]);
 
-  // 计算图片与标注文件的名称匹配情况
-  const computeAnnotationMatch = (images: { name: string }[], annotations: { name: string }[]) => {
-    if (!images.length) return [];
-    const imageBases = new Set(images.map(img => img.name.replace(/\.[^.]+$/, '')));
-    return annotations.map(ann => {
-      const base = ann.name.replace(/\.json$/i, '');
-      return {
-        ...ann,
-        matched: imageBases.has(base)
-      };
+  // 点击历史会话加载可视化
+  const handleSelectHistorySession = async (session: TrainingSession) => {
+    setSelectedHistorySession(session);
+    setActiveVisType('train_batch');
+    setActiveVisIndex(0);
+    setImageRefreshKey(Date.now());
+    await fetchTrainingVisualizations(session.id);
+  };
+
+  // 保存训练历史备注
+  const handleSaveSessionNote = async (sessionId: number) => {
+    setSavingNote(true);
+    setHistoryNotice(null);
+    try {
+      const res = await fetch(`/api/training/sessions/${sessionId}/note`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: editingNoteText.trim() })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEditingNoteId(null);
+        setHistoryNotice(`会话 #${sessionId} 备注已保存`);
+        await fetchSessions(sessionPage);
+        await fetchTrainedModels();
+        if (selectedHistorySession?.id === sessionId) {
+          setSelectedHistorySession(prev => (prev ? { ...prev, note: json.note } : prev));
+        }
+      } else {
+        setHistoryNotice(json.error || '保存备注失败');
+      }
+    } catch {
+      setHistoryNotice('保存备注失败，请检查后端服务');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  // 删除单条训练历史
+  const handleDeleteSession = async (sessionId: number) => {
+    setDeletingSessionId(sessionId);
+    setHistoryNotice(null);
+    try {
+      const res = await fetch(`/api/training/sessions/${sessionId}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        setConfirmDeleteSessionId(null);
+        if (selectedHistorySession?.id === sessionId) {
+          setSelectedHistorySession(null);
+        }
+        setHistoryNotice(json.message || `已删除训练记录 #${sessionId}`);
+        const targetPage = sessions.length === 1 && sessionPage > 1 ? sessionPage - 1 : sessionPage;
+        setSessionPage(targetPage);
+        await fetchSessions(targetPage);
+        await fetchSessionStats();
+      } else {
+        setHistoryNotice(json.error || '删除失败');
+      }
+    } catch {
+      setHistoryNotice('删除失败，请检查后端服务');
+    } finally {
+      setDeletingSessionId(null);
+    }
+  };
+
+  // 保存已训练模型备注（并同步回训练历史）
+  const handleSaveModelNote = async (modelId: number) => {
+    setSavingModelNote(true);
+    setModelNotice(null);
+    try {
+      const res = await fetch(`/api/training/models/${modelId}/note`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: editingModelNoteText.trim() })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEditingModelNoteId(null);
+        setModelNotice('模型备注已保存并同步至训练历史');
+        await fetchTrainedModels();
+        await fetchSessions(sessionPage);
+      } else {
+        setModelNotice(json.error || '保存模型备注失败');
+      }
+    } catch {
+      setModelNotice('保存模型备注失败，请检查后端服务');
+    } finally {
+      setSavingModelNote(false);
+    }
+  };
+
+  // 将已完成的历史训练会话加入/恢复至「已训练模型」列表
+  const handleRegisterSessionModel = async (sessionId: number) => {
+    setRegisteringSessionId(sessionId);
+    setHistoryNotice(null);
+    try {
+      const res = await fetch(`/api/training/sessions/${sessionId}/register-model`, { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        setHistoryNotice(json.message || `会话 #${sessionId} 已加入已训练模型列表`);
+        await fetchTrainedModels();
+        onRefreshModels?.();
+      } else {
+        setHistoryNotice(json.error || '加入已训练模型失败');
+      }
+    } catch {
+      setHistoryNotice('加入已训练模型失败，请检查后端服务');
+    } finally {
+      setRegisteringSessionId(null);
+    }
+  };
+
+  // 一键清理所有失败与中断记录
+  const handleCleanFailedSessions = async () => {
+    setCleaningFailed(true);
+    setHistoryNotice(null);
+    try {
+      const res = await fetch('/api/training/sessions?scope=failed_stopped', { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        setShowCleanFailedConfirm(false);
+        if (selectedHistorySession && (selectedHistorySession.status === 'failed' || selectedHistorySession.status === 'stopped')) {
+          setSelectedHistorySession(null);
+        }
+        setHistoryNotice(json.message || `已清理 ${json.deleted || 0} 条记录`);
+        setSessionPage(1);
+        await fetchSessions(1);
+        await fetchSessionStats();
+      } else {
+        setHistoryNotice(json.error || '批量清理失败');
+      }
+    } catch {
+      setHistoryNotice('批量清理失败，请检查后端服务');
+    } finally {
+      setCleaningFailed(false);
+    }
+  };
+
+  // 上传图片（支持自定义新批次名称）
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsUploading(true);
+    setUploadProgress({ loaded: 0, total: 1 });
+    try {
+      const result = await uploadImages(files, (loaded, total) => setUploadProgress({ loaded, total }), newBatchName);
+      if (result.success && result.data?.folder) {
+        setSelectedBatchFolder(result.data.folder);
+        setNewBatchName('');
+      }
+    } finally {
+      setIsUploading(false);
+      setUploadProgress(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // 重命名已有数据批次
+  const handleRenameBatch = async (oldFolder: string) => {
+    const nextName = renamingBatchValue.trim();
+    if (!nextName || nextName === oldFolder) {
+      setRenamingBatch(null);
+      return;
+    }
+    setSavingBatchRename(true);
+    try {
+      const res = await fetch(`/api/training/batches/${encodeURIComponent(oldFolder)}/rename`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newName: nextName })
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.folder) {
+        setRenamingBatch(null);
+        setClassUploadMsg(json.message || `批次已重命名为「${json.folder}」`);
+        if (selectedBatchFolder === oldFolder) {
+          setSelectedBatchFolder(json.folder);
+        }
+        await fetchImages();
+      } else {
+        setClassUploadMsg(json.error || '重命名批次失败');
+      }
+    } catch {
+      setClassUploadMsg('重命名批次失败，请检查后端服务');
+    } finally {
+      setSavingBatchRename(false);
+    }
+  };
+
+  // 上传手动 JSON 标注
+  const handleAnnotationSelect = async (e: React.ChangeEvent<HTMLInputElement>, folder: string) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsUploadingAnn(folder);
+    try {
+      await uploadAnnotations(files, folder);
+    } finally {
+      setIsUploadingAnn(null);
+      if (annotationInputRef.current) annotationInputRef.current.value = '';
+    }
+  };
+
+  // 形态一：向已有批次追加新类别的简单场景图片子组
+  const handleUploadClassFiles = async (e: React.ChangeEvent<HTMLInputElement>, folder: string) => {
+    const files = e.target.files;
+    const clsName = newClassName.trim();
+    if (!files || files.length === 0 || !clsName) return;
+    setIsUploadingClass(true);
+    setClassUploadMsg(null);
+    try {
+      const fd = new FormData();
+      Array.from(files).forEach(f => fd.append('images', f));
+      const params = new URLSearchParams({ targetFolder: folder, className: clsName });
+      if (baseClassNameInput.trim()) {
+        params.set('baseClassName', baseClassNameInput.trim());
+      }
+      const res = await fetch(`/api/training/upload-class?${params.toString()}`, { method: 'POST', body: fd });
+      const json = await res.json();
+      if (json.success) {
+        setClassUploadMsg(json.message || `已添加类别 ${clsName}`);
+        setBaseClassNameInput('');
+        setNewClassName('');
+        setAddingClassForBatch(null);
+        setSelectedBatchFolder(folder);
+        await fetchImages();
+      } else {
+        setClassUploadMsg(json.error || '添加类别图片失败');
+      }
+    } catch {
+      setClassUploadMsg('添加类别图片失败，请检查后端服务');
+    } finally {
+      setIsUploadingClass(false);
+      if (classFileInputRef.current) classFileInputRef.current.value = '';
+    }
+  };
+
+  // 删除批次内单个类别子组
+  const handleDeleteClassGroup = async (folder: string, subgroup: string) => {
+    setClassUploadMsg(null);
+    try {
+      const res = await fetch(
+        `/api/training/class/${encodeURIComponent(folder)}/${encodeURIComponent(subgroup)}`,
+        { method: 'DELETE' }
+      );
+      const json = await res.json();
+      if (json.success) {
+        setClassUploadMsg(json.message || '已删除类别子组');
+        await fetchImages();
+      } else {
+        setClassUploadMsg(json.error || '删除类别子组失败');
+      }
+    } catch {
+      setClassUploadMsg('删除类别子组失败，请检查后端服务');
+    }
+  };
+
+  const toggleExpandBatch = (folder: string) => {
+    setExpandedBatches(prev => {
+      const next = new Set(prev);
+      if (next.has(folder)) next.delete(folder);
+      else next.add(folder);
+      return next;
     });
   };
 
-  // 拖放上传
-  const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDraggingImages(true); };
-  const handleDragLeave = () => setIsDraggingImages(false);
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault(); setIsDraggingImages(false);
-    const files = e.dataTransfer.files;
-    if (files.length > 0) {
-      setIsUploadingImages(true);
-      setUploadTotal(files.length);
-      setUploadProgress(0);
-      const res = await uploadImages(files, (loaded, total) => setUploadProgress(Math.round((loaded / total) * 100)));
-      setIsUploadingImages(false);
+  // 从 SAM3 工作区“送入模型训练”
+  const handleProceedToTrain = (recommendedBoxFormat?: 'obb' | 'hbb') => {
+    setActiveStage('train_models');
+    if (recommendedBoxFormat === 'hbb' && model !== 'YOLO11') {
+      setModel('YOLO11');
+      setStageNotice('已根据 SAM3 的 HBB 水平框标注自动切换为 YOLOv11 模型，可直接启动训练。');
+    } else if (recommendedBoxFormat === 'obb' && model === 'YOLO11') {
+      setModel('OARS-net');
+      setStageNotice('已根据 SAM3 的 OBB 旋转框标注自动切换为 OARS-net 旋转框模型，可直接启动训练。');
+    } else {
+      setStageNotice('标注数据已就绪，请确认训练轮数与模型架构后启动训练。');
     }
   };
-  const handleBatchUpload = async () => {
-    const files = imageInputRef.current?.files;
-    if (!files || files.length === 0) return;
-    setIsUploadingImages(true);
-    setUploadTotal(files.length);
-    setUploadProgress(0);
-    const res = await uploadImages(files, (loaded, total) => setUploadProgress(Math.round((loaded / total) * 100)));
-    setIsUploadingImages(false);
-    if (res.success) imageInputRef.current!.value = '';
-  };
-  const handleAnnotationUpload = async (folder: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setAnnotationLoading(true);
-    setAnnotationUploadProgress(0);
-    setAnnotationTargetFolder(folder);
-    setIsUploadingAnnotation(true);
-    const res = await uploadAnnotations(files, folder, (loaded, total) => setAnnotationUploadProgress(Math.round((loaded / total) * 100)));
-    setAnnotationLoading(false);
-    setIsUploadingAnnotation(false);
-    if (res.success) {
-      await fetchImages();
-    }
-    // 清理 input
-    if (annotationInputRefs.current[folder]) {
-      annotationInputRefs.current[folder]!.value = '';
-    }
-  };
-  const handleDeleteBatch = async (folder: string) => {
-    await deleteImages([folder]);
-    await fetchImages();
-  };
 
-  const getOverallProgress = (p: TrainingProgress | null): number => {
-    if (!p) return 0;
-    if (p.phase === 'preparing') return Math.min(p.progress_percent * 0.05, 5);
-    if (p.phase === 'training') return 5 + (p.progress_percent * 0.95);
-    if (p.phase === 'completed') return 100;
-    return 0;
-  };
-
-  const canTrain = imageList.total > 0 && !isTraining;
-  const totalAnnotations = imageList.batches.reduce((s, b) => s + b.totalAnnotations, 0);
-
-  const handleStartTraining = async () => {
-    clearError();
-    const res = await startTraining();
-    if (!res.success) { /* 错误已在 hook 中设置 */ }
-  };
-
-  // 加载外部权重文件
+  // 加载外部权重
   const handleLoadWeights = async () => {
     if (!loadFilePath.trim()) {
       setLoadError('请输入权重文件路径');
       return;
     }
+    setIsLoadingWeights(true);
     setLoadError(null);
     setLoadSuccess(null);
-    setIsLoadingWeights(true);
     try {
-      const classNames = loadClasses.trim() ? loadClasses.split(',').map(s => s.trim()).filter(Boolean) : [];
       const res = await fetch('/api/training/load', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          weightsPath: loadFilePath.trim(),
+          filePath: loadFilePath.trim(),
           modelName: loadModelName.trim() || undefined,
-          numClasses: loadNumClasses ? parseInt(loadNumClasses) : undefined,
-          classNames: classNames.length > 0 ? classNames : undefined
+          numClasses: loadNumClasses ? parseInt(loadNumClasses, 10) : undefined,
+          classNames: loadClasses.trim() ? loadClasses.split(',').map(s => s.trim()).filter(Boolean) : undefined
         })
       });
       const json = await res.json();
       if (json.success) {
-        setLoadSuccess('权重加载成功，已添加到已训练模型列表');
+        setLoadSuccess(json.message || '外部权重加载成功');
         await fetchTrainedModels();
         setTimeout(() => {
-          setShowLoadModal(false);
+          closeLoadModal();
           setLoadFilePath('');
           setLoadModelName('');
           setLoadNumClasses('');
           setLoadClasses('');
-          setLoadSuccess(null);
-        }, 1500);
+        }, 900);
       } else {
         setLoadError(json.error || '加载失败');
       }
@@ -345,1017 +785,1926 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     }
   };
 
-  const renderPreview = () => {
+  // 全局统计
+  const totalBatches = imageList.batches?.length || 0;
+  const totalImages = imageList.total || 0;
+  const totalAnnotations = useMemo(
+    () => (imageList.batches || []).reduce((acc, b) => acc + (b.totalAnnotations || 0), 0),
+    [imageList.batches]
+  );
+
+  // 渲染大图弹窗内容
+  const renderPreviewContent = () => {
     if (!previewImage) return null;
-    if (previewImage.name.toLowerCase().endsWith('.json')) {
-      return <JsonPreview url={`/api/training/annotation/${previewImage.folder}/${previewImage.name}`} />;
+    const isText = /\.(json|txt)$/i.test(previewImage.name);
+    if (isText) {
+      return <TextFilePreview url={previewImage.src} />;
     }
     return (
-      <motion.img
-        initial={{ scale: 0.8 }}
-        animate={{ scale: 1 }}
-        exit={{ scale: 0.8 }}
+      <img
         src={previewImage.src}
         alt={previewImage.name}
-        className="max-w-[90vw] max-h-[85vh] object-contain rounded-xl shadow-2xl cursor-zoom-out"
-        onClick={() => setPreviewImage(null)}
-        onError={(e) => {
-          (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE;
-        }}
+        className="max-w-[90vw] max-h-[82vh] rounded-xl shadow-2xl object-contain"
+        onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
       />
     );
   };
 
   return (
-    <div className="flex gap-4 h-[calc(100vh-200px)]">
-      {/* ===== 左栏：数据管理 ===== */}
-      <div className="flex flex-col gap-2.5 w-[40%] min-w-0 h-full overflow-hidden">
-        {/* 统计卡片 */}
-        <div className="grid grid-cols-4 gap-1.5 shrink-0">
-          {[
-            { label: '数据批次', value: imageList.batches.length, icon: FolderOpen, color: 'text-indigo-600 bg-indigo-50' },
-            { label: '图片总数', value: imageList.total, icon: Image, color: 'text-blue-600 bg-blue-50' },
-            { label: '标注文件', value: totalAnnotations, icon: FileJson, color: 'text-violet-600 bg-violet-50' },
-            { label: '训练会话', value: sessionStats.total, icon: Brain, color: 'text-emerald-600 bg-emerald-50' }
-          ].map((s, i) => (
-            <div key={i} className="bg-white rounded-lg border border-slate-100 p-2 flex items-center gap-1.5 shadow-sm">
-              <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${s.color}`}><s.icon size={13} /></div>
-              <div><div className="text-[10px] text-slate-400 font-medium">{s.label}</div><div className="text-sm font-bold text-slate-800 leading-tight">{s.value}</div></div>
-            </div>
-          ))}
-        </div>
-
-        {/* 上传区域 */}
-        <div className={`relative rounded-lg border-2 border-dashed transition-all shrink-0 ${isDraggingImages ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-slate-50 hover:border-slate-300'}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
-          <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleBatchUpload} />
-          <div className="flex flex-col items-center justify-center py-3.5 px-3">
-            <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center mb-1.5">
-              <Upload size={14} className="text-indigo-500" />
-            </div>
-            {isUploadingImages ? (
-              <>
-                <p className="text-[11px] font-semibold text-slate-700 mb-0.5">正在上传图片...</p>
-                <p className="text-[10px] text-slate-400 mb-1.5">{uploadProgress}%</p>
-                <div className="w-32 h-1.5 bg-slate-200 rounded-full overflow-hidden mb-1.5">
-                  <motion.div
-                    className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 rounded-full"
-                    initial={{ width: 0 }}
-                    animate={{ width: `${uploadProgress}%` }}
-                    transition={{ duration: 0.3 }}
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400">{uploadTotal} 个文件</p>
-              </>
-            ) : (
-              <>
-                <p className="text-[11px] font-semibold text-slate-600 mb-0.5">拖放图片上传</p>
-                <p className="text-[10px] text-slate-400 mb-1.5">JPG、PNG、BMP、WebP</p>
-                <div className="flex gap-1.5">
-                  <button onClick={() => imageInputRef.current?.click()} disabled={isLoadingImages} className="px-2.5 py-1 bg-indigo-600 text-white text-[10px] font-semibold rounded-md hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1">
-                    <Upload size={9} />选择图片
-                  </button>
-                  <button onClick={fetchImages} disabled={isLoadingImages} className="px-2.5 py-1 bg-white border border-slate-200 text-slate-600 text-[10px] font-semibold rounded-md hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1">
-                    <RefreshCw size={9} className={isLoadingImages ? 'animate-spin' : ''} />刷新
-                  </button>
-                </div>
-              </>
+    <div className="flex flex-col gap-3 min-w-0 w-full">
+      {/* 顶部两阶段工作区切换栏 + 紧凑统计胶囊 */}
+      <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        {/* 两阶段 Tab */}
+        <div role="tablist" aria-label="模型训练阶段" className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeStage === 'data_annotate'}
+            onClick={() => setActiveStage('data_annotate')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              activeStage === 'data_annotate'
+                ? 'bg-white text-indigo-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-800'
+            }`}
+          >
+            <span className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-extrabold ${
+              activeStage === 'data_annotate' ? 'bg-indigo-600 text-white' : 'bg-slate-300 text-white'
+            }`}>1</span>
+            <Sparkles size={13} />
+            数据与自动标注
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeStage === 'train_models'}
+            onClick={() => setActiveStage('train_models')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              activeStage === 'train_models'
+                ? 'bg-white text-indigo-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-800'
+            }`}
+          >
+            <span className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-extrabold ${
+              activeStage === 'train_models' ? 'bg-indigo-600 text-white' : 'bg-slate-300 text-white'
+            }`}>2</span>
+            <Cpu size={13} />
+            模型训练与模型库
+            {isTraining && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 text-blue-700 animate-pulse">训练中</span>
             )}
-          </div>
+          </button>
         </div>
 
-        {/* 错误提示 */}
-        <AnimatePresence>
-          {error && (
-            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              className="flex items-center gap-2 px-2.5 py-1.5 bg-red-50 border border-red-200 rounded-md text-[11px] text-red-600 shrink-0">
-              <AlertCircle size={11} className="shrink-0" /><span className="flex-1">{error}</span>
-              <button onClick={clearError} className="hover:text-red-800"><X size={10} /></button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* 紧凑数据统计胶囊 */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 whitespace-nowrap">
+            <Layers size={12} className="text-indigo-500" />
+            批次 <strong className="text-slate-800">{totalBatches}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 whitespace-nowrap">
+            <Image size={12} className="text-sky-500" />
+            图片 <strong className="text-slate-800">{totalImages}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 whitespace-nowrap">
+            <FileText size={12} className="text-emerald-500" />
+            标注 <strong className="text-slate-800">{totalAnnotations}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 whitespace-nowrap">
+            <Brain size={12} className="text-violet-500" />
+            已训模型 <strong className="text-slate-800">{trainedModels.length}</strong>
+          </span>
+        </div>
+      </div>
 
-        {/* 数据批次列表 */}
-        <div className="flex-1 min-h-0 bg-white rounded-lg border border-slate-100 shadow-sm flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <Layers size={12} className="text-slate-400" />
-              <span className="text-[11px] font-semibold text-slate-700">数据批次</span>
-              <span className="text-[10px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{imageList.batches.length}</span>
+      {/* 全局错误或阶段引导提示 */}
+      {error && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={14} className="shrink-0" />
+            <span className="break-words">{error}</span>
+          </div>
+          <button type="button" onClick={clearError} className="p-1 rounded hover:bg-rose-100 shrink-0" aria-label="关闭错误提示">
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {stageNotice && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 size={14} className="text-indigo-600 shrink-0" />
+            <span>{stageNotice}</span>
+          </div>
+          <button type="button" onClick={() => setStageNotice(null)} className="p-1 rounded hover:bg-indigo-100 shrink-0" aria-label="关闭提示">
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* ==================== 阶段一：数据与自动标注 ==================== */}
+      {activeStage === 'data_annotate' && (
+        <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-3 items-start min-w-0">
+          {/* 左栏：原始图像上传与批次管理 */}
+          <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm flex flex-col min-w-0 overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <FolderOpen size={14} className="text-indigo-500 shrink-0" />
+                <span className="text-xs font-bold text-slate-800 truncate">原始数据批次</span>
+                <span className="text-[11px] bg-slate-200/70 text-slate-600 px-1.5 py-0.2 rounded-full font-semibold">
+                  {totalBatches}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={openMergeModal}
+                  disabled={(imageList.batches || []).length === 0}
+                  title="将多个已标注的原始批次合成为统一训练数据集"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-40 transition-colors"
+                >
+                  <Layers size={11} />
+                  合成数据集
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { void fetchImages(); void fetchMergedDatasets(); }}
+                  title="刷新批次列表"
+                  className="p-1 rounded-md hover:bg-slate-200/60 text-slate-500 transition-colors"
+                >
+                  <RefreshCw size={12} className={isLoadingImages ? 'animate-spin' : ''} />
+                </button>
+                {totalBatches > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowClearConfirm(true)}
+                    title="清空所有训练数据"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                  >
+                    <Trash2 size={11} />
+                    清空
+                  </button>
+                )}
+              </div>
             </div>
-            {imageList.total > 0 && !isTraining && (
-              <button onClick={() => setShowClearConfirm(true)} className="text-[10px] text-red-500 hover:text-red-700 flex items-center gap-0.5">
-                <Trash2 size={9} />清空全部
+
+            {/* 上传图片入口（支持自定义新批次名称） */}
+            <div className="p-3 border-b border-slate-100 space-y-2">
+              <input
+                type="text"
+                value={newBatchName}
+                onChange={e => setNewBatchName(e.target.value)}
+                disabled={isUploading}
+                maxLength={60}
+                placeholder="新批次名称（可选，留空自动编号）"
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:bg-white"
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/bmp,image/webp"
+                multiple
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/30 hover:bg-indigo-50/60 transition-colors flex flex-col items-center justify-center gap-1 text-center disabled:opacity-60"
+              >
+                {isUploading ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin text-indigo-600" />
+                    <span className="text-xs font-semibold text-indigo-700">
+                      上传中 {uploadProgress ? Math.round((uploadProgress.loaded / Math.max(1, uploadProgress.total)) * 100) : 0}%
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Upload size={16} className="text-indigo-500" />
+                    <span className="text-xs font-bold text-slate-700">上传原始图像（新建批次）</span>
+                    <span className="text-[10px] text-slate-400">支持 JPG / PNG / BMP / WebP 多选上传</span>
+                  </>
+                )}
               </button>
-            )}
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto">
-          {isLoadingImages ? (
-            <div className="flex items-center justify-center py-8"><Loader2 size={18} className="animate-spin text-slate-300" /></div>
-          ) : imageList.batches.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center px-3">
-              <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Image size={16} className="text-slate-300" /></div>
-              <p className="text-[11px] font-medium text-slate-500 mb-0.5">暂无训练数据</p>
-              <p className="text-[10px] text-slate-400">上传图片和标注文件以开始训练</p>
             </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {imageList.batches.map((batch) => {
-                const complete = batch.totalImages === batch.totalAnnotations;
-                const allFiles = [
-                  ...batch.images.map(img => ({ type: 'image' as const, name: img.name, item: img })),
-                  ...batch.annotations.map(ann => ({ type: 'annotation' as const, name: ann.name, item: ann }))
-                ];
-                return (
-                  <div key={batch.folder} className="px-3 py-3 hover:bg-slate-50/60 transition-colors space-y-2.5">
-                    {/* 批次头部信息 */}
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <FolderOpen size={12} className="text-indigo-400 shrink-0" />
-                        <span className="text-[12px] font-bold text-slate-700 truncate">{batch.folder}</span>
-                        {complete ? (
-                          <span className="flex items-center gap-0.5 text-[10px] text-green-600 font-bold bg-green-50 px-1 py-0.5 rounded-full shrink-0">
-                            <CheckCircle2 size={7} />完整
-                          </span>
-                        ) : batch.totalAnnotations > 0 ? (
-                          <span className="flex items-center gap-0.5 text-[10px] text-amber-600 font-bold bg-amber-50 px-1 py-0.5 rounded-full shrink-0">
-                            <AlertCircle size={7} />不完整
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[10px] text-slate-400">{batch.totalImages} 图 · {batch.totalAnnotations} 标</span>
-                        {!isTraining && (
-                          <button onClick={() => handleDeleteBatch(batch.folder)} className="p-0.5 text-slate-300 hover:text-red-500 transition-colors">
-                            <Trash2 size={10} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
 
-                    {/* 上传标注 + 待标提示 */}
-                    {!complete && !isTraining && (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          ref={el => { annotationInputRefs.current[batch.folder] = el; }}
-                          type="file"
-                          accept=".json"
-                          multiple
-                          className="hidden"
-                          onChange={(e) => handleAnnotationUpload(batch.folder, e)}
-                        />
-                        {(annotationLoading && annotationTargetFolder === batch.folder) ? (
-                          <div className="flex items-center gap-1.5">
-                            <div className="w-20 h-1 bg-slate-200 rounded-full overflow-hidden">
-                              <motion.div
-                                className="h-full bg-indigo-400 rounded-full"
-                                initial={{ width: 0 }}
-                                animate={{ width: `${annotationUploadProgress}%` }}
-                                transition={{ duration: 0.3 }}
-                              />
+            {/* 批次卡片列表 */}
+            <div className="p-2.5 space-y-2 max-h-[600px] overflow-y-auto">
+              {classUploadMsg && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-700 flex items-center justify-between gap-1.5">
+                  <span className="truncate">{classUploadMsg}</span>
+                  <button type="button" onClick={() => setClassUploadMsg(null)} className="p-0.5 hover:bg-indigo-100 rounded shrink-0">
+                    <X size={11} />
+                  </button>
+                </div>
+              )}
+              {isLoadingImages && totalBatches === 0 ? (
+                <div className="py-10 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+                  <Loader2 size={15} className="animate-spin" />加载批次中...
+                </div>
+              ) : totalBatches === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  暂无训练数据批次，请先点击上方上传图片
+                </div>
+              ) : (
+                (imageList.batches || []).map(batch => {
+                  const isSelected = batch.folder === selectedBatchFolder;
+                  const isExpanded = expandedBatches.has(batch.folder);
+                  const rawCount = batch.rawImages ?? batch.totalImages;
+                  const mosaicCount = batch.mosaicCount ?? 0;
+                  const hasTxt = batch.annotations?.some(a => a.format === 'txt');
+                  const hasJson = batch.annotations?.some(a => a.format === 'json' || !a.format);
+
+                  return (
+                    <div
+                      key={batch.folder}
+                      className={`rounded-xl border transition-all overflow-hidden ${
+                        isSelected
+                          ? 'border-indigo-400 bg-indigo-50/40 ring-2 ring-indigo-100'
+                          : 'border-slate-200/80 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedBatchFolder(batch.folder)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedBatchFolder(batch.folder); } }}
+                        className="p-2.5 cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {renamingBatch === batch.folder ? (
+                                <div className="flex items-center gap-1 w-full" onClick={e => e.stopPropagation()}>
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    maxLength={60}
+                                    value={renamingBatchValue}
+                                    onChange={e => setRenamingBatchValue(e.target.value)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') { e.preventDefault(); void handleRenameBatch(batch.folder); }
+                                      if (e.key === 'Escape') { e.preventDefault(); setRenamingBatch(null); }
+                                    }}
+                                    disabled={savingBatchRename}
+                                    className="flex-1 min-w-0 px-1.5 py-0.5 text-xs font-bold bg-white border border-indigo-300 rounded focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingBatchRename}
+                                    onClick={() => void handleRenameBatch(batch.folder)}
+                                    className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold shrink-0"
+                                  >
+                                    保存
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRenamingBatch(null)}
+                                    className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0"
+                                  >
+                                    取消
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-bold text-slate-800 truncate">{batch.folder}</span>
+                              )}
+                              {isSelected && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-600 text-white">
+                                  当前选中
+                                </span>
+                              )}
+                              {batch.sam3Running && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-100 text-blue-700 animate-pulse">
+                                  SAM3 运行中
+                                </span>
+                              )}
                             </div>
-                            <span className="text-[10px] text-indigo-500">{annotationUploadProgress}%</span>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => annotationInputRefs.current[batch.folder]?.click()}
-                            className="text-[10px] text-indigo-500 hover:text-indigo-700 font-medium flex items-center gap-0.5 border border-indigo-200 px-1.5 py-0.5 rounded-md hover:bg-indigo-50 transition-colors"
-                          >
-                            <Upload size={9} />上传标注 JSON
-                          </button>
-                        )}
-                        {(!annotationLoading || annotationTargetFolder !== batch.folder) && (
-                          <span className="text-[10px] text-slate-400">{batch.totalImages - batch.totalAnnotations} 张待标注</span>
-                        )}
-                      </div>
-                    )}
+                            <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                              <span>原图 <strong className="text-slate-700">{rawCount}</strong></span>
+                              {mosaicCount > 0 && <span>Mosaic <strong className="text-indigo-600">+{mosaicCount}</strong></span>}
+                              <span>标注 <strong className={batch.totalAnnotations > 0 ? 'text-emerald-600' : 'text-amber-600'}>{batch.totalAnnotations}</strong></span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1 flex-wrap">
+                              {batch.hasSam3Report && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                  SAM3 · {(batch.sam3Summary?.boxFormat || 'obb').toUpperCase()}
+                                </span>
+                              )}
+                              {hasTxt && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-100 text-slate-600">.txt</span>
+                              )}
+                              {hasJson && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-50 text-amber-700">.json</span>
+                              )}
+                            </div>
 
-                    {/* 图片 + 标注文件横向滚动列表 */}
-                    <div className="flex gap-2 overflow-x-auto pb-0.5">
-                      {allFiles.length === 0 ? (
-                        <span className="text-[10px] text-slate-300 italic">暂无文件</span>
-                      ) : (
-                        allFiles.map((file, i) =>
-                          file.type === 'image' ? (
-                            <div key={`img-${i}`} className="relative group cursor-pointer rounded-lg overflow-hidden border border-slate-200 shrink-0"
-                              onClick={() => setPreviewImage({ src: `/api/training/image/${batch.folder}/${file.name}`, folder: batch.folder, name: file.name, visType: '', index: 0 })}>
-                              <img
-                                src={`/api/training/image/${batch.folder}/${file.name}`}
-                                alt={file.name}
-                                className="w-20 h-20 object-cover"
-                                onError={(e) => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
-                              />
-                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
-                                <ZoomIn size={16} className="text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                            {/* 形态一：多类别子组标签列表 */}
+                            {batch.classGroups && batch.classGroups.length > 0 && (
+                              <div className="mt-1.5 flex items-center gap-1 flex-wrap" onClick={e => e.stopPropagation()}>
+                                {batch.classGroups.map(cg => (
+                                  <span
+                                    key={cg.subgroup}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200/80"
+                                  >
+                                    <span>{cg.classId}: {cg.className} ({cg.totalImages}张)</span>
+                                    <button
+                                      type="button"
+                                      title={`删除类别 ${cg.className}`}
+                                      onClick={() => handleDeleteClassGroup(batch.folder, cg.subgroup)}
+                                      className="hover:text-rose-600"
+                                    >
+                                      <X size={10} />
+                                    </button>
+                                  </span>
+                                ))}
                               </div>
-                            </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setRenamingBatch(batch.folder);
+                                setRenamingBatchValue(batch.folder);
+                              }}
+                              title={`重命名批次 ${batch.folder}`}
+                              className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                deleteImages([batch.folder]);
+                              }}
+                              title={`删除批次 ${batch.folder}`}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 批次底部辅助操作：展开原图 / 添加类别图片 / 手动上传 JSON */}
+                      <div className="px-2.5 py-1.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-1.5 text-[11px] flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandBatch(batch.folder)}
+                          className="text-slate-500 hover:text-indigo-600 font-medium inline-flex items-center gap-1"
+                        >
+                          <Eye size={11} />
+                          {isExpanded ? '收起原图' : `原图 (${batch.totalImages})`}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingClassForBatch(prev => prev === batch.folder ? null : batch.folder);
+                            setNewClassName('');
+                          }}
+                          className="text-indigo-600 hover:text-indigo-700 font-semibold inline-flex items-center gap-0.5"
+                        >
+                          <Plus size={11} />
+                          添加类别
+                        </button>
+
+                        <label className="inline-flex items-center gap-1 text-slate-500 hover:text-indigo-600 font-medium cursor-pointer">
+                          {isUploadingAnn === batch.folder ? (
+                            <><Loader2 size={11} className="animate-spin" />上传中...</>
                           ) : (
-                            <div key={`ann-${i}`} className="relative group cursor-pointer rounded-lg overflow-hidden border border-violet-200 bg-violet-50 shrink-0 flex flex-col items-center justify-center w-20 h-20"
-                              title={file.name}
-                              onClick={() => setPreviewImage({ src: `/api/training/annotation/${batch.folder}/${file.name}`, folder: batch.folder, name: file.name, visType: '', index: 0 })}>
-                              <FileJson size={18} className="text-violet-400" />
-                              <span className="text-[10px] text-violet-500 text-center truncate w-full px-0.5 mt-0.5">{file.name.replace('.json', '')}</span>
-                              <div className="absolute inset-0 bg-violet-500/0 group-hover:bg-violet-500/10 transition-colors" />
+                            <>
+                              <FileJson size={11} />
+                              JSON
+                              <input
+                                ref={annotationInputRef}
+                                type="file"
+                                accept=".json"
+                                multiple
+                                onChange={e => handleAnnotationSelect(e, batch.folder)}
+                                className="hidden"
+                              />
+                            </>
+                          )}
+                        </label>
+                      </div>
+
+                      {/* 形态一：行内添加类别图片表单 */}
+                      {addingClassForBatch === batch.folder && (
+                        <div className="px-2.5 py-2 border-t border-indigo-100 bg-indigo-50/40 space-y-1.5">
+                          <div className="text-[10px] text-indigo-700 font-semibold">
+                            添加新类别简单场景图片（将自动分配新 class_id 并独立算 IQR）
+                          </div>
+                          {(!batch.classGroups || batch.classGroups.length === 0) && (
+                            <input
+                              type="text"
+                              value={baseClassNameInput}
+                              onChange={e => setBaseClassNameInput(e.target.value)}
+                              placeholder="原有图片（类别 0）名称，如 mushroom"
+                              className="w-full px-2 py-1 text-[11px] bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                            />
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={newClassName}
+                              onChange={e => setNewClassName(e.target.value)}
+                              placeholder={(!batch.classGroups || batch.classGroups.length === 0) ? '新上传图片（类别 1）名称，如 whale' : '新类别名称，如 bolt'}
+                              className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                            />
+                            <label
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-white shrink-0 transition-colors ${
+                                newClassName.trim() && !isUploadingClass
+                                  ? 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
+                                  : 'bg-slate-300 cursor-not-allowed'
+                              }`}
+                            >
+                              {isUploadingClass ? <Loader2 size={11} className="animate-spin" /> : <Upload size={11} />}
+                              选图上传
+                              <input
+                                ref={classFileInputRef}
+                                type="file"
+                                accept="image/jpeg,image/png,image/bmp,image/webp"
+                                multiple
+                                disabled={!newClassName.trim() || isUploadingClass}
+                                onChange={e => handleUploadClassFiles(e, batch.folder)}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 展开的图片缩略图 */}
+                      {isExpanded && (
+                        <div className="p-2 border-t border-slate-100 bg-white grid grid-cols-4 gap-1.5 max-h-40 overflow-y-auto">
+                          {batch.images.slice(0, 24).map(img => {
+                            const imgUrl = img.subgroup
+                              ? `/api/training/image/${encodeURIComponent(batch.folder)}/${encodeURIComponent(img.subgroup)}/${encodeURIComponent(img.name)}`
+                              : `/api/training/image/${encodeURIComponent(batch.folder)}/${encodeURIComponent(img.name)}`;
+                            return (
+                              <button
+                                key={img.subgroup ? `${img.subgroup}/${img.name}` : img.name}
+                                type="button"
+                                onClick={() => setPreviewImage({ src: imgUrl, folder: batch.folder, name: img.subgroup ? `${img.subgroup}/${img.name}` : img.name })}
+                                className="aspect-square rounded-md overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100"
+                                title={img.className ? `[${img.classId}:${img.className}] ${img.name}` : img.name}
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={img.name}
+                                  className="w-full h-full object-cover"
+                                  onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
+                                />
+                              </button>
+                            );
+                          })}
+                          {batch.images.length > 24 && (
+                            <div className="col-span-4 text-center text-[10px] text-slate-400 pt-1">
+                              仅预览前 24 张（共 {batch.images.length} 张）
                             </div>
-                          )
-                        )
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-        {/* 清空确认 */}
-        <AnimatePresence>
-          {showClearConfirm && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-modal flex items-center justify-center bg-black/30" onClick={() => setShowClearConfirm(false)}>
-              <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }}
-                className="bg-white rounded-2xl shadow-xl p-6 w-72" onClick={e => e.stopPropagation()}>
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-9 h-9 rounded-full bg-red-100 flex items-center justify-center"><AlertCircle size={18} className="text-red-500" /></div>
-                  <div><h3 className="font-bold text-slate-800 text-sm">确认清空所有数据？</h3><p className="text-[10px] text-slate-400">此操作不可恢复</p></div>
-                </div>
-                <div className="flex gap-2 justify-end mt-4">
-                  <button onClick={() => setShowClearConfirm(false)} className="px-3 py-1.5 text-xs text-slate-500 border border-slate-200 rounded-lg hover:bg-slate-50">取消</button>
-                  <button onClick={async () => { await clearAllImages(); setShowClearConfirm(false); }}
-                    className="px-3 py-1.5 text-xs text-white bg-red-500 rounded-lg hover:bg-red-600 font-semibold">确认清空</button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* ===== 中栏：训练控制与实时进度 ===== */}
-      <div className="flex flex-col gap-2.5 w-[28%] min-w-0 h-full overflow-hidden">
-        {/* 训练参数 */}
-        <div className="bg-white rounded-lg border border-slate-100 shadow-sm p-3 shrink-0">
-          <div className="flex items-center gap-1.5 mb-2.5">
-            <Target size={13} className="text-indigo-500" />
-            <h3 className="font-bold text-slate-800 text-[11px]">训练参数</h3>
-          </div>
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">Epoch 数量</label>
-              <div className="flex items-center gap-1">
-                <input type="number" value={epochs} onChange={e => setEpochs(Math.max(1, parseInt(e.target.value) || 1))}
-                  min={1} max={1000} disabled={isTraining}
-                  className="flex-1 px-2 py-1.5 text-[11px] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400" />
-                <span className="text-[10px] text-slate-400 w-6">轮</span>
-              </div>
-              <div className="flex gap-1 mt-1">
-                {[10, 50, 100, 200].map(v => (
-                  <button key={v} onClick={() => setEpochs(v)} disabled={isTraining}
-                    className="px-1.5 py-0.5 text-[10px] rounded border transition-colors disabled:opacity-40"
-                    style={{ background: epochs === v ? '#4f46e5' : 'transparent', color: epochs === v ? '#fff' : '#64748b', borderColor: epochs === v ? '#4f46e5' : '#e2e8f0' }}>{v}</button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">Batch Size</label>
-              <div className="flex items-center gap-1">
-                <input type="number" value={batchSize} onChange={e => setBatchSize(Math.max(1, parseInt(e.target.value) || 1))}
-                  min={1} max={128} disabled={isTraining}
-                  className="flex-1 px-2 py-1.5 text-[11px] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400" />
-                <span className="text-[10px] text-slate-400 w-6">张/批</span>
-              </div>
-              <div className="flex gap-1 mt-1">
-                {[4, 8, 16, 32].map(v => (
-                  <button key={v} onClick={() => setBatchSize(v)} disabled={isTraining}
-                    className="px-1.5 py-0.5 text-[10px] rounded border transition-colors disabled:opacity-40"
-                    style={{ background: batchSize === v ? '#4f46e5' : 'transparent', color: batchSize === v ? '#fff' : '#64748b', borderColor: batchSize === v ? '#4f46e5' : '#e2e8f0' }}>{v}</button>
-                ))}
-              </div>
-            </div>
-            {/* 模型选择 */}
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-1">模型</label>
-              <select
-                value={model}
-                onChange={e => setModel(e.target.value as 'XNet' | 'YOLO11-OBB' | 'YOLO11')}
-                disabled={isTraining}
-                className="w-full px-2 py-1.5 text-[11px] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400 bg-white">
-                <option value="XNet">XNet (OBB)</option>
-                <option value="YOLO11-OBB">YOLOv11-OBB</option>
-                <option value="YOLO11">YOLOv11 (HBB)</option>
-              </select>
-              {model === 'YOLO11' && (
-                <p className="text-[10px] text-amber-500 mt-1 flex items-center gap-0.5">
-                  <AlertCircle size={9} />HBB模型，仅支持矩形标注（2点）
-                </p>
+                  );
+                })
               )}
             </div>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 mb-3">
-            <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[10px] text-slate-400">训练集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.floor(imageList.total * 0.8)}张</div>
-            </div>
-            <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[10px] text-slate-400">验证集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.floor(imageList.total * 0.1)}张</div>
-            </div>
-            <div className="bg-slate-50 rounded-md px-2 py-1.5 text-center">
-              <div className="text-[10px] text-slate-400">测试集</div>
-              <div className="text-[11px] font-bold text-slate-700">约{Math.ceil(imageList.total * 0.1)}张</div>
-            </div>
-          </div>
-          <button onClick={isTraining ? stopTraining : handleStartTraining} disabled={!canTrain && !isTraining}
-            className={`w-full py-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all ${
-              isTraining ? 'bg-red-500 hover:bg-red-600 text-white' :
-              canTrain ? 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white' :
-              'bg-slate-100 text-slate-400 cursor-not-allowed'}`}>
-            {isTraining ? <><Square size={11} />停止训练</> : <><Play size={11} />开始训练</>}
-          </button>
-          {!canTrain && !isTraining && (
-            <p className="text-[10px] text-center text-amber-500 mt-1 flex items-center justify-center gap-0.5">
-              <AlertCircle size={9} />请先上传训练图片和标注文件
-            </p>
-          )}
-        </div>
 
-        {/* 实时进度 */}
-        <div className="flex-1 min-h-0 bg-white rounded-lg border border-slate-100 shadow-sm flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100">
-            <div className="flex items-center gap-1.5">
-              <Activity size={12} className={isTraining ? 'text-blue-500 animate-pulse' : 'text-slate-400'} />
-              <span className="text-[11px] font-semibold text-slate-700">训练进度</span>
-            </div>
-            {isTraining && (
-              <div className="flex items-center gap-0.5"><div className="w-1 h-1 rounded-full bg-blue-500 animate-pulse" /><span className="text-[10px] text-blue-500 font-semibold">实时同步</span></div>
+            {/* 已合成的多批次数据集列表 */}
+            {mergedDatasets.length > 0 && (
+              <div className="p-2.5 border-t border-slate-100 bg-indigo-50/25 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 px-0.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Database size={12} className="text-indigo-600" />
+                    已合成数据集 ({mergedDatasets.length})
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+                  {mergedDatasets.map(ds => (
+                    <div
+                      key={ds.name}
+                      className="rounded-lg border border-indigo-200/80 bg-white px-2.5 py-2 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-slate-800 truncate" title={ds.name}>{ds.name}</span>
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0 uppercase">
+                          {ds.box_format}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                        <span>{ds.total_images} 图</span>
+                        <span>·</span>
+                        <span>{ds.total_boxes} 框</span>
+                        <span>·</span>
+                        <span>{ds.num_classes} 类 ({ds.class_names.slice(0, 3).join(', ')}{ds.class_names.length > 3 ? '…' : ''})</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <span className="text-[10px] text-slate-400 truncate" title={`来源：${ds.source_batches.join(', ')}`}>
+                          来源：{ds.source_batches.join(' + ')}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDatasetSource(`merged:${ds.name}`);
+                              if (ds.box_format === 'hbb') setModel('YOLO11');
+                              else if (model === 'YOLO11') setModel('OARS-net');
+                              setActiveStage('train_models');
+                              setStageNotice(`已选中合成数据集「${ds.name}」（${ds.total_images} 图 / ${ds.num_classes} 类），可直接启动训练`);
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold"
+                          >
+                            去训练
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteMergedDataset(ds.name)}
+                            title={`删除合成数据集 ${ds.name}`}
+                            className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
-          {!trainingProgress ? (
-            <div className="flex flex-col items-center justify-center flex-1 py-8 text-center px-3">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-2"><Zap size={20} className="text-slate-300" /></div>
-              <p className="text-[11px] font-semibold text-slate-500">等待开始训练</p>
-              <p className="text-[10px] text-slate-400 mt-1">配置参数并点击"开始训练"</p>
+          {/* 右栏：SAM3 自动分割与 IQR 复核工作区 */}
+          <Sam3AnnotateWorkspace
+            selectedBatch={selectedBatch}
+            onDataChanged={fetchImages}
+            onProceedToTrain={handleProceedToTrain}
+          />
+        </div>
+      )}
+
+      {/* ==================== 阶段二：模型训练与模型库 ==================== */}
+      {activeStage === 'train_models' && (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,46%)_minmax(0,54%)] gap-3 items-start min-w-0">
+          {/* 左栏：训练参数配置 + 实时/历史可视化进度 */}
+          <div className="flex flex-col gap-3 min-w-0">
+            {/* 训练参数卡片 */}
+            <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal size={14} className="text-indigo-600" />
+                  <h3 className="text-xs font-bold text-slate-800">训练参数与模型配置</h3>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  就绪标注：<strong className={totalAnnotations > 0 ? 'text-emerald-600' : 'text-amber-600'}>{totalAnnotations}</strong> / {totalImages} 张
+                </span>
+              </div>
+
+              {/* 训练数据来源选择（支持全部原始批次 / 指定多批次合成数据集） */}
+              <div className="rounded-lg border border-indigo-200/70 bg-indigo-50/35 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold text-indigo-900 flex items-center gap-1">
+                    <Database size={12} className="text-indigo-600" />
+                    训练数据来源
+                  </label>
+                  <button
+                    type="button"
+                    onClick={openMergeModal}
+                    disabled={isTraining || (imageList.batches || []).length === 0}
+                    className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline disabled:opacity-40"
+                  >
+                    + 新建多批次合成数据集
+                  </button>
+                </div>
+                <select
+                  value={selectedDatasetSource}
+                  disabled={isTraining || loadingDatasets}
+                  onChange={e => {
+                    const nextVal = e.target.value;
+                    setSelectedDatasetSource(nextVal);
+                    if (nextVal.startsWith('merged:')) {
+                      const ds = mergedDatasets.find(d => d.name === nextVal.slice('merged:'.length));
+                      if (ds) {
+                        if (ds.box_format === 'hbb') setModel('YOLO11');
+                        else if (model === 'YOLO11') setModel('OARS-net');
+                      }
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                >
+                  <option value="all">
+                    全部原始批次（默认 · {totalAnnotations} 标注 / {totalImages} 图）
+                  </option>
+                  {mergedDatasets.map(ds => (
+                    <option key={ds.name} value={`merged:${ds.name}`}>
+                      合成数据集：{ds.name}（{ds.total_images} 图 · {ds.total_boxes} 框 · {ds.box_format.toUpperCase()}）
+                    </option>
+                  ))}
+                </select>
+                {activeMergedDataset && (
+                  <div className="text-[11px] text-slate-600 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-slate-500">来源批次：</span>
+                      {activeMergedDataset.source_batches.map(b => (
+                        <span key={b} className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-semibold">
+                          {b}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-slate-500">统一类别 ({activeMergedDataset.num_classes})：</span>
+                      {activeMergedDataset.class_names.map((cls, idx) => (
+                        <span key={cls} className="px-1.5 py-0.2 rounded bg-indigo-100/70 text-indigo-800 text-[10px] font-semibold">
+                          {idx}: {cls} ({activeMergedDataset.class_counts?.[cls] ?? 0}框)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 模型架构选择 */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">检测模型架构</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'OARS-net', title: 'OARS-net (OBB)', desc: '旋转框 · 推荐' },
+                    { id: 'YOLO11-OBB', title: 'YOLO11-OBB', desc: '旋转框 · 轻量' },
+                    { id: 'YOLO11', title: 'YOLOv11', desc: '水平框 · HBB' }
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isTraining}
+                      onClick={() => setModel(opt.id)}
+                      className={`px-2 py-2 rounded-lg border text-left transition-all ${
+                        model === opt.id
+                          ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                          : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:border-slate-300'
+                      } disabled:opacity-60`}
+                    >
+                      <div className="text-xs font-bold truncate">{opt.title}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Epochs / Batch Size + 预设（保持 FIX-013 不重叠 3 列网格） */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">训练轮数 (Epochs)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    disabled={isTraining}
+                    value={epochs}
+                    onChange={e => setEpochs(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">批次大小 (Batch Size)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={64}
+                    disabled={isTraining}
+                    value={batchSize}
+                    onChange={e => setBatchSize(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">快捷训练预设</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: '快速验证', e: 20, b: 8 },
+                    { label: '标准训练', e: 50, b: 8 },
+                    { label: '高精度', e: 120, b: 16 }
+                  ].map(preset => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={isTraining}
+                      onClick={() => { setEpochs(preset.e); setBatchSize(preset.b); }}
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        epochs === preset.e && batchSize === preset.b
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      } disabled:opacity-50`}
+                    >
+                      {preset.label} ({preset.e}轮)
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 启动 / 停止训练按钮 */}
+              <div className="pt-1 flex items-center gap-2">
+                {isTraining ? (
+                  <button
+                    type="button"
+                    onClick={stopTraining}
+                    className="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  >
+                    <Square size={13} />
+                    停止当前训练
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={activeMergedDataset ? activeMergedDataset.total_images === 0 : totalAnnotations === 0}
+                    onClick={async () => {
+                      setSelectedHistorySession(null);
+                      const source: TrainingStartDatasetSource | undefined = activeMergedDataset
+                        ? { type: 'merged', name: activeMergedDataset.name }
+                        : { type: 'all' };
+                      await startTraining(source);
+                    }}
+                    className="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  >
+                    <Play size={13} />
+                    开始训练 {model}{activeMergedDataset ? `（${activeMergedDataset.name}）` : ''}
+                  </button>
+                )}
+                {totalAnnotations === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStage('data_annotate')}
+                    className="px-3 py-2.5 rounded-xl text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 whitespace-nowrap inline-flex items-center gap-1"
+                  >
+                    去标注 <ArrowRight size={12} />
+                  </button>
+                )}
+              </div>
             </div>
-          ) : (
-            <div className="flex flex-col flex-1 min-h-0 p-3 overflow-y-auto">
-              {/* 总进度 */}
-              <div className="mb-2.5">
-                <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[10px] font-semibold text-slate-600">总进度</span>
-                  <span className="text-[11px] font-bold text-indigo-600">{getOverallProgress(trainingProgress).toFixed(1)}%</span>
+
+            {/* 训练进度与可视化预览卡片（支持实时训练 & 历史会话点击回看） */}
+            <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <TrendingUp size={14} className="text-indigo-600 shrink-0" />
+                  <h3 className="text-xs font-bold text-slate-800 truncate">
+                    {selectedHistorySession && !isTraining
+                      ? `历史会话 #${selectedHistorySession.id}（${formatModelDisplayName(selectedHistorySession.model_type)}）可视化`
+                      : '训练进度与实时可视化'}
+                  </h3>
                 </div>
-                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <motion.div className="h-full rounded-full"
-                    style={{ background: trainingProgress.status === 'failed' ? 'linear-gradient(90deg,#ef4444,#f87171)' : 'linear-gradient(90deg,#4f46e5,#7c3aed)' }}
-                    initial={{ width: 0 }} animate={{ width: `${getOverallProgress(trainingProgress)}%` }}
-                    transition={{ duration: 0.8, ease: 'easeOut' }} />
-                </div>
+                {selectedHistorySession && !isTraining && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedHistorySession(null)}
+                    className="text-[11px] font-semibold text-indigo-600 hover:underline shrink-0"
+                  >
+                    返回当前
+                  </button>
+                )}
               </div>
 
-              {/* 阶段 */}
-              <div className="grid grid-cols-3 gap-1 mb-2.5">
-                {[
-                  { id: 'preparing', label: '数据准备' },
-                  { id: 'training', label: '模型训练' },
-                  { id: 'result', label: trainingProgress.status === 'completed' ? '已完成'
-                    : trainingProgress.status === 'failed' ? '失败'
-                    : trainingProgress.status === 'stopped' ? '已中断' : '等待结果' }
-                ].map(({ id, label }) => {
-                  const terminal = trainingProgress.status !== 'running';
-                  const active = terminal ? id === 'result' : trainingProgress.phase === id;
-                  const done = (id === 'preparing' && trainingProgress.phase === 'training')
-                    || (terminal && trainingProgress.status === 'completed');
-                  return (
-                    <div key={id} aria-current={active ? 'step' : undefined}
-                      className={`rounded-md px-1.5 py-1 text-center text-xs font-semibold border ${
-                        active && (trainingProgress.status === 'failed' || trainingProgress.status === 'stopped')
-                          ? 'ds-badge-warning'
-                          : done ? 'ds-badge-success'
-                          : active ? 'ds-badge-primary'
-                          : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]'
-                      }`}>
-                      {label}
+              {/* 实时训练指标 */}
+              {trainingProgress && (!selectedHistorySession || isTraining) && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'preparing', label: '准备数据集' },
+                      { id: 'training', label: '模型训练' },
+                      {
+                        id: 'result',
+                        label: trainingProgress.status === 'completed' ? '已完成'
+                          : trainingProgress.status === 'failed' ? '失败'
+                          : trainingProgress.status === 'stopped' ? '已中断' : '等待结果'
+                      }
+                    ].map(({ id, label }) => {
+                      const terminal = trainingProgress.status !== 'running';
+                      const active = terminal ? id === 'result' : trainingProgress.phase === id;
+                      const done = (id === 'preparing' && trainingProgress.phase === 'training')
+                        || (terminal && trainingProgress.status === 'completed');
+                      return (
+                        <div
+                          key={id}
+                          className={`rounded-lg px-2 py-1 text-center text-[11px] font-semibold border ${
+                            active && (trainingProgress.status === 'failed' || trainingProgress.status === 'stopped')
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : done ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : active ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-slate-50 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                      <div className="text-[10px] text-slate-400 font-bold">EPOCH</div>
+                      <div className="text-xs font-extrabold text-slate-700">
+                        {trainingProgress.current_epoch ?? 0}/{trainingProgress.total_epochs ?? epochs}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                      <div className="text-[10px] text-slate-400 font-bold">LOSS</div>
+                      <div className="text-xs font-extrabold text-slate-700">
+                        {safeFixed(trainingProgress.current_loss, 4)}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                      <div className="text-[10px] text-slate-400 font-bold">mAP@0.5</div>
+                      <div className="text-xs font-extrabold text-emerald-700">
+                        {trainingProgress.val_map != null && Number.isFinite(Number(trainingProgress.val_map))
+                          ? `${(Number(trainingProgress.val_map) * 100).toFixed(2)}%`
+                          : '--'}
+                      </div>
+                    </div>
+                  </div>
 
-              {/* 指标 */}
-              {(trainingProgress.phase === 'training' || trainingProgress.val_map != null || trainingProgress.current_loss != null) && (
-                <div className="grid grid-cols-3 gap-1.5 mb-2.5">
-                  <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase mb-0.5">Epoch</div>
-                    <div className="text-[11px] font-black text-slate-700">{trainingProgress.current_epoch}<span className="text-[10px] font-normal text-slate-400">/{trainingProgress.total_epochs}</span></div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="text-slate-500 truncate">{trainingProgress.message || '训练进行中...'}</span>
+                      <span className="font-bold text-indigo-600 shrink-0 ml-2">{safePercent(trainingProgress.progress_percent).toFixed(1)}%</span>
+                    </div>
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div className="h-full bg-indigo-600 rounded-full transition-all duration-500" style={{ width: `${safePercent(trainingProgress.progress_percent)}%` }} />
+                    </div>
                   </div>
-                  <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase mb-0.5">Loss</div>
-                    <div className="text-[11px] font-black text-slate-700">{trainingProgress.current_loss != null ? trainingProgress.current_loss.toFixed(4) : '--'}</div>
+
+                  {(trainingProgress.status === 'completed' || trainingProgress.status === 'failed' || trainingProgress.status === 'stopped') && (
+                    <button
+                      type="button"
+                      onClick={resetTraining}
+                      className="w-full py-1.5 text-xs font-semibold text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50 inline-flex items-center justify-center gap-1"
+                    >
+                      <RefreshCw size={12} />重置进度，准备新一轮训练
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* 选中历史会话的指标条 */}
+              {selectedHistorySession && !isTraining && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                    <div className="text-[10px] text-slate-400 font-bold">轮数 / 图像</div>
+                    <div className="text-xs font-bold text-slate-700">
+                      {selectedHistorySession.epochs} 轮 · {selectedHistorySession.total_images} 图
+                    </div>
                   </div>
-                  <div className="bg-slate-50 rounded-md px-1.5 py-1.5 text-center">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase mb-0.5">mAP@0.5</div>
-                    <div className="text-[11px] font-black text-slate-700">{trainingProgress.val_map != null ? (trainingProgress.val_map * 100).toFixed(2) + '%' : '--'}</div>
+                  <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                    <div className="text-[10px] text-slate-400 font-bold">LOSS</div>
+                    <div className="text-xs font-bold text-slate-700">
+                      {safeFixed(selectedHistorySession.current_loss, 4)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg px-2 py-1.5 text-center border border-slate-100">
+                    <div className="text-[10px] text-slate-400 font-bold">mAP@0.5</div>
+                    <div className="text-xs font-bold text-emerald-700">
+                      {selectedHistorySession.val_map != null && Number.isFinite(Number(selectedHistorySession.val_map))
+                        ? `${(Number(selectedHistorySession.val_map) * 100).toFixed(2)}%`
+                        : '--'}
+                    </div>
                   </div>
                 </div>
               )}
 
-              {/* Epoch 条 */}
-              {(trainingProgress.phase === 'training' || trainingProgress.status === 'completed' || trainingProgress.status === 'failed') && (
-                <div className="mb-2.5">
-                  <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-[10px] text-slate-500">Epoch 进度</span>
-                    <span className="text-[10px] font-semibold text-indigo-600">{trainingProgress.progress_percent.toFixed(1)}%</span>
-                  </div>
-                  <div className="w-full bg-[var(--border)] overflow-hidden rounded-full h-1.5">
-                    <div className="h-full bg-indigo-400 rounded-full transition-all duration-500" style={{ width: `${trainingProgress.progress_percent}%` }} />
-                  </div>
-                </div>
-              )}
-
-              {/* 消息 */}
-              <div className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-medium ${
-                trainingProgress.status === 'completed' ? 'bg-emerald-50 text-emerald-700' :
-                trainingProgress.status === 'failed' ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-700'}`}>
-                {trainingProgress.status === 'completed' ? <CheckCircle2 size={9} /> :
-                 trainingProgress.status === 'failed' ? <XCircle size={9} /> :
-                 <Loader2 size={9} className="animate-spin" />}
-                {trainingProgress.message}
-              </div>
-
-              {/* 最佳权重 */}
-              {trainingProgress.best_weights && (
-                <div className="mt-1.5 flex items-start gap-0.5">
-                  <TrendingUp size={8} className="text-green-500 mt-0.5 shrink-0" />
-                  <div><div className="text-[10px] text-green-600 font-bold uppercase">最佳权重</div>
-                    <div className="text-[10px] text-green-700 font-mono truncate max-w-[220px]">{trainingProgress.best_weights}</div>
-                  </div>
-                </div>
-              )}
-
-              {lastTrainingResult && (
-                <div className="mt-1.5 flex items-center gap-0.5 text-[10px] text-slate-400">
-                  <Clock size={8} />PID: {lastTrainingResult.pid} · {lastTrainingResult.stats?.total_images}张图
-                </div>
-              )}
-
-              {/* 可视化图像区域 */}
-              {(trainingProgress.status === 'running' || trainingProgress.status === 'completed') && (
-                <div className="mt-2.5">
-                  <div className="flex items-center justify-between mb-1.5">
+              {/* 可视化图集（训练批 / 验证结果 / 预测结果） */}
+              {activeVisSessionId ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1">
-                      <Image size={10} className="text-indigo-400" />
-                      <span className="text-[10px] font-bold text-slate-600">实时可视化</span>
-                    </div>
-                    <div className="flex items-center gap-0.5">
                       {(['train_batch', 'val_result', 'predict_result'] as const).map(type => (
-                        <button key={type}
+                        <button
+                          key={type}
+                          type="button"
                           onClick={() => { setActiveVisType(type); setActiveVisIndex(0); }}
-                          className={`px-1 py-0.5 text-[10px] rounded transition-colors ${
+                          className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
                             activeVisType === type
                               ? 'bg-indigo-600 text-white'
-                              : 'text-slate-400 hover:bg-slate-100'
-                          }`}>
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                          }`}
+                        >
                           {type === 'train_batch' ? '训练批' : type === 'val_result' ? '验证结果' : '预测结果'}
-                          {visualizationImages[type]?.length > 1 && (
-                            <span className="ml-0.5 text-[10px] opacity-70">({visualizationImages[type].length})</span>
+                          {visualizationImages[type]?.length > 0 && (
+                            <span className="ml-1 opacity-75">({visualizationImages[type].length})</span>
                           )}
                         </button>
                       ))}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fetchTrainingVisualizations(activeVisSessionId);
+                        setImageRefreshKey(Date.now());
+                      }}
+                      title="刷新可视化图片"
+                      className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-600"
+                    >
+                      <RefreshCw size={12} />
+                    </button>
                   </div>
 
-                  {/* 单图展示 */}
-                  <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50"
-                    style={{ height: '180px' }}>
+                  <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 h-[210px]">
                     {visualizationImages[activeVisType]?.length > 0 ? (
                       <>
                         <TrainingPreviewImage
-                          key={`${lastTrainingResult.session_id}-${activeVisType}-${activeVisIndex}`}
-                          src={getVisualizationImageUrl(lastTrainingResult.session_id, activeVisType, activeVisIndex, imageRefreshKey)}
+                          key={`${activeVisSessionId}-${activeVisType}-${activeVisIndex}`}
+                          src={getVisualizationImageUrl(activeVisSessionId, activeVisType, activeVisIndex, imageRefreshKey)}
                           label={`${activeVisType === 'train_batch' ? '训练批' : activeVisType === 'val_result' ? '验证结果' : '预测结果'} ${activeVisIndex + 1}/${visualizationImages[activeVisType].length}`}
                           onOpen={src => setPreviewImage({
-                            src, folder: 'training',
-                            name: `训练图像 ${activeVisIndex + 1}/${visualizationImages[activeVisType].length}`,
-                            visType: activeVisType, index: activeVisIndex
+                            src,
+                            folder: 'training',
+                            name: `会话 #${activeVisSessionId} · ${activeVisType === 'train_batch' ? '训练批' : activeVisType === 'val_result' ? '验证结果' : '预测结果'} ${activeVisIndex + 1}/${visualizationImages[activeVisType].length}`,
+                            visType: activeVisType,
+                            index: activeVisIndex,
+                            sessionId: activeVisSessionId
                           })}
                         />
-                        {/* 分页控制 */}
                         {visualizationImages[activeVisType].length > 1 && (
-                          <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-black/50 rounded px-1.5 py-0.5">
+                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/60 rounded-full px-2.5 py-0.5 text-white text-[11px]">
                             <button
+                              type="button"
                               onClick={() => setActiveVisIndex(i => Math.max(0, i - 1))}
                               disabled={activeVisIndex === 0}
-                              className="text-white hover:text-indigo-300 disabled:opacity-30 disabled:cursor-not-allowed text-[10px]">‹</button>
-                            <span className="text-[10px] text-white min-w-[28px] text-center">{activeVisIndex + 1}/{visualizationImages[activeVisType].length}</span>
+                              className="disabled:opacity-30"
+                            >‹</button>
+                            <span className="font-mono">{activeVisIndex + 1}/{visualizationImages[activeVisType].length}</span>
                             <button
+                              type="button"
                               onClick={() => setActiveVisIndex(i => Math.min(visualizationImages[activeVisType].length - 1, i + 1))}
-                              disabled={activeVisIndex === visualizationImages[activeVisType].length - 1}
-                              className="text-white hover:text-indigo-300 disabled:opacity-30 disabled:cursor-not-allowed text-[10px]">›</button>
+                              disabled={activeVisIndex >= visualizationImages[activeVisType].length - 1}
+                              className="disabled:opacity-30"
+                            >›</button>
                           </div>
                         )}
-                        <div className="absolute bottom-1 right-1 flex gap-0.5">
-                          <button
-                            onClick={() => setImageRefreshKey(k => k + 1)}
-                            className="p-0.5 bg-white/70 hover:bg-white rounded shadow text-slate-500 transition-colors"
-                            title="刷新图片">
-                            <RefreshCw size={8} />
-                          </button>
-                        </div>
                       </>
                     ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-center">
-                        <Loader2 size={16} className="animate-spin text-slate-300 mb-1" />
-                        <span className="text-[10px] text-slate-400">正在生成{activeVisType === 'train_batch' ? '训练批' : activeVisType === 'val_result' ? '验证结果' : '预测结果'}图像...</span>
+                      <div className="flex flex-col items-center justify-center h-full text-center px-4 text-xs text-slate-400 gap-1">
+                        <Image size={20} className="text-slate-300" />
+                        <span>该会话暂无此类可视化图像</span>
                       </div>
                     )}
                   </div>
                 </div>
-              )}
-
-              {(trainingProgress.status === 'completed' || trainingProgress.status === 'failed') && (
-                <button onClick={resetTraining}
-                  className="mt-2 w-full py-1 text-[10px] font-semibold text-indigo-600 border border-indigo-200 rounded-md hover:bg-indigo-50 flex items-center justify-center gap-0.5">
-                  <RefreshCw size={9} />新一轮训练
-                </button>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-10 px-4 text-center">
+                  <p className="text-xs font-semibold text-slate-600">启动训练后将在此实时展示 Epoch 进度与可视化图</p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    也可以直接点击右侧「训练历史」中的已完成记录，回看历史训练批、验证与预测可视化结果。
+                  </p>
+                </div>
               )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {/* ===== 右栏：训练历史 + 模型管理 ===== */}
-      <div className="flex flex-col w-[32%] min-w-0 h-full overflow-hidden">
-        {/* 右栏 Tab 切换 */}
-        <div className="flex gap-1 bg-white rounded-lg border border-slate-100 shadow-sm p-0.5 mb-2.5 shrink-0">
-          {[{ key: 'history', label: '训练历史', icon: Clock },
-            { key: 'models', label: '已训练模型', icon: Brain }].map(tab => (
-            <button key={tab.key} onClick={() => setActiveRightTab(tab.key as 'history' | 'models')}
-              className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                activeRightTab === tab.key ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
-              <tab.icon size={11} />{tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* ===== 历史会话列表 ===== */}
-        <AnimatePresence mode="wait">
-          {activeRightTab === 'history' && (
-            <motion.div initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
-              className="flex-1 min-h-0 bg-white rounded-lg border border-slate-100 shadow-sm flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <Clock size={12} className="text-slate-400" />
-                  <span className="text-[11px] font-semibold text-slate-700">训练记录</span>
-                  <span className="text-[10px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{sessionTotal}</span>
-                </div>
-                <button onClick={() => { fetchSessions(sessionPage); fetchSessionStats(); }}
-                  className="p-0.5 rounded hover:bg-slate-50 transition-colors">
-                  <RefreshCw size={10} className={isLoadingSessions ? 'animate-spin' : 'text-slate-400'} />
-                </button>
-              </div>
-
-              {/* 统计栏 */}
-              <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-slate-50 bg-slate-50/50 shrink-0 overflow-x-auto">
-                {[
-                  { label: '总计', value: sessionStats.total, color: 'text-slate-700' },
-                  { label: '准备', value: sessionStats.preparing, color: 'text-slate-500' },
-                  { label: '训练', value: sessionStats.running, color: 'text-blue-600' },
-                  { label: '完成', value: sessionStats.completed, color: 'text-emerald-600' },
-                  { label: '失败', value: sessionStats.failed, color: 'text-rose-600' },
-                ].map(s => (
-                  <div key={s.label} className="flex items-center gap-0.5 shrink-0">
-                    <span className="text-[10px] text-slate-400">{s.label}</span>
-                    <span className={`text-[10px] font-bold ${s.color}`}>{s.value}</span>
-                  </div>
+          {/* 右栏：训练历史 + 已训练模型 */}
+          <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm flex flex-col min-w-0 overflow-hidden">
+            {/* 右栏顶部 Tab 与加载外部权重入口 */}
+            <div className="px-3.5 py-2.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200">
+                {([
+                  { key: 'history', label: `训练历史 (${sessionTotal})`, icon: Clock },
+                  { key: 'models', label: `已训练模型 (${trainedModels.length})`, icon: Brain }
+                ] as const).map(tab => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveRightTab(tab.key)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap ${
+                      activeRightTab === tab.key
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <tab.icon size={12} />
+                    {tab.label}
+                  </button>
                 ))}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-50">
-                {isLoadingSessions ? (
-                  <div className="flex items-center justify-center py-8 gap-1.5"><Loader2 size={16} className="animate-spin text-slate-300" /><span className="text-[11px] text-slate-400">加载中...</span></div>
-                ) : sessions.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-10 text-center">
-                    <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Clock size={18} className="text-slate-300" /></div>
-                    <p className="text-[11px] font-medium text-slate-500">暂无训练记录</p>
-                    <p className="text-[10px] text-slate-400 mt-1">完成训练后将显示在这里</p>
-                  </div>
-                ) : (
-                  sessions.map((s: TrainingSession) => {
-                    const statusInfo = SESSION_STATUS_MAP[s.status] || SESSION_STATUS_MAP.preparing;
-                    return (
-                      <div key={s.id} className="px-3 py-2.5 hover:bg-slate-50/60 transition-colors">
-                        <div className="flex items-start justify-between gap-1.5 mb-1">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1 mb-0.5">
-                              <Brain size={10} className="text-indigo-400 shrink-0" />
-                              <span className="text-[10px] font-bold text-slate-700 truncate">{s.model_type} 训练</span>
-                              <span className={`px-1 py-0.5 rounded text-[10px] font-black uppercase tracking-wider shrink-0 ${statusInfo.bg}`}>{statusInfo.label}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 flex-wrap">
-                              <span>{s.created_at || '--'}</span>
-                              <span>·</span>
-                              <span>{s.epochs}轮</span>
-                              <span>·</span>
-                              <span>Batch{s.batch_size}</span>
-                              <span>·</span>
-                              <span>{s.total_images}张图</span>
-                              {s.num_classes > 0 && <><span>·</span><span>{s.num_classes}类</span></>}
-                              {s.operator && <><span>·</span><span>{s.operator}</span></>}
-                            </div>
-                            {s.error_msg && <p className="text-[10px] text-rose-500 mt-0.5 flex items-center gap-0.5"><AlertCircle size={8} />{s.error_msg}</p>}
-                          </div>
-                          <div className="text-right shrink-0">
-                            {s.val_map != null && <div className="text-[10px] font-bold text-emerald-600">mAP: {(s.val_map * 100).toFixed(1)}%</div>}
-                            {s.current_loss != null && <div className="text-[10px] text-slate-400">Loss: {s.current_loss.toFixed(3)}</div>}
-                            <div className="text-[10px] text-slate-400 mt-0.5">
-                              {s.completed_at ? s.completed_at : s.started_at ? `${s.started_at} 开始` : '—'}
-                            </div>
-                          </div>
-                        </div>
-                        {/* 进度条 */}
-                        {s.status === 'running' || s.status === 'preparing' ? (
-                          <div className="mt-1">
-                            <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
-                              <span>Epoch {s.current_epoch}/{s.epochs}</span>
-                              <span className="font-semibold text-indigo-600">{s.progress_percent.toFixed(1)}%</span>
-                            </div>
-                            <div className="w-full bg-[var(--border)] overflow-hidden rounded-full h-1.5">
-                              <div className="h-full bg-indigo-400 rounded-full" style={{ width: `${s.progress_percent}%` }} />
-                            </div>
-                          </div>
-                        ) : s.status === 'completed' ? (
-                          <div className="flex items-center gap-3 mt-1 flex-wrap">
-                            <div className="flex items-center gap-1 text-[10px] text-emerald-600">
-                              <CheckCircle2 size={10} />完成
-                            </div>
-                            {s.best_weights && (
-                              <span className="text-[10px] text-slate-400 truncate max-w-[100px] font-mono">{s.best_weights.split(/[/\\]/).pop()}</span>
-                            )}
-                            <button
-                              onClick={() => downloadWeights(s.id, s.best_weights?.split(/[/\\]/).pop())}
-                              className="flex items-center gap-0.5 px-2 py-0.5 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
-                              title="下载权重文件"
-                            >
-                              <Download size={9} />下载权重
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* 分页 */}
-              {sessionTotalPages > 1 && (
-                <div className="px-3 py-2 border-t border-slate-100 flex items-center justify-between shrink-0">
-                  <span className="text-[10px] text-slate-400">第{sessionPage}/{sessionTotalPages}页，共{sessionTotal}条</span>
-                  <div className="flex items-center gap-0.5">
-                    <button onClick={() => { const p = sessionPage - 1; if (p >= 1) { setSessionPage(p); fetchSessions(p); } }}
-                      disabled={sessionPage <= 1}
-                      className="p-0.5 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronLeft size={10} />
-                    </button>
-                    <span className="text-[10px] font-bold text-slate-600 px-1">{sessionPage}/{sessionTotalPages}</span>
-                    <button onClick={() => { const p = sessionPage + 1; if (p <= sessionTotalPages) { setSessionPage(p); fetchSessions(p); } }}
-                      disabled={sessionPage >= sessionTotalPages}
-                      className="p-0.5 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronRight size={10} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* ===== 已训练模型列表 ===== */}
-        <AnimatePresence mode="wait">
-          {activeRightTab === 'models' && (
-            <motion.div initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
-              className="flex-1 min-h-0 bg-white rounded-lg border border-slate-100 shadow-sm flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <Brain size={12} className="text-slate-400" />
-                  <span className="text-[11px] font-semibold text-slate-700">已训练模型</span>
-                  <span className="text-[10px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded-full">{trainedModels.length}</span>
-                </div>
-                <div className="flex items-center gap-0.5">
-                  <button onClick={() => setShowLoadModal(true)}
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors">
-                    <Download size={9} />加载权重
+              <div className="flex items-center gap-1.5">
+                {activeRightTab === 'history' && (sessionStats.failed + sessionStats.stopped > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCleanFailedConfirm(v => !v)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 size={11} />
+                    清理失败/中断 ({sessionStats.failed + sessionStats.stopped})
                   </button>
-                  <button onClick={fetchTrainedModels}
-                    className="p-0.5 rounded hover:bg-slate-50 transition-colors">
-                    <RefreshCw size={10} className="text-slate-400" />
+                )}
+                {activeRightTab === 'models' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLoadModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap"
+                  >
+                    <Download size={12} />
+                    加载外部权重
                   </button>
-                </div>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-50">
-                {trainedModels.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-10 text-center">
-                    <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-1.5"><Brain size={18} className="text-slate-300" /></div>
-                    <p className="text-[11px] font-medium text-slate-500">暂无已训练模型</p>
-                    <p className="text-[10px] text-slate-400 mt-1">训练完成后模型将显示在这里</p>
-                  </div>
-                ) : (
-                  trainedModels.map((m: TrainedModel) => (
-                    <div key={m.id} className="px-3 py-2.5 hover:bg-slate-50/60 transition-colors">
-                      <div className="flex items-start justify-between gap-1.5 mb-1">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1 mb-0.5">
-                            <Database size={10} className="text-violet-400 shrink-0" />
-                            <span className="text-[10px] font-bold text-slate-700 truncate">{m.model_name}</span>
-                            {m.is_active === 1 ? (
-                              <span className="flex items-center gap-0.5 text-[10px] text-green-600 font-bold bg-green-50 px-1 py-0.5 rounded-full shrink-0">
-                                <ShieldCheck size={7} />激活
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 flex-wrap">
-                            <span>{m.created_at ? new Date(m.created_at).toLocaleDateString('zh-CN') : '--'}</span>
-                            <span>·</span>
-                            <span>{m.num_classes}类</span>
-                            <span>·</span>
-                            <span>输入 {m.input_size}px</span>
-                            <span>·</span>
-                            <span>使用 {m.used_count} 次</span>
-                          </div>
-                          {/* 类别标签 */}
-                          {m.class_names && m.class_names.length > 0 && (
-                            <div className="flex flex-wrap gap-0.5 mt-0.5">
-                              {(m.class_names as string[]).slice(0, 6).map((c, i) => (
-                                <span key={i} className="px-0.5 py-0.5 bg-indigo-50 text-indigo-600 rounded text-[10px] font-medium">{c}</span>
-                              ))}
-                              {m.class_names.length > 6 && (
-                                <span className="px-0.5 py-0.5 text-[10px] text-slate-400">+{m.class_names.length - 6}</span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-0.5 shrink-0">
-                          {m.is_active !== 1 && (
-                            <button onClick={async () => {
-                              const result = await activateModel(m.id);
-                              if (result && typeof result === 'object' && result.refreshModels) {
-                                onRefreshModels?.();
-                              }
-                            }}
-                              className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors">
-                              <ToggleRight size={9} />激活
-                            </button>
-                          )}
-                          {m.is_active === 1 && (
-                            <button
-                              onClick={async () => {
-                                const result = await deactivateModel(m.id);
-                                if (result && typeof result === 'object' && result.refreshModels) {
-                                  onRefreshModels?.();
-                                }
-                              }}
-                              className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors"
-                              title="取消激活"
-                            >
-                              <X size={9} />取消激活
-                            </button>
-                          )}
-                          <button
-                            onClick={() => {
-                              if (m.weights_path) {
-                                const filename = m.weights_path.split(/[/\\]/).pop() || 'model.pt';
-                                downloadWeights(m.training_session_id || m.id, filename);
-                              }
-                            }}
-                            className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors">
-                            <Download size={8} />下载
-                          </button>
-                          <button onClick={() => setModelDeleteConfirm(m.id)}
-                            className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors">
-                            <Trash2 size={8} />删除
-                          </button>
-                        </div>
-                      </div>
-                      {/* 权重路径 */}
-                      {m.weights_path && (
-                        <div className="text-[10px] text-slate-400 font-mono truncate mt-0.5" title={m.weights_path}>
-                          {m.weights_path.split(/[/\\]/).slice(-2).join('/')}
-                        </div>
-                      )}
-                    </div>
-                  ))
                 )}
-              </div>
-
-              {/* 删除确认 */}
-              <AnimatePresence>
-                {modelDeleteConfirm !== null && (
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden border-t border-rose-100 bg-rose-50/50 px-3 py-2.5 shrink-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-rose-700">确认删除此模型？此操作不可恢复。</span>
-                      <div className="flex gap-1.5 shrink-0">
-                        <button onClick={() => setModelDeleteConfirm(null)} className="px-2 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200 rounded-md hover:bg-white">取消</button>
-                        <button onClick={async () => { await removeModel(modelDeleteConfirm); setModelDeleteConfirm(null); }}
-                          className="px-2 py-0.5 text-[10px] font-bold text-white bg-rose-500 rounded-md hover:bg-rose-600">确认</button>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* 图片放大预览弹窗 */}
-      <AnimatePresence>
-        {previewImage && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-black/80"
-            onClick={() => setPreviewImage(null)}
-            onKeyDown={(e) => {
-              if (!previewImage.visType) return;
-              const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
-              if (e.key === 'ArrowLeft') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.max(0, prev.index - 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.max(0, prev.index - 1), imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${Math.max(0, prev.index - 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
-              if (e.key === 'ArrowRight') setPreviewImage(prev => prev && prev.visType ? ({ ...prev, index: Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1), imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${Math.min((visualizationImages[vt]?.length || 1) - 1, prev.index + 1) + 1}/${visualizationImages[vt]?.length || 0}` }) : prev);
-            }}
-            tabIndex={0}
-          >
-            {/* 关闭按钮 */}
-            <button
-              className="absolute top-4 right-4 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated"
-              onClick={(e) => { e.stopPropagation(); setPreviewImage(null); }}
-            >
-              <X size={20} className="text-white" />
-            </button>
-
-            {/* 左箭头 */}
-            {previewImage.visType && visualizationImages[previewImage.visType]?.length > 1 && (
-              <button
-                className="absolute left-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated disabled:opacity-30"
-                disabled={previewImage.index === 0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
-                  const newIndex = Math.max(0, previewImage.index - 1);
-                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${newIndex + 1}/${visualizationImages[vt].length}` });
-                }}
-              >
-                <ChevronLeft size={24} className="text-white" />
-              </button>
-            )}
-
-            {/* 右箭头 */}
-            {previewImage.visType && visualizationImages[previewImage.visType]?.length > 1 && (
-              <button
-                className="absolute right-4 top-1/2 -translate-y-1/2 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors z-elevated disabled:opacity-30"
-                disabled={previewImage.index >= visualizationImages[previewImage.visType].length - 1}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const vt = previewImage.visType as 'train_batch' | 'val_result' | 'predict_result';
-                  const newIndex = Math.min(visualizationImages[vt].length - 1, previewImage.index + 1);
-                  setPreviewImage({ ...previewImage, index: newIndex, src: getVisualizationImageUrl(lastTrainingResult.session_id, vt, newIndex, imageRefreshKey), name: `${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${newIndex + 1}/${visualizationImages[vt].length}` });
-                }}
-              >
-                <ChevronRight size={24} className="text-white" />
-              </button>
-            )}
-
-            {/* 文件名 + 页码 */}
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/10 backdrop-blur-sm px-4 py-2 rounded-full">
-              <span className="text-white text-xs font-medium">{previewImage.name}</span>
-            </div>
-
-            {/* 预览内容：JSON 显示代码，图片显示图片 */}
-            {renderPreview()}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 加载外部权重弹窗 */}
-      <AnimatePresence>
-        {showLoadModal && (
-          <motion.div
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-black/30"
-            onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl shadow-2xl w-[420px] overflow-hidden"
-              onClick={e => e.stopPropagation()}
-            >
-              {/* 弹窗标题 */}
-              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center">
-                    <Download size={15} className="text-indigo-500" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-800 text-sm">加载外部权重文件</h3>
-                    <p className="text-[10px] text-slate-400">将本地 .pt/.pth/.onnx 文件注册为已训练模型</p>
-                  </div>
-                </div>
-                <button onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
-                  className="p-1.5 hover:bg-slate-200 rounded-lg transition-colors text-slate-400 hover:text-slate-600">
-                  <X size={15} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeRightTab === 'history') {
+                      fetchSessions(sessionPage);
+                      fetchSessionStats();
+                    } else {
+                      fetchTrainedModels();
+                    }
+                  }}
+                  title="刷新列表"
+                  className="p-1.5 rounded-lg hover:bg-slate-200/60 text-slate-500 transition-colors"
+                >
+                  <RefreshCw size={12} className={isLoadingSessions ? 'animate-spin' : ''} />
                 </button>
               </div>
+            </div>
 
-              {/* 弹窗内容 */}
-              <div className="p-5 space-y-4">
-                {/* 权重文件路径 */}
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                    权重文件路径 <span className="text-red-400">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={loadFilePath}
-                    onChange={e => setLoadFilePath(e.target.value)}
-                    placeholder="例如: E:\models\my_model.pt"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1">支持 .pt、.pth、.onnx 等格式</p>
+            {/* 训练历史列表 */}
+            {activeRightTab === 'history' && (
+              <div className="flex flex-col">
+                <div className="flex items-center gap-3 px-4 py-2 border-b border-slate-100 bg-slate-50/40 text-[11px] flex-wrap">
+                  {[
+                    { label: '总计', value: sessionStats.total, color: 'text-slate-800' },
+                    { label: '训练中', value: sessionStats.running, color: 'text-blue-600' },
+                    { label: '完成', value: sessionStats.completed, color: 'text-emerald-600' },
+                    { label: '失败', value: sessionStats.failed, color: 'text-rose-600' },
+                    { label: '中断', value: sessionStats.stopped, color: 'text-amber-600' }
+                  ].map(s => (
+                    <span key={s.label} className="text-slate-500">
+                      {s.label} <strong className={s.color}>{s.value}</strong>
+                    </span>
+                  ))}
                 </div>
 
-                {/* 模型名称 */}
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">模型名称</label>
-                  <input
-                    type="text"
-                    value={loadModelName}
-                    onChange={e => setLoadModelName(e.target.value)}
-                    placeholder="留空则使用文件名"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
-                  />
+                {/* 一键清理失败/中断二次确认条 */}
+                {showCleanFailedConfirm && (
+                  <div className="px-4 py-2 border-b border-rose-200 bg-rose-50/80 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-rose-700 font-semibold">
+                      确认批量删除全部 {sessionStats.failed + sessionStats.stopped} 条失败/中断记录？（已完成记录与已注册模型不受影响）
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowCleanFailedConfirm(false)}
+                        className="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50"
+                      >取消</button>
+                      <button
+                        type="button"
+                        disabled={cleaningFailed}
+                        onClick={handleCleanFailedSessions}
+                        className="px-2.5 py-1 rounded-md text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50"
+                      >{cleaningFailed ? '清理中...' : '确认清理'}</button>
+                    </div>
+                  </div>
+                )}
+
+                {historyNotice && (
+                  <div className="px-4 py-1.5 border-b border-indigo-100 bg-indigo-50/60 flex items-center justify-between gap-2 text-[11px] text-indigo-700">
+                    <span>{historyNotice}</span>
+                    <button type="button" onClick={() => setHistoryNotice(null)} className="p-0.5 hover:bg-indigo-100 rounded">
+                      <X size={11} />
+                    </button>
+                  </div>
+                )}
+
+                <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
+                  {isLoadingSessions ? (
+                    <div className="py-12 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+                      <Loader2 size={15} className="animate-spin" />加载训练历史...
+                    </div>
+                  ) : sessions.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-slate-400">暂无训练历史记录</div>
+                  ) : (
+                    sessions.map(s => {
+                      const statusInfo = SESSION_STATUS_MAP[s.status] || SESSION_STATUS_MAP.preparing;
+                      const isPicked = selectedHistorySession?.id === s.id;
+                      const isEditingNote = editingNoteId === s.id;
+                      const isConfirmDelete = confirmDeleteSessionId === s.id;
+                      const isRunningSession = s.status === 'running' || s.status === 'preparing';
+                      const isErrExpanded = expandedErrors.has(s.id);
+                      const isLongErr = Boolean(s.error_msg && s.error_msg.length > 100);
+                      return (
+                        <div
+                          key={s.id}
+                          onClick={() => handleSelectHistorySession(s)}
+                          className={`px-4 py-3 cursor-pointer transition-colors ${
+                            isPicked ? 'bg-indigo-50/60 border-l-2 border-l-indigo-600' : 'hover:bg-slate-50/80'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-slate-800">#{s.id} · {formatModelDisplayName(s.model_type)}</span>
+                                <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${statusInfo.bg}`}>
+                                  {statusInfo.label}
+                                </span>
+                                {s.status === 'completed' && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-indigo-600 font-semibold">
+                                    <Eye size={10} />查看可视化
+                                  </span>
+                                )}
+                                {s.status === 'completed' && registeredSessionIds.has(s.id) && (
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                    已在模型库
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap">
+                                <span>{s.created_at || '--'}</span>
+                                <span>·</span>
+                                <span>{s.epochs} 轮</span>
+                                <span>·</span>
+                                <span>Batch {s.batch_size}</span>
+                                <span>·</span>
+                                <span>{s.total_images} 张图</span>
+                                {s.num_classes > 0 && <><span>·</span><span>{s.num_classes} 类</span></>}
+                                {s.operator && <><span>·</span><span>{s.operator}</span></>}
+                              </div>
+
+                              {/* 可检测类别标签（训练历史） */}
+                              {Array.isArray(s.class_names) && s.class_names.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                  <span className="text-[10px] font-semibold text-slate-500 mr-0.5">可检测类别:</span>
+                                  {s.class_names.slice(0, 8).map((cls, idx) => (
+                                    <span
+                                      key={`hist-${s.id}-cls-${idx}`}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50/80 border border-indigo-200/70 text-[10px] font-medium text-indigo-800"
+                                    >
+                                      <span className="font-mono text-indigo-400">{idx}:</span>
+                                      <span>{cls}</span>
+                                    </span>
+                                  ))}
+                                  {s.class_names.length > 8 && (
+                                    <span className="text-[10px] text-slate-400">+{s.class_names.length - 8}</span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* 备注展示 / 行内编辑 */}
+                              {isEditingNote ? (
+                                <div
+                                  className="mt-1.5 flex items-center gap-1.5"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    maxLength={200}
+                                    value={editingNoteText}
+                                    onChange={e => setEditingNoteText(e.target.value)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') handleSaveSessionNote(s.id);
+                                      if (e.key === 'Escape') setEditingNoteId(null);
+                                    }}
+                                    placeholder="输入本次训练备注（如：SAM3 提示词+同源合成 72图）"
+                                    className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white border border-indigo-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingNote}
+                                    onClick={() => handleSaveSessionNote(s.id)}
+                                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+                                  >
+                                    <Check size={11} />保存
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingNoteId(null)}
+                                    className="px-2 py-1 rounded-md text-[11px] font-semibold text-slate-500 bg-slate-100 hover:bg-slate-200 shrink-0"
+                                  >取消</button>
+                                </div>
+                              ) : s.note ? (
+                                <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 max-w-full">
+                                  <StickyNote size={11} className="shrink-0 text-amber-600" />
+                                  <span className="truncate">{s.note}</span>
+                                </div>
+                              ) : null}
+
+                              {/* 报错信息（长堆栈默认折叠为 2 行，可展开查看） */}
+                              {s.error_msg && (
+                                <div className="mt-1" onClick={e => e.stopPropagation()}>
+                                  <div className="text-[11px] text-rose-500 flex items-start gap-1 break-all">
+                                    <AlertCircle size={11} className="shrink-0 mt-0.5" />
+                                    <span className={isLongErr && !isErrExpanded ? 'line-clamp-2' : ''}>{s.error_msg}</span>
+                                  </div>
+                                  {isLongErr && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedErrors(prev => {
+                                        const next = new Set(prev);
+                                        if (next.has(s.id)) next.delete(s.id);
+                                        else next.add(s.id);
+                                        return next;
+                                      })}
+                                      className="text-[10px] font-semibold text-slate-500 hover:text-indigo-600 mt-0.5"
+                                    >
+                                      {isErrExpanded ? '收起报错堆栈' : '展开完整报错'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 右侧指标与入库/备注/删除操作 */}
+                            <div className="flex flex-col items-end gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                                {s.status === 'completed' && !registeredSessionIds.has(s.id) && (
+                                  <button
+                                    type="button"
+                                    disabled={registeringSessionId === s.id}
+                                    title="将该次训练的最佳权重加入「已训练模型」列表"
+                                    onClick={() => handleRegisterSessionModel(s.id)}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 disabled:opacity-50 transition-colors"
+                                  >
+                                    {registeringSessionId === s.id ? <Loader2 size={10} className="animate-spin" /> : <Brain size={10} />}
+                                    加入模型库
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title={s.note ? '编辑备注' : '添加备注'}
+                                  onClick={() => {
+                                    setConfirmDeleteSessionId(null);
+                                    setEditingNoteId(s.id);
+                                    setEditingNoteText(s.note || '');
+                                  }}
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                                >
+                                  <Pencil size={10} />
+                                  {s.note ? '改备注' : '备注'}
+                                </button>
+                                {!isRunningSession && (
+                                  <button
+                                    type="button"
+                                    title={`删除训练记录 #${s.id}`}
+                                    onClick={() => {
+                                      setEditingNoteId(null);
+                                      setConfirmDeleteSessionId(isConfirmDelete ? null : s.id);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                  >
+                                    <Trash2 size={10} />删除
+                                  </button>
+                                )}
+                              </div>
+                              {s.val_map != null && Number.isFinite(Number(s.val_map)) && (
+                                <div className="text-xs font-bold text-emerald-600">mAP {(Number(s.val_map) * 100).toFixed(1)}%</div>
+                              )}
+                              {s.current_loss != null && Number.isFinite(Number(s.current_loss)) && (
+                                <div className="text-[11px] text-slate-400">Loss {Number(s.current_loss).toFixed(3)}</div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* 单条删除确认条 */}
+                          {isConfirmDelete && (
+                            <div
+                              className="mt-2 pt-2 border-t border-rose-100 flex items-center justify-between gap-2 text-[11px]"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <span className="text-rose-600 font-semibold">确认删除训练记录 #{s.id}？（不影响已注册模型）</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSessionId(null)}
+                                  className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50"
+                                >取消</button>
+                                <button
+                                  type="button"
+                                  disabled={deletingSessionId === s.id}
+                                  onClick={() => handleDeleteSession(s.id)}
+                                  className="px-2 py-0.5 rounded text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50"
+                                >{deletingSessionId === s.id ? '删除中...' : '确认删除'}</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
 
-                {/* 类别数量 */}
+                {/* 分页 */}
+                {sessionTotalPages > 1 && (
+                  <div className="px-4 py-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span>第 {sessionPage} / {sessionTotalPages} 页</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={sessionPage <= 1}
+                        onClick={() => { const p = sessionPage - 1; setSessionPage(p); fetchSessions(p); }}
+                        className="p-1 rounded hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sessionPage >= sessionTotalPages}
+                        onClick={() => { const p = sessionPage + 1; setSessionPage(p); fetchSessions(p); }}
+                        className="p-1 rounded hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 已训练模型库 */}
+            {activeRightTab === 'models' && (
+              <div className="flex flex-col">
+                {modelNotice && (
+                  <div className="px-4 py-1.5 border-b border-indigo-100 bg-indigo-50/60 flex items-center justify-between gap-2 text-[11px] text-indigo-700">
+                    <span>{modelNotice}</span>
+                    <button type="button" onClick={() => setModelNotice(null)} className="p-0.5 hover:bg-indigo-100 rounded">
+                      <X size={11} />
+                    </button>
+                  </div>
+                )}
+                <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
+                  {trainedModels.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-slate-400">
+                      暂无已训练模型，完成训练或点击右上角「加载外部权重」注册模型
+                    </div>
+                  ) : (
+                    trainedModels.map(m => {
+                      const isEditingMNote = editingModelNoteId === m.id;
+                      return (
+                        <div key={m.id} className="px-4 py-3 hover:bg-slate-50/70 transition-colors">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-slate-800 truncate">{formatModelDisplayName(m.model_name)}</span>
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                  {formatModelDisplayName(m.model_type)}
+                                </span>
+                                {m.training_session_id != null && (
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-600">
+                                    会话 #{m.training_session_id}
+                                  </span>
+                                )}
+                                {m.is_active === 1 && (
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                    已激活
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
+                                <span>{m.num_classes || 0} 类别</span>
+                                <span>·</span>
+                                <span>输入 {m.input_size || 640}</span>
+                                {m.weights_path && (
+                                  <span className="font-mono truncate max-w-[200px]" title={m.weights_path}>
+                                    · {m.weights_path.split(/[/\\]/).slice(-2).join('/')}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* 可检测类别标签（已训练模型） */}
+                              {Array.isArray(m.class_names) && m.class_names.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                  <span className="text-[10px] font-semibold text-slate-500 mr-0.5">可检测类别 ({m.class_names.length}):</span>
+                                  {m.class_names.slice(0, 8).map((cls, idx) => (
+                                    <span
+                                      key={`tm-${m.id}-cls-${idx}`}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-semibold text-indigo-800"
+                                    >
+                                      <span className="font-mono text-indigo-400">{idx}:</span>
+                                      <span>{cls}</span>
+                                    </span>
+                                  ))}
+                                  {m.class_names.length > 8 && (
+                                    <span className="text-[10px] text-slate-500">+{m.class_names.length - 8}</span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* 关联训练历史备注展示 / 行内编辑 */}
+                              {isEditingMNote ? (
+                                <div className="mt-1.5 flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    maxLength={200}
+                                    value={editingModelNoteText}
+                                    onChange={e => setEditingModelNoteText(e.target.value)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') handleSaveModelNote(m.id);
+                                      if (e.key === 'Escape') setEditingModelNoteId(null);
+                                    }}
+                                    placeholder="输入模型备注（与对应训练历史同步）"
+                                    className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white border border-indigo-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingModelNote}
+                                    onClick={() => handleSaveModelNote(m.id)}
+                                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+                                  >
+                                    <Check size={11} />保存
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingModelNoteId(null)}
+                                    className="px-2 py-1 rounded-md text-[11px] font-semibold text-slate-500 bg-slate-100 hover:bg-slate-200 shrink-0"
+                                  >取消</button>
+                                </div>
+                              ) : m.note ? (
+                                <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 max-w-full">
+                                  <StickyNote size={11} className="shrink-0 text-amber-600" />
+                                  <span className="truncate">{m.note}</span>
+                                </div>
+                              ) : null}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                              <button
+                                type="button"
+                                title={m.note ? '编辑备注' : '添加备注'}
+                                onClick={() => {
+                                  setEditingModelNoteId(m.id);
+                                  setEditingModelNoteText(m.note || '');
+                                }}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md"
+                              >
+                                <Pencil size={11} />{m.note ? '改备注' : '备注'}
+                              </button>
+                              {m.is_active !== 1 ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const result = await activateModel(m.id);
+                                  if (result && typeof result === 'object' && result.refreshModels) {
+                                    onRefreshModels?.();
+                                  }
+                                }}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md"
+                              >
+                                <ToggleRight size={11} />激活
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const result = await deactivateModel(m.id);
+                                  if (result && typeof result === 'object' && result.refreshModels) {
+                                    onRefreshModels?.();
+                                  }
+                                }}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md"
+                              >
+                                <X size={11} />停用
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (m.weights_path) {
+                                  const filename = m.weights_path.split(/[/\\]/).pop() || 'model.pt';
+                                  downloadWeights(m.training_session_id || m.id, filename);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-md"
+                            >
+                              <Download size={11} />下载
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setModelDeleteConfirm(m.id)}
+                              className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-md"
+                            >
+                              <Trash2 size={11} />删除
+                            </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {modelDeleteConfirm !== null && (
+                  <div className="border-t border-rose-200 bg-rose-50/70 px-4 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-rose-700">确认删除此模型记录？此操作不可恢复。</span>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setModelDeleteConfirm(null)}
+                        className="px-2.5 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                      >取消</button>
+                      <button
+                        type="button"
+                        onClick={async () => { await removeModel(modelDeleteConfirm); setModelDeleteConfirm(null); }}
+                        className="px-2.5 py-1 text-xs font-bold text-white bg-rose-600 rounded-md hover:bg-rose-700"
+                      >确认删除</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 清空全部训练数据确认弹窗 ==================== */}
+      {showClearConfirm && createPortal(
+        <div
+          className="fixed inset-0 z-modal bg-black/40 flex items-center justify-center p-4"
+          onClick={closeClearModal}
+        >
+          <div
+            ref={clearDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="确认清空全部训练数据"
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 border border-slate-200"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800">确认清空全部训练数据？</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  将删除当前全部 {totalBatches} 个批次（共 {totalImages} 张图片及关联的 SAM3/JSON 标注），此操作不可恢复。
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <button
+                type="button"
+                onClick={closeClearModal}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+              >取消</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearAllImages();
+                  closeClearModal();
+                }}
+                className="px-3.5 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+              >确认清空</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ==================== 图片/标注/训练可视化放大弹窗 ==================== */}
+      {previewImage && createPortal(
+        <div
+          className="fixed inset-0 z-modal flex items-center justify-center bg-black/80 p-4"
+          onClick={closePreviewModal}
+          onKeyDown={e => {
+            if (!previewImage.visType || !previewImage.sessionId) return;
+            const vt = previewImage.visType;
+            const list = visualizationImages[vt] || [];
+            if (e.key === 'ArrowLeft') {
+              const idx = Math.max(0, (previewImage.index || 0) - 1);
+              setPreviewImage({
+                ...previewImage,
+                index: idx,
+                src: getVisualizationImageUrl(previewImage.sessionId, vt, idx, imageRefreshKey),
+                name: `会话 #${previewImage.sessionId} · ${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${idx + 1}/${list.length}`
+              });
+            }
+            if (e.key === 'ArrowRight') {
+              const idx = Math.min(Math.max(0, list.length - 1), (previewImage.index || 0) + 1);
+              setPreviewImage({
+                ...previewImage,
+                index: idx,
+                src: getVisualizationImageUrl(previewImage.sessionId, vt, idx, imageRefreshKey),
+                name: `会话 #${previewImage.sessionId} · ${vt === 'train_batch' ? '训练批' : vt === 'val_result' ? '验证结果' : '预测结果'} ${idx + 1}/${list.length}`
+              });
+            }
+          }}
+        >
+          <div
+            ref={previewDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={previewImage.name}
+            onClick={e => e.stopPropagation()}
+            className="relative flex flex-col items-center justify-center max-w-[92vw]"
+          >
+            <div className="mb-3 flex items-center gap-3 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-white text-xs">
+              <span>{previewImage.name}</span>
+              <button
+                type="button"
+                onClick={closePreviewModal}
+                aria-label="关闭预览"
+                className="p-1 rounded-full hover:bg-white/20"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {renderPreviewContent()}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ==================== 加载外部权重弹窗 ==================== */}
+      {showLoadModal && createPortal(
+        <div
+          className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 p-4"
+          onClick={closeLoadModal}
+        >
+          <div
+            ref={loadDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="加载外部权重文件"
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-[420px] overflow-hidden border border-slate-200"
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center">
+                  <HardDrive size={15} className="text-indigo-600" />
+                </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">类别数量</label>
+                  <h3 className="font-bold text-slate-800 text-sm">加载外部权重文件</h3>
+                  <p className="text-[11px] text-slate-400">将本地 .pt / .pth / .onnx 注册为已训练模型</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeLoadModal}
+                aria-label="关闭弹窗"
+                className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  权重文件路径 <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={loadFilePath}
+                  onChange={e => setLoadFilePath(e.target.value)}
+                  placeholder="例如：E:\models\my_model.pt"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">模型名称</label>
+                <input
+                  type="text"
+                  value={loadModelName}
+                  onChange={e => setLoadModelName(e.target.value)}
+                  placeholder="留空则使用文件名"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">类别数量</label>
                   <input
                     type="number"
+                    min={1}
                     value={loadNumClasses}
                     onChange={e => setLoadNumClasses(e.target.value)}
-                    placeholder="留空自动检测"
-                    min={1}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
+                    placeholder="自动检测"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200"
                   />
                 </div>
-
-                {/* 类别名称 */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">类别名称</label>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">类别名称</label>
                   <input
                     type="text"
                     value={loadClasses}
                     onChange={e => setLoadClasses(e.target.value)}
-                    placeholder="用英文逗号分隔，例如: person,dog,car"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 placeholder-slate-300"
+                    placeholder="逗号分隔"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200"
                   />
                 </div>
-
-                {/* 错误提示 */}
-                {loadError && (
-                  <div className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-xl text-[11px] text-red-600">
-                    <AlertCircle size={13} className="shrink-0" />{loadError}
-                  </div>
-                )}
-
-                {/* 成功提示 */}
-                {loadSuccess && (
-                  <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-600">
-                    <CheckCircle2 size={13} className="shrink-0" />{loadSuccess}
-                  </div>
-                )}
               </div>
 
-              {/* 弹窗底部按钮 */}
-              <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-slate-100 bg-slate-50">
-                <button onClick={() => { setShowLoadModal(false); setLoadError(null); setLoadSuccess(null); }}
-                  className="px-4 py-2 text-xs font-semibold text-slate-500 border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors">
-                  取消
-                </button>
-                <button
-                  onClick={handleLoadWeights}
-                  disabled={isLoadingWeights || !!loadSuccess}
-                  className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center gap-1.5 transition-colors">
-                  {isLoadingWeights ? (
-                    <><Loader2 size={13} className="animate-spin" />加载中...</>
-                  ) : (
-                    <><Download size={13} />确认加载</>
-                  )}
-                </button>
+              {loadError && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-600">
+                  <AlertCircle size={13} className="shrink-0" />{loadError}
+                </div>
+              )}
+              {loadSuccess && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700">
+                  <CheckCircle2 size={13} className="shrink-0" />{loadSuccess}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-100 bg-slate-50">
+              <button
+                type="button"
+                onClick={closeLoadModal}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-100"
+              >取消</button>
+              <button
+                type="button"
+                onClick={handleLoadWeights}
+                disabled={isLoadingWeights || !!loadSuccess}
+                className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5"
+              >
+                {isLoadingWeights ? <><Loader2 size={13} className="animate-spin" />加载中...</> : <><Download size={13} />确认加载</>}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 多批次数据集合成弹窗（Portal + Esc 关闭） */}
+      {mergeModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={e => { if (e.target === e.currentTarget) closeMergeModal(); }}
+        >
+          <div
+            ref={mergeDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="merge-dataset-modal-title"
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers size={16} className="text-indigo-600" />
+                <h4 id="merge-dataset-modal-title" className="text-sm font-bold text-slate-800">
+                  合成多批次训练数据集
+                </h4>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <button
+                type="button"
+                onClick={closeMergeModal}
+                disabled={mergingDataset}
+                className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-500"
+                aria-label="关闭合成数据集弹窗"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto">
+              <p className="text-xs text-slate-500 leading-relaxed">
+                将多个不同原始批次的已标注数据合并为独立训练数据集：自动合并去重各类别、统一重映射 YOLO 标签中的 <code className="font-mono">class_id</code>，并支持 HBB ↔ OBB 框格式自动兼容转换。
+              </p>
+
+              {mergeError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-1.5">
+                  <AlertCircle size={13} className="shrink-0" />
+                  <span>{mergeError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">合成数据集名称（可选）</label>
+                <input
+                  type="text"
+                  value={mergeName}
+                  onChange={e => setMergeName(e.target.value)}
+                  disabled={mergingDataset}
+                  maxLength={60}
+                  placeholder="例如：mixed_scene_v1（留空自动按时间命名）"
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    选择来源批次（已选 {mergeSelectedBatches.length} / {(imageList.batches || []).length}）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const all = (imageList.batches || []).map(b => b.folder);
+                      setMergeSelectedBatches(mergeSelectedBatches.length === all.length ? [] : all);
+                    }}
+                    className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                  >
+                    {mergeSelectedBatches.length === (imageList.batches || []).length ? '取消全选' : '全选'}
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-[180px] overflow-y-auto border border-slate-200 rounded-xl p-2 bg-slate-50/50">
+                  {(imageList.batches || []).map(b => {
+                    const checked = mergeSelectedBatches.includes(b.folder);
+                    return (
+                      <label
+                        key={b.folder}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border cursor-pointer transition-colors text-xs ${
+                          checked ? 'bg-indigo-50/80 border-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setMergeSelectedBatches(prev =>
+                                prev.includes(b.folder) ? prev.filter(x => x !== b.folder) : [...prev, b.folder]
+                              );
+                            }}
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          <span className="font-bold text-slate-800 truncate">{b.folder}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 shrink-0">
+                          原图 {b.rawImages ?? b.totalImages} · 标注 <strong className={b.totalAnnotations > 0 ? 'text-emerald-600' : 'text-amber-600'}>{b.totalAnnotations}</strong>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">统一目标框格式</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMergeBoxFormat('obb')}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                      mergeBoxFormat === 'obb'
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    OBB 旋转框（适配 OARS-net / YOLO11-OBB）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMergeBoxFormat('hbb')}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                      mergeBoxFormat === 'hbb'
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    HBB 水平框（适配 YOLOv11）
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={mergeOnlyAnnotated}
+                    onChange={e => setMergeOnlyAnnotated(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>仅合并已有标签的图像</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={mergeIncludeMosaic}
+                    onChange={e => setMergeIncludeMosaic(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>包含 Mosaic / 同源合成增强图</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeMergeModal}
+                disabled={mergingDataset}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-100"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleMergeDatasets()}
+                disabled={mergingDataset || mergeSelectedBatches.length === 0}
+                className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5"
+              >
+                {mergingDataset ? <><Loader2 size={13} className="animate-spin" />合成中...</> : <><Layers size={13} />确认合成数据集</>}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

@@ -48,7 +48,7 @@ export const createSession = (data) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preparing', 0, 0.0, ?, ?, datetime('now'))
     `;
     db.run(sql, [
-      data.model_type || 'XNet',
+      data.model_type || 'OARS-net',
       data.epochs || 50,
       data.batch_size || 8,
       data.image_size || 640,
@@ -234,6 +234,96 @@ export const getSessionById = (id) => {
 };
 
 /**
+ * 更新单条训练会话备注（并同步到关联的已训练模型）
+ */
+export const updateSessionNote = (id, note) => {
+  const cleanNote = String(note || '').trim();
+  return new Promise((resolve, reject) => {
+    db.serialize(() => {
+      db.run('UPDATE training_sessions SET note = ? WHERE id = ?', [cleanNote, id], function (err) {
+        if (err) { reject(err); return; }
+        const changes = this.changes;
+        db.run('UPDATE trained_models SET note = ? WHERE training_session_id = ?', [cleanNote, id], () => {
+          resolve({ id, changes });
+        });
+      });
+    });
+  });
+};
+
+/**
+ * 更新已训练模型备注（若关联了训练会话，则同步回训练历史）
+ */
+export const updateTrainedModelNote = (id, note) => {
+  const cleanNote = String(note || '').trim();
+  return new Promise((resolve, reject) => {
+    db.get('SELECT training_session_id FROM trained_models WHERE id = ?', [id], (err, row) => {
+      if (err) { reject(err); return; }
+      if (!row) { resolve({ id, changes: 0 }); return; }
+      db.serialize(() => {
+        db.run('UPDATE trained_models SET note = ? WHERE id = ?', [cleanNote, id], function (err2) {
+          if (err2) { reject(err2); return; }
+          const changes = this.changes;
+          if (row.training_session_id) {
+            db.run('UPDATE training_sessions SET note = ? WHERE id = ?', [cleanNote, row.training_session_id], () => {
+              resolve({ id, changes, training_session_id: row.training_session_id });
+            });
+          } else {
+            resolve({ id, changes, training_session_id: null });
+          }
+        });
+      });
+    });
+  });
+};
+
+/**
+ * 删除单条训练会话（保留已注册的模型记录，解除关联前保留原会话备注）
+ */
+export const deleteSession = (id) => {
+  return new Promise((resolve, reject) => {
+    db.serialize(() => {
+      db.run(
+        `UPDATE trained_models
+         SET note = COALESCE(NULLIF(note, ''), (SELECT note FROM training_sessions WHERE id = ?), ''),
+             training_session_id = NULL
+         WHERE training_session_id = ?`,
+        [id, id],
+        (err1) => {
+          if (err1) { reject(err1); return; }
+          db.run('DELETE FROM training_sessions WHERE id = ?', [id], function (err2) {
+            if (err2) reject(err2);
+            else resolve({ id, changes: this.changes });
+          });
+        }
+      );
+    });
+  });
+};
+
+/**
+ * 批量清理失败与中断的训练会话记录
+ */
+export const deleteFailedAndStoppedSessions = () => {
+  return new Promise((resolve, reject) => {
+    db.serialize(() => {
+      db.run(
+        `UPDATE trained_models SET training_session_id = NULL
+         WHERE training_session_id IN (SELECT id FROM training_sessions WHERE status IN ('failed', 'stopped'))`,
+        [],
+        (err1) => {
+          if (err1) { reject(err1); return; }
+          db.run(`DELETE FROM training_sessions WHERE status IN ('failed', 'stopped')`, [], function (err2) {
+            if (err2) reject(err2);
+            else resolve({ changes: this.changes });
+          });
+        }
+      );
+    });
+  });
+};
+
+/**
  * 根据 ID 获取单条训练产出模型
  */
 export const getTrainedModelById = (id) => {
@@ -257,20 +347,49 @@ export const createTrainedModel = (data) => {
     const sql = `
       INSERT INTO trained_models (
         training_session_id, model_name, model_type, weights_path,
-        num_classes, class_names, input_size
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        registered_model_id, num_classes, class_names, input_size
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `;
     db.run(sql, [
       data.training_session_id || null,
       data.model_name || '',
-      data.model_type || 'XNet',
+      data.model_type || 'OARS-net',
       data.weights_path || '',
+      data.registered_model_id || null,
       data.num_classes || 0,
       JSON.stringify(data.class_names || []),
       data.input_size || 640
     ], function (err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
+    });
+  });
+};
+
+/**
+ * 按训练会话 ID 查找 trained_models 记录（含软删除，便于恢复入库）
+ */
+export const findTrainedModelBySessionId = (sessionId) => {
+  return new Promise((resolve, reject) => {
+    db.get(
+      'SELECT * FROM trained_models WHERE training_session_id = ? ORDER BY id DESC LIMIT 1',
+      [sessionId],
+      (err, row) => {
+        if (err) reject(err);
+        else resolve(row || null);
+      }
+    );
+  });
+};
+
+/**
+ * 恢复被软删除的已训练模型记录
+ */
+export const restoreTrainedModel = (id) => {
+  return new Promise((resolve, reject) => {
+    db.run('UPDATE trained_models SET is_deleted = 0 WHERE id = ?', [id], function (err) {
+      if (err) reject(err);
+      else resolve({ id, changes: this.changes });
     });
   });
 };
@@ -346,22 +465,31 @@ export const getActiveModel = (modelType) => {
 };
 
 /**
- * 获取所有可用模型（未删除）
+ * 获取所有可用模型（未删除，关联返回训练历史备注）
  */
 export const getAllModels = ({ modelType = '' } = {}) => {
   return new Promise((resolve, reject) => {
-    const conditions = ['is_deleted = 0'];
+    const conditions = ['tm.is_deleted = 0'];
     const params = [];
     if (modelType) {
-      conditions.push('model_type = ?');
+      conditions.push('tm.model_type = ?');
       params.push(modelType);
     }
     const where = `WHERE ${conditions.join(' AND ')}`;
-    db.all(`SELECT * FROM trained_models ${where} ORDER BY created_at DESC`, params, (err, rows) => {
+    const sql = `
+      SELECT tm.*,
+             COALESCE(NULLIF(tm.note, ''), ts.note, '') AS note
+      FROM trained_models tm
+      LEFT JOIN training_sessions ts ON tm.training_session_id = ts.id
+      ${where}
+      ORDER BY tm.created_at DESC
+    `;
+    db.all(sql, params, (err, rows) => {
       if (err) reject(err);
       else {
         const parsed = (rows || []).map(r => ({
           ...r,
+          note: r.note || '',
           class_names: (() => { try { return JSON.parse(r.class_names || '[]'); } catch { return []; } })()
         }));
         resolve(parsed);

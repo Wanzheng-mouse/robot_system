@@ -24,6 +24,7 @@ export interface TrainingSession {
   dataset_yaml: string;
   output_dir: string;
   error_msg: string;
+  note?: string;
   operator: string;
   started_at: string | null;
   completed_at: string | null;
@@ -44,6 +45,7 @@ export interface TrainedModel {
   last_used_at: string | null;
   is_active: number;
   is_deleted: number;
+  note?: string;
   created_at: string;
 }
 
@@ -64,12 +66,174 @@ export interface TrainingProgress {
   };
 }
 
+export interface Sam3AutoConfig {
+  className: string;
+  classId: number;
+  boxFormat: 'obb' | 'hbb';
+  promptType: 'text' | 'point';
+  promptMode: 'center' | 'cross5';
+  textPrompts: string;
+  textConf: number;
+  minArea: number;
+  maxArea: number;
+  iqrMultiplier: number;
+  enableMosaic: boolean;
+  augmentMode: 'copy_paste' | 'grid4';
+  mosaicCount: number;
+  kMin: number;
+  kMax: number;
+  scaleMin: number;
+  scaleMax: number;
+  rotationDeg: number;
+  exportPngAssets: boolean;
+}
+
+export interface Sam3Progress {
+  status: 'running' | 'completed' | 'failed' | 'error' | 'stopped' | 'starting';
+  phase: 'load_model' | 'loading_model' | 'segment' | 'segmenting' | 'extract_boxes' | 'iqr_filter' | 'filtering' | 'export_labels' | 'labeling' | 'mosaic' | 'completed' | 'error' | 'failed' | 'stopped';
+  current: number;
+  total: number;
+  percent: number;
+  message: string;
+  elapsed_sec?: number;
+  error?: string;
+  updated_at?: string;
+}
+
+export interface Sam3PerClassStat {
+  class_id: number;
+  class_name: string;
+  total: number;
+  passed: number;
+  rejected_area: number;
+  rejected_iqr: number;
+  median_area: number | null;
+  area_lower: number;
+  area_upper: number;
+  avg_box_w?: number | null;
+  avg_box_h?: number | null;
+}
+
+export interface Sam3ReportStats {
+  total: number;
+  passed: number;
+  rejected_area: number;
+  rejected_iqr: number;
+  rejected_manual?: number;
+  failed: number;
+  median_area: number | null;
+  area_lower: number;
+  area_upper: number;
+  avg_box_w?: number | null;
+  avg_box_h?: number | null;
+  per_class?: Sam3PerClassStat[];
+  mosaic_generated: number;
+  png_exported: number;
+}
+
+export interface Sam3ReportItem {
+  filename: string;
+  rel_path?: string;
+  subgroup?: string | null;
+  class_id?: number;
+  class_name?: string;
+  stem: string;
+  status: 'passed' | 'rejected_area' | 'rejected_iqr' | 'rejected_manual' | 'failed';
+  norm_area?: number | null;
+  area_ratio?: number | null;
+  instance_count?: number;
+  label_line: string | null;
+  label_lines?: string[];
+  debug_file?: string | null;
+  debug_image?: string | null;
+  reason: string;
+  manual_override?: 'restored' | 'rejected' | null;
+}
+
+export interface Sam3MosaicItem {
+  filename: string;
+  stem?: string;
+  debug_file?: string;
+  debug_image?: string;
+  source_files?: string[];
+  sources?: string[];
+  label_lines?: string[];
+  label_count?: number;
+}
+
+export interface Sam3Report {
+  batch: string;
+  engine?: string;
+  backend?: string;
+  device: string;
+  generated_at?: string;
+  updated_at?: string;
+  duration_sec?: number;
+  config: {
+    class_id: number;
+    class_name: string;
+    class_names?: string[];
+    box_format: 'obb' | 'hbb';
+    prompt_type?: 'text' | 'point';
+    prompt_mode: 'center' | 'cross5';
+    text_prompts?: string[];
+    text_conf?: number;
+    min_area: number;
+    max_area: number;
+    iqr_multiplier: number;
+    enable_mosaic: boolean;
+    augment_mode?: 'copy_paste' | 'grid4';
+    mosaic_count: number;
+    k_min?: number;
+    k_max?: number;
+    scale_min?: number;
+    scale_max?: number;
+    rotation_deg?: number;
+    export_png_assets: boolean;
+  };
+  stats: Sam3ReportStats;
+  items: Sam3ReportItem[];
+  mosaic_items: Sam3MosaicItem[];
+}
+
+export interface Sam3StatusResponse {
+  success: boolean;
+  batch: string;
+  running: boolean;
+  weightsAvailable: boolean;
+  weightsName?: string;
+  weightsSource?: 'model_management' | 'default';
+  progress: Sam3Progress | null;
+  report: Sam3Report | null;
+  error?: string;
+}
+
+export interface TrainingClassGroup {
+  subgroup: string;
+  classId: number;
+  className: string;
+  totalImages: number;
+  totalAnnotations: number;
+}
+
 export interface TrainingBatch {
   folder: string;
   totalImages: number;
+  rawImages?: number;
+  mosaicCount?: number;
   totalAnnotations: number;
-  images: { name: string; size: number; path: string; createdAt: string }[];
-  annotations: { name: string; size: number; path: string; createdAt: string }[];
+  classGroups?: TrainingClassGroup[];
+  hasSam3Report?: boolean;
+  sam3Running?: boolean;
+  sam3Summary?: {
+    updatedAt: string | null;
+    backend: string | null;
+    boxFormat: 'obb' | 'hbb';
+    className: string;
+    stats: Sam3ReportStats | null;
+  } | null;
+  images: { name: string; subgroup?: string; classId?: number; className?: string; size: number; path: string; createdAt: string; isMosaic?: boolean }[];
+  annotations: { name: string; size: number; path: string; createdAt: string; format?: 'json' | 'txt' }[];
 }
 
 export interface TrainingImageList {
@@ -92,6 +256,27 @@ export interface TrainingStartResult {
   session_id?: number;
   output_dir: string;
   stats: TrainingStats;
+}
+
+export interface MergedDatasetMeta {
+  name: string;
+  created_at: string | null;
+  source_batches: string[];
+  per_batch?: { folder: string; images: number; annotated: number; boxes: number }[];
+  box_format: 'obb' | 'hbb';
+  class_names: string[];
+  num_classes: number;
+  total_images: number;
+  annotated_images: number;
+  total_boxes: number;
+  class_counts: Record<string, number>;
+  only_annotated?: boolean;
+  include_mosaic?: boolean;
+}
+
+export interface TrainingStartDatasetSource {
+  type: 'all' | 'merged';
+  name?: string;
 }
 
 export type UploadProgressCallback = (loaded: number, total: number) => void;
@@ -123,7 +308,7 @@ export const useTrainingLogic = (username?: string) => {
   // 训练参数
   const [epochs, setEpochs] = useState(50);
   const [batchSize, setBatchSize] = useState(8);
-  const [model, setModel] = useState<'XNet' | 'YOLO11-OBB' | 'YOLO11'>('XNet');
+  const [model, setModel] = useState<'OARS-net' | 'YOLO11-OBB' | 'YOLO11'>('OARS-net');
 
   // 错误信息
   const [error, setError] = useState<string | null>(null);
@@ -291,7 +476,7 @@ export const useTrainingLogic = (username?: string) => {
   }, []);
 
   // 上传训练图片
-  const uploadImages = useCallback(async (files: FileList | File[], onProgress?: UploadProgressCallback) => {
+  const uploadImages = useCallback(async (files: FileList | File[], onProgress?: UploadProgressCallback, batchName?: string) => {
     setError(null);
     const formData = new FormData();
     const fileArray = Array.from(files);
@@ -299,7 +484,8 @@ export const useTrainingLogic = (username?: string) => {
 
     return new Promise<{ success: boolean; error?: string; data?: any }>((resolve) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${API_BASE}/training/upload`);
+      const qs = batchName && batchName.trim() ? `?batchName=${encodeURIComponent(batchName.trim())}` : '';
+      xhr.open('POST', `${API_BASE}/training/upload${qs}`);
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) {
@@ -419,8 +605,138 @@ export const useTrainingLogic = (username?: string) => {
     }
   }, [fetchImages]);
 
+  // 轮询训练进度（后备方案）
+  const pollProgressRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollProgressRef.current) {
+      clearInterval(pollProgressRef.current);
+      pollProgressRef.current = null;
+    }
+  }, []);
+
+  const pollProgress = useCallback((outputDir: string) => {
+    stopPolling();
+    let consecutiveErrors = 0;
+    const maxErrors = 3; // 连续3次错误后认为训练已停止
+    
+    pollProgressRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/training/status?outputDir=${encodeURIComponent(outputDir)}`);
+        const json = await res.json();
+        
+        if (json.success && json.status) {
+          const status = json.status as TrainingProgress;
+          setTrainingProgress(status);
+          consecutiveErrors = 0; // 重置错误计数
+          
+          if (status.status === 'completed' || status.status === 'failed') {
+            stopPolling();
+            setIsTraining(false);
+            // 刷新训练会话列表与已训练模型列表
+            fetchSessions();
+            fetchSessionStats();
+            fetchTrainedModels();
+            if (status.status === 'completed') {
+              setTimeout(() => { fetchTrainedModels(); }, 1500);
+            }
+          }
+        } else {
+          consecutiveErrors++;
+        }
+      } catch (e) {
+        console.error('轮询进度失败:', e);
+        consecutiveErrors++;
+      }
+      
+      // 连续多次错误后，认为训练已停止
+      if (consecutiveErrors >= maxErrors) {
+        stopPolling();
+        setIsTraining(false);
+        // 将训练进度标记为失败
+        setTrainingProgress(prev => prev ? { ...prev, status: 'failed', message: '连接中断，训练可能已停止' } : null);
+        // 刷新训练会话列表
+        fetchSessions();
+        fetchSessionStats();
+      }
+    }, 2000);
+  }, [stopPolling, fetchSessions, fetchSessionStats, fetchTrainedModels]);
+
+  // 订阅训练进度（SSE）
+  const subscribeToProgress = useCallback((outputDir: string) => {
+    // 关闭已有连接
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+
+    const es = new EventSource(`${API_BASE}/training/sse?outputDir=${encodeURIComponent(outputDir)}`);
+    eventSourceRef.current = es;
+ 
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data) as TrainingProgress;
+        setTrainingProgress(data);
+        if (data.status === 'completed' || data.status === 'failed') {
+          es.close();
+          eventSourceRef.current = null;
+          setIsTraining(false); // 训练结束，按钮恢复"开始训练"
+          // 刷新训练会话列表与已训练模型列表（延迟补拉一次，避免 close 写库竞态）
+          fetchSessions();
+          fetchSessionStats();
+          fetchTrainedModels();
+          if (data.status === 'completed') {
+            setTimeout(() => { fetchTrainedModels(); }, 1500);
+          }
+        }
+      } catch (e) {
+        console.error('解析训练进度失败:', e);
+      }
+    };
+
+    es.onerror = async () => {
+      // SSE 断开时，立即检查训练状态
+      es.close();
+      eventSourceRef.current = null;
+      
+      try {
+        const res = await fetch(`${API_BASE}/training/status?outputDir=${encodeURIComponent(outputDir)}`);
+        const json = await res.json();
+        if (json.success && json.status) {
+          const status = json.status as TrainingProgress;
+          setTrainingProgress(status);
+          
+          // 如果训练已经失败或停止，更新状态
+          if (status.status === 'failed') {
+            setIsTraining(false);
+            fetchSessions();
+            fetchSessionStats();
+          } else if (status.status === 'completed') {
+            setIsTraining(false);
+            fetchSessions();
+            fetchSessionStats();
+            fetchTrainedModels();
+            setTimeout(() => { fetchTrainedModels(); }, 1500);
+          } else {
+            // 否则切换到轮询模式
+            pollProgress(outputDir);
+          }
+        } else {
+          // 无法获取状态，切换到轮询模式
+          pollProgress(outputDir);
+        }
+      } catch (e) {
+        console.error('检查训练状态失败:', e);
+        // 切换到轮询模式
+        pollProgress(outputDir);
+      }
+    };
+
+    return es;
+  }, [fetchSessions, fetchSessionStats, fetchTrainedModels, pollProgress]);
+
   // 开始训练
-  const startTraining = useCallback(async () => {
+  const startTraining = useCallback(async (datasetSource?: TrainingStartDatasetSource) => {
     setError(null);
     setIsTraining(true);
     setTrainingProgress(null);
@@ -429,7 +745,15 @@ export const useTrainingLogic = (username?: string) => {
       const res = await fetch(`${API_BASE}/training/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ epochs, batchSize, model, operator: username || '未知用户' })
+        body: JSON.stringify({
+          epochs,
+          batchSize,
+          model,
+          operator: username || '未知用户',
+          ...(datasetSource && datasetSource.type === 'merged' && datasetSource.name
+            ? { datasetSource }
+            : {})
+        })
       });
       const json = await res.json();
 
@@ -459,127 +783,7 @@ export const useTrainingLogic = (username?: string) => {
       setIsTraining(false);
       return { success: false, error: msg };
     }
-  }, [epochs, batchSize, username]);
-
-  // 订阅训练进度（SSE）
-  const subscribeToProgress = useCallback((outputDir: string) => {
-    // 关闭已有连接
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
-
-    const es = new EventSource(`${API_BASE}/training/sse?outputDir=${encodeURIComponent(outputDir)}`);
-    eventSourceRef.current = es;
- 
-    es.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data) as TrainingProgress;
-        setTrainingProgress(data);
-        if (data.status === 'completed' || data.status === 'failed') {
-          es.close();
-          eventSourceRef.current = null;
-          setIsTraining(false); // 训练结束，按钮恢复"开始训练"
-          // 刷新训练会话列表，确保显示正确的状态
-          fetchSessions();
-          fetchSessionStats();
-        }
-      } catch (e) {
-        console.error('解析训练进度失败:', e);
-      }
-    };
-
-    es.onerror = async () => {
-      // SSE 断开时，立即检查训练状态
-      es.close();
-      eventSourceRef.current = null;
-      
-      try {
-        const res = await fetch(`${API_BASE}/training/status?outputDir=${encodeURIComponent(outputDir)}`);
-        const json = await res.json();
-        if (json.success && json.status) {
-          const status = json.status as TrainingProgress;
-          setTrainingProgress(status);
-          
-          // 如果训练已经失败或停止，更新状态
-          if (status.status === 'failed') {
-            setIsTraining(false);
-            fetchSessions();
-            fetchSessionStats();
-          } else if (status.status === 'completed') {
-            setIsTraining(false);
-            fetchSessions();
-            fetchSessionStats();
-          } else {
-            // 否则切换到轮询模式
-            pollProgress(outputDir);
-          }
-        } else {
-          // 无法获取状态，切换到轮询模式
-          pollProgress(outputDir);
-        }
-      } catch (e) {
-        console.error('检查训练状态失败:', e);
-        // 切换到轮询模式
-        pollProgress(outputDir);
-      }
-    };
-
-    return es;
-  }, [fetchSessions, fetchSessionStats]);
-
-  // 轮询训练进度（后备方案）
-  const pollProgressRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopPolling = useCallback(() => {
-    if (pollProgressRef.current) {
-      clearInterval(pollProgressRef.current);
-      pollProgressRef.current = null;
-    }
-  }, []);
-
-  const pollProgress = useCallback((outputDir: string) => {
-    stopPolling();
-    let consecutiveErrors = 0;
-    const maxErrors = 3; // 连续3次错误后认为训练已停止
-    
-    pollProgressRef.current = setInterval(async () => {
-      try {
-        const res = await fetch(`${API_BASE}/training/status?outputDir=${encodeURIComponent(outputDir)}`);
-        const json = await res.json();
-        
-        if (json.success && json.status) {
-          const status = json.status as TrainingProgress;
-          setTrainingProgress(status);
-          consecutiveErrors = 0; // 重置错误计数
-          
-          if (status.status === 'completed' || status.status === 'failed') {
-            stopPolling();
-            setIsTraining(false);
-            // 刷新训练会话列表，确保显示正确的状态
-            fetchSessions();
-            fetchSessionStats();
-          }
-        } else {
-          consecutiveErrors++;
-        }
-      } catch (e) {
-        console.error('轮询进度失败:', e);
-        consecutiveErrors++;
-      }
-      
-      // 连续多次错误后，认为训练已停止
-      if (consecutiveErrors >= maxErrors) {
-        stopPolling();
-        setIsTraining(false);
-        // 将训练进度标记为失败
-        setTrainingProgress(prev => prev ? { ...prev, status: 'failed', message: '连接中断，训练可能已停止' } : null);
-        // 刷新训练会话列表
-        fetchSessions();
-        fetchSessionStats();
-      }
-    }, 2000);
-  }, [stopPolling, fetchSessions, fetchSessionStats]);
+  }, [epochs, batchSize, model, username, subscribeToProgress]);
 
   // 下载训练权重
   const downloadWeights = useCallback((sessionId: number, filename?: string) => {
