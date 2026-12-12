@@ -10,6 +10,7 @@ import { startRunOnce } from '../services/runOrchestrator.js';
 import { normalizeExecutionMode, ExecutionModeError } from '../services/executionMode.js';
 import { GRASP_INPUT_ERRORS } from '../services/graspService.js';
 import { allStageAvailability } from '../services/stageAvailability.js';
+import * as modelModel from '../db/modelModel.js';
 
 const router = express.Router();
 export const algorithmRuns = createAlgorithmRunModel(createDatabase(process.env.IPRIS_ALGORITHM_RUNS_DB || 'algorithm_runs.db'));
@@ -83,7 +84,7 @@ router.post('/inputs/upload', (req, res, next) => {
 
 router.post('/', handle(async (req, res) => {
   const { requestId, mode, model, camera, input, parameters, source, captureId } = req.body ?? {};
-  if (!isId(requestId) || typeof mode !== 'string' || !Object.hasOwn(RUN_PLANS, mode) || !['yolo26', 'XNet'].includes(model)
+  if (!isId(requestId) || typeof mode !== 'string' || !Object.hasOwn(RUN_PLANS, mode) || !(await modelModel.isValidDetectionModel(model))
     || !['monitor', 'task-monitor'].includes(source) || !parameters || typeof parameters !== 'object' || Array.isArray(parameters)
     || JSON.stringify(parameters).length > 16_384) throw new RunError(400, '执行参数无效');
   const locked = algorithmImageInputs.lockInput(owner(req), input, camera, source);
@@ -126,7 +127,7 @@ router.get('/capabilities', handle(async (req, res) => {
 // v0.2.1 §二.2/§二.8：后端创建 run 时固化 executionMode，并驱动同一批 stage 处理器。
 const startAndRun = async (req, res, { automatic }) => {
   const { requestId, mode, model, camera, input, parameters, source, captureId, selectionMode, executionMode, segmentMethod, maskBase64, maskArtifactId } = req.body ?? {};
-  if (!isId(requestId) || typeof mode !== 'string' || !Object.hasOwn(RUN_PLANS, mode) || !['yolo26', 'XNet'].includes(model)
+  if (!isId(requestId) || typeof mode !== 'string' || !Object.hasOwn(RUN_PLANS, mode) || !(await modelModel.isValidDetectionModel(model))
     || !['monitor', 'task-monitor'].includes(source) || !parameters || typeof parameters !== 'object' || Array.isArray(parameters)
     || JSON.stringify(parameters).length > 16_384) throw new RunError(400, '执行参数无效');
   if (selectionMode !== undefined && !['auto', 'manual'].includes(selectionMode)) throw new RunError(400, '选择模式无效');
@@ -208,7 +209,9 @@ export const tracedStep = (stage, handler, manual = false) => handle(async (req,
     const params = step.parameters.steps?.[mode] ?? {};
     req.body = { ...req.body, operator: req.user.username, model: step.model,
       params, method: step.parameters.segmentMethod,
-      capture_id: stage === 'detect' ? undefined : step.captureId ?? undefined,
+      capture_id: stage === 'detect'
+        ? (!step.camera && !step.imageInput && step.captureId ? step.captureId : undefined)
+        : step.captureId ?? undefined,
       camera: stage === 'detect' ? step.camera ?? undefined : undefined };
     if (stage === 'select') {
       req.body.detections = stageCandidates(step.input, step.parameters);

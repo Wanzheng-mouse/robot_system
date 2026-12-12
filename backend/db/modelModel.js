@@ -28,7 +28,9 @@ export const init = async () => {
         description TEXT DEFAULT '',
         is_valid INTEGER DEFAULT 1,
         validation_error TEXT DEFAULT '',
-        training_session_id INTEGER DEFAULT NULL
+        training_session_id INTEGER DEFAULT NULL,
+        class_names TEXT DEFAULT '[]',
+        num_classes INTEGER DEFAULT 0
       )
     `, [], (err) => { if (err) console.error('创建models表失败:', err); resolve(); });
   });
@@ -72,6 +74,24 @@ export const init = async () => {
           db.run(`ALTER TABLE models ADD COLUMN validation_error TEXT DEFAULT ''`, [], (err2) => {
             if (err2) console.error('迁移validation_error失败:', err2);
             else console.log('[Model] 已迁移 validation_error 列到 models 表');
+            r();
+          });
+        }));
+      }
+      if (!colNames.includes('class_names')) {
+        migrations.push(new Promise(r => {
+          db.run(`ALTER TABLE models ADD COLUMN class_names TEXT DEFAULT '[]'`, [], (err2) => {
+            if (err2) console.error('迁移class_names失败:', err2);
+            else console.log('[Model] 已迁移 class_names 列到 models 表');
+            r();
+          });
+        }));
+      }
+      if (!colNames.includes('num_classes')) {
+        migrations.push(new Promise(r => {
+          db.run(`ALTER TABLE models ADD COLUMN num_classes INTEGER DEFAULT 0`, [], (err2) => {
+            if (err2) console.error('迁移num_classes失败:', err2);
+            else console.log('[Model] 已迁移 num_classes 列到 models 表');
             r();
           });
         }));
@@ -181,10 +201,46 @@ export const getActiveModel = (type) => {
  */
 export const addModel = (data) => {
   return new Promise((resolve, reject) => {
-    const sql = `INSERT INTO models (name, type, model_variant, file_path, file_size, description, training_session_id) VALUES (?, ?, ?, ?, ?, ?, ?)`;
-    db.run(sql, [data.name, data.type, data.model_variant || '', data.file_path || '', data.file_size || 0, data.description || '', data.training_session_id || null], function(err) {
+    const classNamesArr = Array.isArray(data.class_names)
+      ? data.class_names.map(s => String(s).trim()).filter(Boolean)
+      : (typeof data.class_names === 'string'
+        ? (() => { try { const arr = JSON.parse(data.class_names); return Array.isArray(arr) ? arr : []; } catch { return []; } })()
+        : []);
+    const numClasses = Number(data.num_classes) || classNamesArr.length || 0;
+    const sql = `INSERT INTO models (name, type, model_variant, file_path, file_size, description, training_session_id, class_names, num_classes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    db.run(sql, [
+      data.name,
+      data.type,
+      data.model_variant || '',
+      data.file_path || '',
+      data.file_size || 0,
+      data.description || '',
+      data.training_session_id || null,
+      JSON.stringify(classNamesArr),
+      numClasses
+    ], function(err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
+    });
+  });
+};
+
+/**
+ * 更新模型的已解析类别列表与可选变体标识
+ */
+export const updateModelClasses = (id, classNames = [], modelVariant = null) => {
+  return new Promise((resolve, reject) => {
+    const clean = Array.isArray(classNames) ? classNames.map(s => String(s).trim()).filter(Boolean) : [];
+    const fields = ['class_names = ?', 'num_classes = ?'];
+    const params = [JSON.stringify(clean), clean.length];
+    if (modelVariant !== null && modelVariant !== undefined && String(modelVariant).trim()) {
+      fields.push('model_variant = ?');
+      params.push(String(modelVariant).trim().slice(0, 40));
+    }
+    params.push(id);
+    db.run(`UPDATE models SET ${fields.join(', ')} WHERE id = ?`, params, function(err) {
+      if (err) reject(err);
+      else resolve({ changes: this.changes, class_names: clean, num_classes: clean.length });
     });
   });
 };
@@ -199,6 +255,61 @@ export const getModelByTrainingSessionId = (sessionId) => {
       else resolve(row || null);
     });
   });
+};
+
+/**
+ * 根据 ID 获取单条模型记录
+ */
+export const getModelById = (id) => {
+  return new Promise((resolve, reject) => {
+    db.get('SELECT * FROM models WHERE id = ?', [id], (err, row) => {
+      if (err) reject(err);
+      else resolve(row || null);
+    });
+  });
+};
+
+/**
+ * 更新模型名称与备注/描述
+ */
+export const updateModelMeta = (id, { name, description }) => {
+  return new Promise((resolve, reject) => {
+    const fields = [];
+    const params = [];
+    if (name !== undefined && String(name).trim()) {
+      fields.push('name = ?');
+      params.push(String(name).trim().slice(0, 80));
+    }
+    if (description !== undefined) {
+      fields.push('description = ?');
+      params.push(String(description).trim().slice(0, 300));
+    }
+    if (fields.length === 0) {
+      resolve({ id, changes: 0 });
+      return;
+    }
+    params.push(id);
+    db.run(`UPDATE models SET ${fields.join(', ')} WHERE id = ?`, params, function (err) {
+      if (err) reject(err);
+      else resolve({ id, changes: this.changes });
+    });
+  });
+};
+
+const BUILTIN_DETECTION_MODELS = ['yolo26', 'OARS-net', 'XNet'];
+
+/**
+ * 校验检测模型名是否合法：允许内置模型名或 models.db 中已注册的检测模型名
+ */
+export const isValidDetectionModel = async (modelName) => {
+  if (typeof modelName !== 'string' || !modelName.trim()) return false;
+  if (BUILTIN_DETECTION_MODELS.includes(modelName)) return true;
+  try {
+    const models = await getModelsByType('detection');
+    return models.some(m => m?.name === modelName);
+  } catch {
+    return false;
+  }
 };
 
 /**

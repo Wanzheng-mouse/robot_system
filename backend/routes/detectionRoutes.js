@@ -4,6 +4,7 @@ import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import { createDatabase } from '../db/database.js'
+import * as modelModel from '../db/modelModel.js'
 import { logService } from '../services/logService.js'
 import * as captureService from '../services/captureService.js'
 import * as configModel from '../db/configModel.js'
@@ -27,28 +28,29 @@ const pythonCmd = PYTHON_CMD
 const WEIGHT_PATHS = resolveWeightPaths()
 const MODEL_PATHS = {
   "yolo26": WEIGHT_PATHS.YOLO,
+  "OARS-net": WEIGHT_PATHS.YOLO,
   "XNet": WEIGHT_PATHS.YOLO,
   "SAM": WEIGHT_PATHS.SAM
 }
 
-// 从数据库获取当前激活模型的权重路径
+// 从数据库获取指定或当前激活模型的权重路径
 async function getActiveModelWeightPath(type, modelName) {
   try {
     const db = createDatabase('models.db');
-    const models = await new Promise((resolve, reject) => {
-      db.all('SELECT * FROM models WHERE type = ? AND is_active = 1', [type], (err, rows) => {
+    const allTypeModels = await new Promise((resolve, reject) => {
+      db.all('SELECT * FROM models WHERE type = ?', [type], (err, rows) => {
         if (err) reject(err);
-        else resolve(rows);
+        else resolve(rows || []);
       });
     });
     db.close();
 
-    // 优先匹配传入的模型名
-    let active = models.find((m) => m.name === modelName);
+    // 1. 优先精确匹配传入的具体已注册模型名（支持在算子流中直接指定某个训练/上传模型）
+    let active = allTypeModels.find((m) => m.name === modelName);
 
-    // 如果没有匹配，取第一个激活的模型
-    if (!active && models.length > 0) {
-      active = models[0];
+    // 2. 若未指定具体已注册名（如内置 yolo26 / OARS-net），则使用模型管理中当前激活的权重
+    if (!active) {
+      active = allTypeModels.find((m) => m.is_active === 1);
     }
 
     // 如果没有任何激活模型，直接使用预置路径
@@ -348,13 +350,13 @@ const detectHandler = async (req, _res, send) => {
     const allowedImgsz = [320, 480, 640, 960, 1280]
     const imgsz = allowedImgsz.includes(Number(params.imgsz)) ? Number(params.imgsz) : 640
 
-    const validModels = ['yolo26', 'XNet']
-    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+    const isKnownModel = await modelModel.isValidDetectionModel(model)
+    const selectedModel = isKnownModel ? model : 'yolo26'
     req.algorithmEffective = { model: selectedModel, conf, iou, max_det: maxDet, imgsz }
 
     const weightResult = await resolveConfiguredWeight(
       'detection', selectedModel,
-      selectedModel === 'XNet' ? 'IPRIS_WEIGHT_XNET' : 'IPRIS_WEIGHT_YOLO'
+      (selectedModel === 'OARS-net' || selectedModel === 'XNet') ? 'IPRIS_WEIGHT_XNET' : 'IPRIS_WEIGHT_YOLO'
     );
     if (weightResult.error) {
       return send(400, { success: false, message: weightResult.error });
@@ -471,8 +473,8 @@ const selectHandler = async (req, _res, send) => {
     const strategy = validStrategies.includes(params.strategy) ? params.strategy : 'gray_centroid'
     const minConfidence = clampNumber(params.min_confidence, 0, 1, 0)
 
-    const validModels = ['yolo26', 'XNet']
-    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+    const isKnownModel = await modelModel.isValidDetectionModel(model)
+    const selectedModel = isKnownModel ? model : 'yolo26'
     req.algorithmEffective = { model: selectedModel, strategy, min_confidence: minConfidence }
 
     const image = await resolveImageForRequest(req.body, req.algorithmOfflineImage)
@@ -498,7 +500,7 @@ const selectHandler = async (req, _res, send) => {
 
       const weightResult = await resolveConfiguredWeight(
         'detection', selectedModel,
-        selectedModel === 'XNet' ? 'IPRIS_WEIGHT_XNET' : 'IPRIS_WEIGHT_YOLO'
+        (selectedModel === 'OARS-net' || selectedModel === 'XNet') ? 'IPRIS_WEIGHT_XNET' : 'IPRIS_WEIGHT_YOLO'
       );
       if (weightResult.error) {
         throw new Error(weightResult.error);
@@ -629,8 +631,8 @@ router.post('/select-manual', tracedStep('select', async (req, _res, send) => {
       })
     }
 
-    const validModels = ['yolo26', 'XNet']
-    const selectedModel = validModels.includes(model) ? model : 'yolo26'
+    const isKnownModel = await modelModel.isValidDetectionModel(model)
+    const selectedModel = isKnownModel ? model : 'yolo26'
 
     const image = await resolveImageForRequest(req.body, req.algorithmOfflineImage)
     const localImagePath = image.imagePath

@@ -10,6 +10,25 @@ export interface Model {
   uploaded_at: string;
   is_active: number;
   description: string;
+  model_variant?: string;
+  box_format?: 'OBB' | 'HBB' | 'MASK';
+  file_exists?: boolean;
+  is_valid?: number;
+  validation_error?: string;
+  training_session_id?: number | null;
+  class_names?: string[];
+  num_classes?: number;
+  val_map?: number | null;
+  note?: string;
+}
+
+async function parseJsonSafe(res: Response, fallback: string) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(res.status === 404 ? '后端尚未加载最新模型管理接口，请重启服务后重试' : `${fallback}（HTTP ${res.status}）`);
+  }
 }
 
 export interface ModelStats {
@@ -170,6 +189,70 @@ const useModelManagement = () => {
     return null;
   }, []);
 
+  // 按本地路径注册大模型（绕过 500MB HTTP 上传限制）
+  const registerLocalModel = useCallback(async (payload: {
+    filePath: string;
+    type: 'detection' | 'segment';
+    name?: string;
+    description?: string;
+    modelVariant?: string;
+    skipValidation?: boolean;
+    operator?: string;
+  }) => {
+    const res = await fetch('/api/models/register-local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const json = await parseJsonSafe(res, '本地路径注册失败');
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || '本地路径注册失败');
+    }
+    await fetchAllModels();
+    return json;
+  }, [fetchAllModels]);
+
+  // 编辑模型名称与备注（关联训练记录时后端双向同步）
+  const updateModelMeta = useCallback(async (id: number, payload: { name?: string; description?: string; note?: string }) => {
+    const res = await fetch(`/api/models/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const json = await parseJsonSafe(res, '更新模型信息失败');
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || '更新模型信息失败');
+    }
+    await fetchAllModels();
+    return json;
+  }, [fetchAllModels]);
+
+  // 重新校验模型权重文件
+  const revalidateModel = useCallback(async (id: number) => {
+    const res = await fetch(`/api/models/${id}/validate`, {
+      method: 'POST'
+    });
+    const json = await parseJsonSafe(res, '校验模型失败');
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || '校验模型失败');
+    }
+    await fetchAllModels();
+    return json;
+  }, [fetchAllModels]);
+
+  // 轻量读取权重文件内部的可检测类别列表并落库
+  const inspectModelClasses = useCallback(async (id: number) => {
+    const res = await fetch(`/api/models/${id}/inspect-classes`, {
+      method: 'POST'
+    });
+    const json = await parseJsonSafe(res, '读取权重类别失败');
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || '读取权重类别失败');
+    }
+    await fetchAllModels();
+    return json;
+  }, [fetchAllModels]);
+
   // 初始化加载
   useEffect(() => {
     fetchAllModels();
@@ -186,6 +269,10 @@ const useModelManagement = () => {
     fetchActiveModel,
     addModel,
     uploadModel,
+    registerLocalModel,
+    updateModelMeta,
+    revalidateModel,
+    inspectModelClasses,
     removeModel,
     activateModel,
     deactivateModel
