@@ -7,7 +7,7 @@ import AlgorithmResultCard, { AlgorithmResultDialog } from './AlgorithmResultCar
 const action = 'rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold hover:bg-indigo-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500';
 
 function RunResults({ run, host, onParameters }: {
-  run: RunDetail; host: HTMLElement | null; onParameters: (label: RunPreviewStep['label']) => void;
+  run: RunDetail; host: HTMLElement | null; onParameters?: (label: RunPreviewStep['label']) => void;
 }) {
   const [details, setDetails] = useState<RunPreviewStep | null>(null);
   const steps = useMemo(() => runPreviewSteps(run), [run]);
@@ -21,7 +21,7 @@ function RunResults({ run, host, onParameters }: {
         {steps.map((step, index) => {
           const hasDetails = Boolean(step.imageUrl || step.summary || step.error || step.effective);
           return <li key={step.stage}>
-            <AlgorithmResultCard step={step} index={index} onParameters={() => onParameters(step.label)}
+            <AlgorithmResultCard step={step} index={index} onParameters={onParameters ? () => onParameters(step.label) : undefined}
               onDetails={hasDetails && host ? () => setDetails(step) : undefined} />
           </li>;
         })}
@@ -33,7 +33,7 @@ function RunResults({ run, host, onParameters }: {
 
 export default function AlgorithmResultsPanel({ run, active, error, host, onOpenTrace, onParameters }: {
   run: RunDetail | null; active: boolean; error: string | null; host: HTMLElement | null;
-  onOpenTrace: (id?: string) => void; onParameters: (label: RunPreviewStep['label']) => void;
+  onOpenTrace: (id?: string) => void; onParameters?: (label: RunPreviewStep['label']) => void;
 }) {
   const source = run ? runInputLabel(run) : '';
   const runTone = run && (run.status === 'failed' || run.status === 'interrupted') ? 'text-[var(--danger)]' : '';

@@ -412,6 +412,30 @@ export async function getCaptureMeta(id) {
   };
 }
 
+/** 列出当前可用（未过期且文件存在）的 RGB-D 抓帧，供算子流输入选择。 */
+export function listRecentCaptures(limit = 10) {
+  cleanup();
+  const list = [];
+  for (const [id, item] of captures) {
+    if (!item?.depthPath || !item?.path) continue;
+    try {
+      if (!fs.existsSync(item.path) || !fs.existsSync(item.depthPath)) continue;
+    } catch {
+      continue;
+    }
+    list.push({
+      id,
+      cameraKey: item.cameraKey || '',
+      simulated: Boolean(item.simulated),
+      calibrationId: item.calibrationId ?? null,
+      quality: item.quality || null,
+      sampledAt: item.sampledAt ?? item.createdAt ?? null,
+      createdAt: item.createdAt
+    });
+  }
+  return list.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).slice(0, limit);
+}
+
 /** 取深度 PNG 路径（用于接口下发） */
 export async function getDepthFile(id) {
   const meta = await getCaptureMeta(id);

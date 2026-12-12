@@ -5,7 +5,34 @@ type Choice = 'live' | 'sample' | 'upload';
 type Sample = InputPicture & { sampleId: string; kind: 'sample' };
 type Upload = InputPicture & { assetId: string; expiresAt: number; kind: 'upload' };
 const prefKey = (username?: string) => `ipris.algorithm-input.${username ?? 'local'}`;
+const uploadKey = (username?: string) => `ipris.algorithm-upload.${username ?? 'local'}`;
 const EMPTY_SAMPLES: Sample[] = [];
+
+function readStoredUpload(username?: string): Upload | null {
+  try {
+    const raw = sessionStorage.getItem(uploadKey(username));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Upload>;
+    if (
+      parsed?.kind === 'upload' &&
+      typeof parsed.assetId === 'string' &&
+      typeof parsed.name === 'string' &&
+      typeof parsed.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return parsed as Upload;
+    }
+    sessionStorage.removeItem(uploadKey(username));
+  } catch { /* sessionStorage is optional */ }
+  return null;
+}
+
+function writeStoredUpload(username: string | undefined, value: Upload | null) {
+  try {
+    if (value) sessionStorage.setItem(uploadKey(username), JSON.stringify(value));
+    else sessionStorage.removeItem(uploadKey(username));
+  } catch { /* sessionStorage is optional */ }
+}
 
 export function useAlgorithmInput(enabled: boolean, username?: string) {
   const [choice, setChoice] = useState<Choice>(() => {
@@ -20,7 +47,11 @@ export function useAlgorithmInput(enabled: boolean, username?: string) {
   const [catalogError, setCatalogError] = useState('');
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [sampleId, setSampleId] = useState('');
-  const [upload, setUpload] = useState<Upload | null>(null);
+  const [upload, setUploadState] = useState<Upload | null>(() => readStoredUpload(username));
+  const setUpload = (value: Upload | null) => {
+    setUploadState(value);
+    writeStoredUpload(username, value);
+  };
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [badPreview, setBadPreview] = useState<string | null>(null);
@@ -91,11 +122,18 @@ export function useAlgorithmInput(enabled: boolean, username?: string) {
   const sample = samples.find(item => item.sampleId === sampleId) ?? samples[0];
   const picture = choice === 'sample' ? sample : choice === 'upload' ? upload : null;
   const preview = picture ? `${RUNS_API}/inputs/${picture.kind === 'sample' ? `samples/${encodeURIComponent(picture.sampleId)}` : `uploads/${encodeURIComponent(picture.assetId)}`}` : null;
+  const markPreviewFailed = (failedUrl: string | null) => {
+    setBadPreview(failedUrl);
+    if (choice === 'upload' && upload && failedUrl && failedUrl === preview) {
+      setUpload(null);
+      setUploadError('上次上传的图片已失效（可能因后端重启或超时），请重新选择文件。');
+    }
+  };
   const offlineInput: AlgorithmInput | undefined = catalog && picture && preview !== badPreview
     ? picture.kind === 'sample' ? { kind: 'sample', sampleId: picture.sampleId } : { kind: 'upload', assetId: picture.assetId }
     : undefined;
   return { choice, selectChoice, channel, setChannel, samples, sample, setSampleId, picture, preview, offlineInput,
     ready: catalog !== null, catalogError, retryCatalog: () => { setCatalog(null); setBadPreview(null); setCatalogAttempt(value => value + 1); },
-    previewFailed: preview !== null && preview === badPreview, markPreviewFailed: setBadPreview,
+    previewFailed: preview !== null && preview === badPreview, markPreviewFailed,
     upload, onUpload, uploadLoading, uploadError, clearUpload: () => { setUpload(null); setUploadError(''); } };
 }

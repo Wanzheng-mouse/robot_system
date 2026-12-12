@@ -34,17 +34,25 @@ export default function AlgorithmInputPicker({ state, cameras, locked }: {
         </select>
       </>}
       {state.choice === 'upload' && <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <label className="sr-only" htmlFor="algorithm-image-upload">选择本地测试图片</label>
-        <Upload size={15} aria-hidden="true" />
-        <input id="algorithm-image-upload" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-          className="min-w-0 max-w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1.5 file:text-indigo-700"
-          disabled={locked || !state.ready} onChange={e => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = '';
-            if (file) void state.onUpload(file);
-          }} />
+        <label
+          htmlFor="algorithm-image-upload"
+          className={`inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition-colors ${
+            locked || !state.ready ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-indigo-100'
+          }`}
+        >
+          <Upload size={14} aria-hidden="true" />
+          <span>{state.upload ? '更换图片' : '选择本地图片'}</span>
+          <input id="algorithm-image-upload" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+            aria-label="选择本地测试图片"
+            className="sr-only"
+            disabled={locked || !state.ready} onChange={e => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (file) void state.onUpload(file);
+            }} />
+        </label>
         {state.upload && <button type="button" className="rounded px-2 py-1 text-xs underline" disabled={locked} onClick={state.clearUpload}>移除图片</button>}
-        {!state.upload && !state.uploadLoading && <span className="text-xs text-[var(--text-muted)]">JPEG / PNG，最多 10 MiB</span>}
+        {!state.upload && !state.uploadLoading && <span className="text-xs text-amber-700 dark:text-amber-300">请选择 JPEG / PNG 图片（最多 10 MiB）后启动测试</span>}
       </div>}
       {state.preview && state.picture && !state.previewFailed && <figure className="flex min-w-0 max-w-full items-center gap-2">
         <img src={state.preview} onError={() => state.markPreviewFailed(state.preview)} className="h-11 w-16 shrink-0 rounded-md border border-[var(--border)] bg-slate-900 object-contain" alt="离线算法输入预览" />

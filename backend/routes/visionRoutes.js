@@ -3,7 +3,7 @@ import * as captureService from '../services/captureService.js';
 import * as visionTransformService from '../services/visionTransformService.js';
 import * as graspService from '../services/graspService.js';
 import * as poseService from '../services/poseService.js';
-import { solveIK, planJointPath, replayTrajectory, consumeTrajectory, trajectoryFresh } from '../services/planningService.js';
+import { solveIK, planJointPath, replayTrajectory, consumeTrajectory, trajectoryFresh, resolveScene } from '../services/planningService.js';
 import { alignViews, matchViews, refineViews } from '../services/multiViewService.js';
 import { tracedStep } from './algorithmRunRoutes.js';
 import { registerStageHandler } from '../services/stageRegistry.js';
@@ -230,10 +230,15 @@ const ikHandler = async (req, _res, send) => {
   if (!candidate?.positionBaseMm) {
     return send(400, { success: false, code: 'IK_NO_TARGET', errorCode: 'IK_NO_TARGET', message: '缺少抓取候选位姿' });
   }
+  const rawParams = req.body?.params ?? {};
+  const maxIterations = Number.isFinite(Number(rawParams.maxit)) ? Number(rawParams.maxit) : 320;
+  const positionTolMm = Number.isFinite(Number(rawParams.eps)) ? Number(rawParams.eps) : 1.0;
+  const seed = typeof rawParams.seed === 'string' || Array.isArray(rawParams.seed) ? rawParams.seed : undefined;
   const result = await solveIK({
     positionBaseMm: candidate.positionBaseMm,
     orientationDeg: candidate.orientationDeg || { rx: 180, ry: 0, rz: 0 }
-  });
+  }, { seed, maxIterations, positionTolMm });
+  req.algorithmEffective = { maxit: result.maxIterations ?? maxIterations, eps: result.positionTolMm ?? positionTolMm, seed: typeof seed === 'string' ? seed : 'home' };
   if (!result.success) {
     return send(400, { success: false, code: result.reason || 'IK_NOT_CONVERGED', errorCode: result.reason || 'IK_NOT_CONVERGED', message: '逆解未收敛' });
   }
@@ -257,7 +262,11 @@ const pathPlanHandler = async (req, _res, send) => {
   if (!Array.isArray(input?.joints)) {
     return send(400, { success: false, code: 'PATH_NO_JOINT_SOLUTION', errorCode: 'PATH_NO_JOINT_SOLUTION', message: '缺少关节解' });
   }
-  const scene = req.body?.scene;
+  const scene = resolveScene(req.body?.scene);
+  const rawParams = req.body?.params ?? {};
+  const samples = Number.isFinite(Number(rawParams.samples)) ? Math.max(8, Math.min(96, Math.round(Number(rawParams.samples)))) : undefined;
+  const targetToleranceMm = Number.isFinite(Number(rawParams.ptol)) ? Math.max(0.5, Math.min(10, Number(rawParams.ptol))) : 2.0;
+  const orientationToleranceDeg = Number.isFinite(Number(rawParams.otol)) ? Math.max(0.5, Math.min(10, Number(rawParams.otol))) : 2.0;
   // 独立「当前目标」：来自上游逆解绑定的抓取目标（位置+旋转矩阵+版本指纹）。
   // 新轨迹与旧轨迹的失效判定都必须基于该独立目标，绝不可用「轨迹自身字段」冒充当前目标。
   const independentTarget = input?.target ?? null;
@@ -267,7 +276,13 @@ const pathPlanHandler = async (req, _res, send) => {
     && Array.isArray(independentTarget?.rotationMatrix)
     && typeof independentTarget?.version === 'string' && independentTarget.version.length > 0;
   const targetVersion = independentTarget?.version ?? null;
-  const result = await planJointPath(undefined, input.joints, { scene, targetVersion });
+  const result = await planJointPath(undefined, input.joints, { scene, samples, targetVersion });
+  req.algorithmEffective = {
+    scene: scene?.id ?? '未指定',
+    samples: samples ?? 24,
+    ptol: targetToleranceMm,
+    otol: orientationToleranceDeg
+  };
   if (!result.success) {
     return send(400, {
       success: false, code: result.reason, errorCode: result.reason,
@@ -283,7 +298,7 @@ const pathPlanHandler = async (req, _res, send) => {
   let trajectoryConsumable = false;
   let trajectoryConsumeReason = null;
   if (hasIndependentTarget) {
-    const consumed = await consumeTrajectory(result.trajectory, scene, independentTarget);
+    const consumed = await consumeTrajectory(result.trajectory, scene, independentTarget, { targetToleranceMm, orientationToleranceDeg });
     trajectoryConsumable = consumed.usable;
     trajectoryConsumeReason = consumed.reason ?? null;
     if (!trajectoryConsumable) {
@@ -303,7 +318,7 @@ const pathPlanHandler = async (req, _res, send) => {
   let oldTrajectoryReason = null;
   if (req.body?.params?.oldTrajectory) {
     if (hasIndependentTarget) {
-      const consumed = await consumeTrajectory(req.body.params.oldTrajectory, scene, independentTarget);
+      const consumed = await consumeTrajectory(req.body.params.oldTrajectory, scene, independentTarget, { targetToleranceMm, orientationToleranceDeg });
       oldTrajectoryRejected = consumed.usable !== true;
       oldTrajectoryReason = consumed.reason ?? null;
     } else {

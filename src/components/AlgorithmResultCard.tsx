@@ -24,7 +24,7 @@ function ResultImage({ src, label, expanded = false }: { src: string; label: str
 }
 
 export default function AlgorithmResultCard({ step, index, onParameters, onDetails }: {
-  step: RunPreviewStep; index: number; onParameters: () => void; onDetails?: () => void;
+  step: RunPreviewStep; index: number; onParameters?: () => void; onDetails?: () => void;
 }) {
   const metrics = previewMetrics(step);
   return <article aria-label={`${step.label}结果`} className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]">
@@ -46,10 +46,10 @@ export default function AlgorithmResultCard({ step, index, onParameters, onDetai
         {step.status === 'not_started' ? '本步骤尚未执行。' : step.status === 'running' ? '结果将在步骤结束后显示。' : '本步骤未保存结果图。'}
       </p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button className={button} type="button" aria-label={`配置${step.label}参数`} aria-haspopup="dialog"
+        {onParameters && <button className={button} type="button" aria-label={`配置${step.label}参数`} aria-haspopup="dialog"
           onClick={event => { event.currentTarget.focus({ preventScroll: true }); onParameters(); }}>
           <Settings2 size={14} aria-hidden="true" />参数
-        </button>
+        </button>}
         {onDetails && <button className={button} type="button" aria-label={`查看${step.label}${step.error ? '错误详情' : '详情'}`} aria-haspopup="dialog"
           onClick={event => { event.currentTarget.focus({ preventScroll: true }); onDetails(); }}>
           <Info size={14} aria-hidden="true" />{step.error ? '查看错误' : '查看详情'}

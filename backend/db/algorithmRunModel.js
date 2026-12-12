@@ -293,6 +293,40 @@ export function createAlgorithmRunModel(db, now = Date.now) {
       } else throw new RunError(400, '执行状态无效');
       return { id, status };
     }),
+    // 仅允许算子流编辑器的 flow-test 隔离会话做链式接力单步测试/重测，绝不影响正式运行记录。
+    prepareFlowTestStep: (id, owner, stage, { parametersPatch, captureId, model } = {}) => transaction(async () => {
+      const row = await owned(id, owner);
+      if (row.source !== 'flow-test') throw new RunError(409, '仅允许在算子测试会话中接力执行单步测试');
+      if (await get("SELECT id FROM algorithm_run_steps WHERE run_id = ? AND status = 'running'", [id])) {
+        throw new RunError(409, '当前测试会话仍有步骤在运行');
+      }
+      const plan = JSON.parse(row.plan_json || '[]');
+      let index = plan.indexOf(stage);
+      if (index < 0) {
+        plan.push(stage);
+        index = plan.length - 1;
+      }
+      const stagesToReset = plan.slice(index);
+      if (stagesToReset.length) {
+        const placeholders = stagesToReset.map(() => '?').join(',');
+        await run(`DELETE FROM algorithm_run_evidence WHERE step_id IN (
+          SELECT id FROM algorithm_run_steps WHERE run_id = ? AND stage IN (${placeholders})
+        )`, [id, ...stagesToReset]);
+        await run(`DELETE FROM algorithm_run_steps WHERE run_id = ? AND stage IN (${placeholders})`, [id, ...stagesToReset]);
+      }
+      const existingParams = JSON.parse(row.parameters || '{}');
+      const mergedSteps = { ...(existingParams.steps ?? {}), ...(parametersPatch?.steps ?? {}) };
+      const { steps: _ignored, ...restPatch } = parametersPatch ?? {};
+      const nextParams = { ...existingParams, ...restPatch, steps: mergedSteps };
+      const nextCaptureId = captureId !== undefined ? captureId : row.capture_id;
+      const nextModel = model ?? row.model;
+      await run(`UPDATE algorithm_runs
+        SET status = 'running', ended_at = NULL, reason = NULL, blocked_stage = NULL,
+            plan_json = ?, parameters = ?, capture_id = ?, model = ?, updated_at = ?
+        WHERE id = ?`,
+      [JSON.stringify(plan), JSON.stringify(nextParams), nextCaptureId ?? null, nextModel, now(), id]);
+      return { id, plan };
+    }),
     list: ({ from, to, status, mode, cursor, before, limit }) => locked(async () => {
       const [start, end] = beijingDateRange(from, to);
       const where = ['rule_version = ?', "source <> 'flow-test'"], args = [TRACE_RULE_VERSION];

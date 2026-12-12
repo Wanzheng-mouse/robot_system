@@ -26,7 +26,7 @@ export const OPERATOR_CATALOG = Object.freeze([
     },
     impls: [
       impl('yolo', 'YOLO 检测', [
-        select('model', '模型', ['yolo26', 'XNet'], 'yolo26', 'models'),
+        select('model', '模型', ['yolo26', 'OARS-net'], 'yolo26', 'models'),
         range('conf', '置信度 conf', 0, 1, 0.05, 0.25),
         range('iou', 'NMS IoU', 0, 1, 0.05, 0.45),
         num('max_det', '最大目标数 max_det', 1, 300, 1, 300),
@@ -114,9 +114,9 @@ export const OPERATOR_CATALOG = Object.freeze([
     },
     impls: [
       impl('jac', 'Jacobian 迭代', [
-        num('maxit', '最大迭代', 20, 500, 10, 200),
-        range('eps', '收敛残差 mm', 0.01, 1, 0.01, 0.1),
-        select('seed', '初始值', ['当前关节', '上一解', '默认姿态'], '当前关节')
+        num('maxit', '最大迭代', 20, 500, 10, 320),
+        range('eps', '位置容差 mm', 0.05, 5, 0.05, 1.0),
+        select('seed', '初始姿态', ['home', 'low_elbow', 'high_elbow'], 'home')
       ])
     ]
   },
@@ -131,8 +131,7 @@ export const OPERATOR_CATALOG = Object.freeze([
         num('samples', '采样数 samples', 8, 96, 4, 24),
         range('ptol', '位置容差 mm', 0.5, 10, 0.5, 2),
         range('otol', '姿态容差 °', 0.5, 10, 0.5, 2),
-        toggle('coll', '碰撞检查', true),
-        select('scene', '场景版本', ['scene_v3', 'scene_v2'], 'scene_v3', 'scenes')
+        select('scene', '规划场景', ['empty_workspace', 'single_obstacle', 'side_barrier'], 'empty_workspace', 'scenes')
       ])
     ]
   },

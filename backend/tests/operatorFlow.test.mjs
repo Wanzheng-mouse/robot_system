@@ -6,6 +6,7 @@ import { compileGraph, validateParams, FLOW_ERRORS } from '../services/flowCompi
 import {
   OPERATOR_CATALOG, catalogStageIds, knownStages, getOperator, defaultParams, catalogSnapshot
 } from '../services/operatorCatalog.js';
+import { listPresetScenes, resolveScene, solveIK, planJointPath } from '../services/planningService.js';
 
 const edge = (id, from, fromHandle, to, toHandle, type = 'flow') => ({
   edgeId: id, type, from: { nodeId: from, handle: fromHandle }, to: { nodeId: to, handle: toHandle }
@@ -154,4 +155,30 @@ test('编译：六节点完整感知到路径规划链路产出有序配方与 j
   assert.deepEqual(recipe.steps.map(step => step.stage), ['detect', 'select', 'segment', 'grasp_plan', 'ik', 'path_plan']);
   assert.deepEqual(recipe.steps[4].joins, ['s4']);
   assert.deepEqual(recipe.steps[5].joins, ['s5']);
+});
+
+test('M1：目录 path_plan 预设场景与 planningService 真实几何一致且可规划', async () => {
+  const pathOp = getOperator('path_plan');
+  const sceneParam = pathOp.impls[0].params.find(p => p.key === 'scene');
+  const presetIds = listPresetScenes().map(s => s.id);
+  assert.deepEqual(sceneParam.options, presetIds);
+  assert.equal(pathOp.impls[0].params.some(p => p.key === 'coll'), false);
+  const scene = resolveScene('empty_workspace');
+  assert.equal(scene.id, 'empty_workspace');
+  assert.ok(Array.isArray(scene.boxes));
+  const planned = await planJointPath([0, 0, 0, 0, 0, 0], [0.2, -0.2, 0.3, 0, 0.2, 0], { scene, samples: 12 });
+  assert.equal(planned.success, true);
+  assert.equal(planned.trajectory.sceneId, 'empty_workspace');
+  assert.ok(planned.trajectory.waypoints.length >= 2);
+});
+
+test('M1：IK 参数 maxIterations / positionTolMm / seed 真实透传到 Python 求解器', async () => {
+  const res = await solveIK(
+    { positionBaseMm: [320, 0, 260], orientationDeg: { rx: 180, ry: 0, rz: 0 } },
+    { seed: 'low_elbow', maxIterations: 180, positionTolMm: 1.5 }
+  );
+  assert.equal(res.success, true);
+  assert.equal(res.maxIterations, 180);
+  assert.equal(res.positionTolMm, 1.5);
+  assert.equal(res.joints.length, 6);
 });

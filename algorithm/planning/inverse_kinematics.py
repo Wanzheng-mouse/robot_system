@@ -28,7 +28,10 @@ def jacobian(joints, target):
     return J
 
 
-def solve(target, seed=None):
+def solve(target, seed=None, max_iterations=320, position_tol_mm=1.0):
+    max_iter = max(20, min(500, int(max_iterations))) if max_iterations is not None else 320
+    pos_tol = max(0.05, min(5.0, float(position_tol_mm))) if position_tol_mm is not None else 1.0
+    early_pos_tol = min(0.5, pos_tol * 0.5)
     target_T = target_matrix(target)
     seeds = [seed or ROBOT_MODEL["homeJoints"], ROBOT_MODEL["homeJoints"],
              [0, -0.4, 0.8, 0, 1.0, 0], [0, 0.4, -0.8, 0, 1.0, 0],
@@ -40,10 +43,10 @@ def solve(target, seed=None):
         joints = np.array([np.clip(value, rad(j["min"]), rad(j["max"]))
                            for value, j in zip(initial, ROBOT_MODEL["joints"])], dtype=float)
         iterations = 0
-        for iterations in range(320):
+        for iterations in range(max_iter):
             current = forward_kinematics(joints)
             error = pose_error(current["T"], target_T)
-            if np.linalg.norm(error[:3]) < 0.5 and np.linalg.norm(error[3:]) < 0.002:
+            if np.linalg.norm(error[:3]) < early_pos_tol and np.linalg.norm(error[3:]) < 0.002:
                 break
             J = jacobian(joints, target_T)
             JJt = J @ J.T + np.eye(6) * 0.01
@@ -60,13 +63,15 @@ def solve(target, seed=None):
         singular_values = np.linalg.svd(jacobian(joints, target_T), compute_uv=False)
         min_singular = float(np.min(singular_values))
         candidate = {
-            "success": bool(np.linalg.norm(error[:3]) < 1.0 and np.linalg.norm(error[3:]) < 0.005
+            "success": bool(np.linalg.norm(error[:3]) < pos_tol and np.linalg.norm(error[3:]) < 0.005
                             and min_singular >= 1e-3),
             "minSingularValue": min_singular,
             "joints": joints.tolist(),
             "positionErrorMm": float(np.linalg.norm(error[:3])),
             "orientationErrorRad": float(np.linalg.norm(error[3:])),
             "iterations": iterations + 1,
+            "maxIterations": max_iter,
+            "positionTolMm": pos_tol,
             "modelId": ROBOT_MODEL["id"],
             "quaternion": rotation_to_quaternion(np.asarray(current["T"], dtype=float)[:3, :3]),
             "reason": None,
@@ -81,7 +86,12 @@ def solve(target, seed=None):
 
 def main():
     payload = json.load(sys.stdin)
-    result = solve(payload["target"], payload.get("seed"))
+    result = solve(
+        payload["target"],
+        payload.get("seed"),
+        max_iterations=payload.get("maxIterations", 320),
+        position_tol_mm=payload.get("positionTolMm", 1.0),
+    )
     print(json.dumps({"success": True, "result": result}, ensure_ascii=False))
 
 

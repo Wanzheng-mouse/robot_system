@@ -109,3 +109,67 @@ test('执行引擎：joins 前置未就绪时按 fail-closed 失败阻断', asyn
   assert.equal(result.status, 'failed');
   assert.match(result.reason, /前置汇聚依赖未就绪/);
 });
+
+test('发布管理：仅有效算子流可发布，新版发布自动取代旧版，归档自动下线', async t => {
+  const db = new sqlite3.Database(':memory:');
+  t.after(() => new Promise((resolve, reject) => db.close(error => error ? reject(error) : resolve())));
+  const model = createOperatorFlowModel(db, () => 1_800_000_000_000);
+  const compiled = compileGraph(chainGraph());
+  const invalid = await model.save('u1', {
+    name: '无效流', graph: { nodes: [], edges: [] }, recipe: null, report: { valid: false, errors: [], warnings: [] }, recipeValid: false
+  });
+  await assert.rejects(() => model.publish(invalid.id, 'u1'), /尚未通过编译校验/);
+
+  const v1 = await model.save('u1', {
+    name: '混装产线 A', graph: chainGraph(), recipe: compiled.recipe, report: compiled.report, recipeValid: true
+  });
+  const pub1 = await model.publish(v1.id, 'u1');
+  assert.equal(pub1.published, true);
+  assert.equal((await model.listPublished()).length, 1);
+
+  const v2 = await model.save('u1', {
+    name: '混装产线 A', graph: chainGraph(), recipe: compiled.recipe, report: compiled.report, recipeValid: true
+  });
+  const pub2 = await model.publish(v2.id, 'u1');
+  assert.equal(pub2.published, true);
+  assert.equal((await model.get(v1.id)).published, false);
+  assert.deepEqual((await model.listPublished()).map(item => item.id), [v2.id]);
+
+  await model.archive(v2.id, 'u1');
+  assert.equal((await model.listPublished()).length, 0);
+});
+
+test('链式单算子测试：prepareFlowTestStep 仅限 flow-test，支持接力续测与重测清理下游', async t => {
+  const db = new sqlite3.Database(':memory:');
+  t.after(() => new Promise((resolve, reject) => db.close(error => error ? reject(error) : resolve())));
+  const repo = createAlgorithmRunModel(db, () => 1_800_000_000_000);
+
+  const prodRun = await repo.start('u1', 'u1', {
+    requestId: randomUUID(), mode: '算子流', model: 'yolo26', source: 'monitor',
+    parameters: { steps: {} }, executionMode: 'validation', orchestrated: true,
+    flowId: 'fl-1', flowVersion: 1, planStages: ['detect', 'select']
+  });
+  await assert.rejects(() => repo.prepareFlowTestStep(prodRun.id, 'u1', 'select', {}), /仅允许在算子测试会话中接力执行/);
+
+  const testRun = await repo.start('u1', 'u1', {
+    requestId: randomUUID(), mode: '算子流', model: 'yolo26', source: 'flow-test',
+    parameters: { steps: { 目标检测: { conf: 0.25 } } }, executionMode: 'validation', orchestrated: false,
+    flowId: 'fl-1', flowVersion: 1, planStages: ['detect', 'select', 'segment']
+  });
+  const s1 = await repo.beginStep(testRun.id, 'u1', 'detect', randomUUID());
+  await repo.finishStep(testRun.id, s1.stepId, { ok: true, output: [{ coords: [1, 1, 10, 10], confidence: 0.9 }] });
+  const s2 = await repo.beginStep(testRun.id, 'u1', 'select', randomUUID());
+  await repo.finishStep(testRun.id, s2.stepId, { ok: true, output: { coords: [1, 1, 10, 10] } });
+
+  // 重测 select：清理已有 select（及下游）并合并新参数，保留 detect 产出
+  await repo.prepareFlowTestStep(testRun.id, 'u1', 'select', {
+    parametersPatch: { steps: { 目标选择: { strategy: 'largest' } } }
+  });
+  const afterReset = await repo.detail(testRun.id);
+  assert.deepEqual(afterReset.steps.map(s => s.stage), ['detect']);
+  assert.equal(afterReset.parameters.steps['目标选择'].strategy, 'largest');
+  assert.equal(afterReset.parameters.steps['目标检测'].conf, 0.25);
+
+  const s2Retry = await repo.beginStep(testRun.id, 'u1', 'select', randomUUID());
+  assert.equal(s2Retry.input.length, 1);
+});

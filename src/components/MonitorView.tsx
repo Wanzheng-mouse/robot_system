@@ -17,7 +17,6 @@ import {
   Gamepad2,
   Settings2,
   AlertCircle,
-  ArrowLeft,
   MousePointerClick,
   X,
   Hand,
@@ -29,23 +28,28 @@ import {
   LayoutDashboard,
   Camera,
   ListChecks,
-  Wifi
+  Wifi,
+  RefreshCw,
+  SlidersHorizontal,
+  ExternalLink,
+  GitBranch,
+  Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Task, RoleType, SystemMode } from '../types';
-import { useMonitorLogic, TaskMode, DetectionModel, SelectionMode, SegmentMethod, CameraPayload } from '../hooks/useMonitorLogic';
+import { useMonitorLogic, DetectionModel, SelectionMode, SegmentMethod, CameraPayload } from '../hooks/useMonitorLogic';
 import AlgorithmResultsPanel from './AlgorithmResultsPanel';
 import { useAlgorithmParams } from '../hooks/useAlgorithmParams';
-import type { AlgorithmInput, CameraChannel } from '../hooks/algorithmRuns';
+import { STAGE_LABELS, type AlgorithmInput, type CameraChannel, type RunStage } from '../hooks/algorithmRuns';
+import { fetchPublishedFlows, triggerSimCapture, type FlowDetail } from '../hooks/operatorFlow';
 import { shortPreview } from '../hooks/algorithmRunPreview';
 import { useAlgorithmInput } from '../hooks/useAlgorithmInput';
 import AlgorithmInputPicker from './AlgorithmInputPicker';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import AlgorithmParamModal from './AlgorithmParamModal';
-import { ALGORITHM_SCHEMAS, type ModuleParams } from '../../config/algorithmParams';
 import CameraStream from './CameraStream';
 import CameraPickerDialog, { matchesCamera, type CameraDevice } from './CameraPickerDialog';
 import RobotModel3D from './RobotModel3D';
+import ActiveModelsBar from './ActiveModelsBar';
 
 interface MonitorViewProps {
   currentTask: Task | null;
@@ -69,7 +73,9 @@ interface MonitorViewProps {
   robotConnected: boolean | null;
   robotEstop?: boolean;
   onOpenCalibration?: () => void;
+  onOpenModelManagement?: () => void;
   onOpenTrace: (id?: string) => void;
+  onOpenFlow?: (flowId?: string) => void;
   onExecutionBusy: (busy: boolean) => void;
 }
 
@@ -91,21 +97,6 @@ const latestAttemptSteps = (steps: any[] = []) => {
   const latest = Math.max(...steps.map((step) => Number(step.attempt) || 1));
   return steps.filter((step) => (Number(step.attempt) || 1) === latest);
 };
-
-const targetDetectionModels = [
-  { id: 'yolo26' as DetectionModel, name: 'yolo26', desc: '轻量级实时检测模型' },
-  { id: 'XNet' as DetectionModel, name: 'XNet', desc: '高精度检测模型' }
-];
-
-const selectionModeOptions = [
-  { id: 'auto' as SelectionMode, name: '全自动选择', desc: '算法自动选择最优目标（灰度重心离群原则）', icon: Bot },
-  { id: 'manual' as SelectionMode, name: '手动选择', desc: '检测完成后，由用户点击选择目标', icon: MousePointerClick }
-];
-
-const segmentMethodOptions = [
-  { id: 'SAM' as SegmentMethod, name: 'SAM', desc: 'Segment Anything Model，高精度语义分割' },
-  { id: 'GrabCut' as SegmentMethod, name: 'GrabCut', desc: 'OpenCV 传统分割算法，速度快' }
-];
 
 interface StoredCameraSelection {
   index: number;
@@ -147,40 +138,30 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   robotConnected,
   robotEstop = false,
   onOpenCalibration,
+  onOpenModelManagement,
   onOpenTrace,
+  onOpenFlow,
   onExecutionBusy
 }) => {
-  // 算法节点参数（localStorage 持久化）
-  const { getParams, updateParams, resetParams, getExecutionParams } = useAlgorithmParams();
+  // 任务执行兼容旧参数快照；算法监控统一消费算子流编排发布版本，不再本地二次编辑参数
+  const { getParams, getExecutionParams } = useAlgorithmParams();
 
   const {
-    taskMode,
     isProcessing,
     joints,
-    subModes,
     capabilityError,
     graspCaptureId,
     graspCapture,
     graspCaptureError,
     graspMaskArtifactId,
-    graspSecondCaptureId,
-    graspSecondCapture,
-    graspSecondCaptureError,
     setGraspCaptureId,
     setGraspMaskArtifactId,
-    setGraspSecondCaptureId,
     loadGraspCapture,
-    loadGraspSecondCapture,
     visibleRun,
     traceReadError,
-    handleModeChange,
     handleStartSystem,
+    startPublishedFlowRun,
     selectedDetectionModel,
-    setSelectedDetectionModel,
-    selectionMode,
-    setSelectionMode,
-    selectedSegmentMethod,
-    setSelectedSegmentMethod,
     manualDetections,
     manualDetectImage,
     isWaitingManualSelect,
@@ -201,14 +182,14 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   }, [isProcessing, isWaitingManualSelect, taskExecutionMode, onExecutionBusy]);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const showAlgorithmDrawer = isDrawerOpen && userRole !== 'operator';
+  const showAlgorithmDrawer = isDrawerOpen;
   const closeAlgorithmDrawer = () => setIsDrawerOpen(false);
   const algorithmDrawerRef = useDialogFocus<HTMLElement>(showAlgorithmDrawer, closeAlgorithmDrawer, false);
-  const [paramModuleId, setParamModuleId] = useState<TaskMode | null>(null);
-  const [isModelSelectorOpen, setIsModelSelectorOpen] = useState(false);
-  const [isSelectionModeOpen, setIsSelectionModeOpen] = useState(false);
-  const [isSegmentMethodOpen, setIsSegmentMethodOpen] = useState(false);
-  const [selectionModeSource, setSelectionModeSource] = useState<string>('');
+  const [publishedFlows, setPublishedFlows] = useState<FlowDetail[]>([]);
+  const [publishedLoading, setPublishedLoading] = useState(false);
+  const [publishedError, setPublishedError] = useState<string | null>(null);
+  const [selectedFlowId, setSelectedFlowId] = useState<string>('');
+  const [simCapturing, setSimCapturing] = useState(false);
   const [hoveredDetection, setHoveredDetection] = useState<number | null>(null);
   const [showDebugPanel, setShowDebugPanel] = useState(false);
   const [debugInfo, setDebugInfo] = useState<{
@@ -216,6 +197,38 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     receivedData: any;
     timestamp: string;
   } | null>(null);
+
+  const loadPublishedFlows = useCallback(async () => {
+    setPublishedLoading(true);
+    setPublishedError(null);
+    try {
+      const list = await fetchPublishedFlows();
+      setPublishedFlows(list);
+      setSelectedFlowId(prev => (prev && list.some(item => item.id === prev) ? prev : (list[0]?.id ?? '')));
+    } catch (err) {
+      setPublishedError(err instanceof Error ? err.message : '读取已发布算子流失败');
+    } finally {
+      setPublishedLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeMonitorSub === 'algorithm') {
+      void loadPublishedFlows();
+    }
+  }, [activeMonitorSub, loadPublishedFlows]);
+
+  const handleSimCaptureInMonitor = async () => {
+    setSimCapturing(true);
+    try {
+      const cap = await triggerSimCapture();
+      await loadGraspCapture(cap.id);
+    } catch (err) {
+      console.error('仿真抓帧失败:', err);
+    } finally {
+      setSimCapturing(false);
+    }
+  };
 
   // 相机自动检测相关状态
   const [availableCameras, setAvailableCameras] = useState<CameraDevice[]>([]);
@@ -371,9 +384,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   useEffect(() => {
     if (!isDrawerOpen) return;
     setCameraPicker(null);
-    setIsModelSelectorOpen(false);
-    setIsSelectionModeOpen(false);
-    setIsSegmentMethodOpen(false);
   }, [isDrawerOpen]);
 
   const findCamera = useCallback((index: number, type: 'webcam' | 'realsense', serial?: string) =>
@@ -683,61 +693,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
   const currentRole = roleInfo[userRole];
 
-  const displayModeName = (mode: TaskMode) => mode === '抓取点选择' ? '抓取规划' : mode;
-
-  const handleSubModeClick = (modeId: string) => {
-    const selected = subModes.find(mode => mode.id === modeId);
-    if (selected && !selected.available) return;
-    handleModeChange(modeId as TaskMode);
-    if (modeId === '目标检测') {
-      setIsModelSelectorOpen(true);
-    }
-    if (modeId === '目标选择') {
-      setSelectionModeSource('目标选择');
-      setIsSelectionModeOpen(true);
-    }
-    if (modeId === '目标分割') {
-      // 目标分割流程：直接弹出分割方法选择，关闭其他面板
-      setIsSelectionModeOpen(false);
-      setIsSegmentMethodOpen(true);
-    }
-  };
-
-  // 统一处理选择模式选择：根据来源决定后续行为
-  const handleSelectionModeSelectUnified = (modeId: SelectionMode) => {
-    setSelectionMode(modeId);
-    updateParams('目标选择', { mode: modeId });
-    setIsSelectionModeOpen(false);
-    // 如果是从目标分割进入的，选完后弹出分割方法选择
-    if (selectionModeSource === '目标分割') {
-      setIsSegmentMethodOpen(true);
-    }
-  };
-
-  const handleSelectionModeQuit = () => {
-    setIsSelectionModeOpen(false);
-  };
-
-  const isSegmentMethod = (value: string): value is SegmentMethod => {
-    return ['SAM', 'GrabCut'].includes(value);
-  };
-
-  const handleSegmentMethodSelect = (methodId: string) => {
-    if (isSegmentMethod(methodId)) {
-      setSelectedSegmentMethod(methodId);
-      updateParams('目标分割', { method: methodId });
-    } else {
-      console.warn(`非法的分割方法：${methodId}，默认使用SAM`);
-      setSelectedSegmentMethod('SAM');
-      updateParams('目标分割', { method: 'SAM' });
-    }
-    setIsSegmentMethodOpen(false);
-  };
-
-  const handleSegmentMethodQuit = () => {
-    setIsSegmentMethodOpen(false);
-  };
-
   // 计算 object-contain 的实际渲染区域
   useEffect(() => {
     if (!isWaitingManualSelect || !imageContainerRef.current || !imageRef.current) return;
@@ -860,94 +815,20 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     }
   }, [manualDetections, handleManualSelect, getDetectionBBox, imageToDisplay]);
 
-  const isDetectionModel = (value: string): value is DetectionModel => {
-    return ['yolo26', 'XNet'].includes(value);
-  };
-
-  const handleModelSelect = (modelId: string) => {
-    if (isDetectionModel(modelId)) {
-      setSelectedDetectionModel(modelId);
-      updateParams('目标检测', { model: modelId });
-    } else {
-      console.warn(`非法的检测模型：${modelId}，默认使用yolo26`);
-      setSelectedDetectionModel('yolo26');
-      updateParams('目标检测', { model: 'yolo26' });
-    }
-    setIsModelSelectorOpen(false);
-  };
-
-  const handleModelSelectorQuit = () => {
-    setIsModelSelectorOpen(false);
-  };
-
-  const currentModeCapability = subModes.find(mode => mode.id === taskMode);
-  const currentModeImplemented = currentModeCapability
-    ? currentModeCapability.available
-    : ALGORITHM_SCHEMAS[taskMode]?.implemented !== false;
-  const currentModeUnavailableReason = currentModeCapability?.unavailableReason
-    ?? (!currentModeImplemented ? '该节点尚未接入算法接口' : null);
-
-  const captureCanRun = (taskMode === '抓取点选择' || taskMode === '单视角计划验证' || taskMode === '多视角计划验证')
-    && Boolean(graspCapture)
-    && (taskMode !== '多视角计划验证' || Boolean(graspSecondCapture));
-  const canRunInput = Boolean(manualInput) || captureCanRun;
+  const selectedFlow = publishedFlows.find(flow => flow.id === selectedFlowId) ?? null;
+  const selectedFlowSteps = selectedFlow?.recipe?.steps ?? [];
+  const selectedFlowNeedsCapture = selectedFlowSteps.some(step => step.stage === 'grasp_plan' || step.stage === 'pose');
+  const activeCaptureId = graspCapture?.id || graspCaptureId.trim();
+  const canRunInput = Boolean(selectedFlow) && (selectedFlowNeedsCapture ? Boolean(activeCaptureId) : Boolean(manualInput));
 
   const handleRunSystem = () => {
-    if (!currentModeImplemented || !canRunInput || inputLocked) return;
-    const params: Record<string, any> = getExecutionParams();
-    if (taskMode === '单视角计划验证') {
-      params['路径规划'] = {
-        ...(params['路径规划'] || {}),
-        scene: {
-          id: 'sim-cell-v1', version: '1',
-          boxes: [{ id: 'fixture', min: [900, 900, 0], max: [950, 950, 50] }]
-        }
-      };
-    } else if (taskMode === '多视角计划验证') {
-      params['视角对齐'] = {
-        ...(params['视角对齐'] || {}),
-        secondCaptureId: graspSecondCapture?.id
-      };
-      params['路径规划'] = {
-        ...(params['路径规划'] || {}),
-        scene: {
-          id: 'sim-cell-v1', version: '1',
-          boxes: [{ id: 'fixture', min: [900, 900, 0], max: [950, 950, 50] }]
-        }
-      };
-    }
-    handleStartSystem(selectedDetectionModel, {
-      input: manualInput,
-      captureId: graspCapture?.id,
-      maskArtifactId: graspMaskArtifactId.trim() || undefined,
-      params
+    if (!selectedFlow || !canRunInput || inputLocked) return;
+    void startPublishedFlowRun(selectedFlow.id, {
+      flowName: `${selectedFlow.name} v${selectedFlow.version}`,
+      input: selectedFlowNeedsCapture ? undefined : manualInput,
+      captureId: selectedFlowNeedsCapture ? activeCaptureId : undefined,
+      maskArtifactId: selectedFlowNeedsCapture ? (graspMaskArtifactId.trim() || undefined) : undefined
     });
-  };
-
-  /** 参数窗口保存：持久化参数，并把方法类字段同步到运行状态 */
-  const handleSaveParams = (moduleId: TaskMode, values: ModuleParams) => {
-    updateParams(moduleId, values);
-    if (moduleId === '目标检测' && (values.model === 'yolo26' || values.model === 'XNet')) {
-      setSelectedDetectionModel(values.model);
-    } else if (moduleId === '目标选择' && (values.mode === 'auto' || values.mode === 'manual')) {
-      setSelectionMode(values.mode);
-    } else if (moduleId === '目标分割' && (values.method === 'SAM' || values.method === 'GrabCut')) {
-      setSelectedSegmentMethod(values.method);
-    }
-    setParamModuleId(null);
-  };
-
-  /** 参数窗口恢复默认：同时同步方法类状态 */
-  const handleResetParams = (moduleId: TaskMode): ModuleParams => {
-    const defaults = resetParams(moduleId);
-    if (moduleId === '目标检测' && (defaults.model === 'yolo26' || defaults.model === 'XNet')) {
-      setSelectedDetectionModel(defaults.model);
-    } else if (moduleId === '目标选择' && (defaults.mode === 'auto' || defaults.mode === 'manual')) {
-      setSelectionMode(defaults.mode);
-    } else if (moduleId === '目标分割' && (defaults.method === 'SAM' || defaults.method === 'GrabCut')) {
-      setSelectedSegmentMethod(defaults.method);
-    }
-    return defaults;
   };
 
   return (
@@ -1042,41 +923,121 @@ const MonitorView: React.FC<MonitorViewProps> = ({
         <AlgorithmInputPicker state={imageInput} locked={inputLocked}
           cameras={{ global: cameraLabel(getCameraPayload('global')), local: cameraLabel(getCameraPayload('local')) }} />
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="contents">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               onClick={handleRunSystem}
-              disabled={inputLocked || !canRunInput || robotEstop || !currentModeImplemented || (userRole === 'engineer' && systemMode === 'PRODUCTION')}
-              title={robotEstop ? '急停已触发，运动功能已锁定' : !currentModeImplemented ? (currentModeUnavailableReason || '该节点尚未接入算法接口') : !canRunInput ? '请选择可用的算法输入或已锁定 RGB-D 观测' : undefined}
-              className="flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded-xl font-black hover:bg-indigo-700 transition-all shadow-md shadow-indigo-600/20 text-xs disabled:opacity-70"
+              disabled={!selectedFlow || inputLocked || !canRunInput || robotEstop || (userRole === 'engineer' && systemMode === 'PRODUCTION')}
+              title={
+                robotEstop ? '急停已触发，运动功能已锁定'
+                  : !selectedFlow ? '请先在算子流编排中发布至少一条算子流'
+                  : !canRunInput ? (selectedFlowNeedsCapture ? '当前流程包含抓取规划，请先生成或读取 RGB-D 观测 captureId' : '请选择可用的算法输入')
+                  : undefined
+              }
+              className="flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded-xl font-black hover:bg-indigo-700 transition-all shadow-md shadow-indigo-600/20 text-xs disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isProcessing ? <Loader2 className="animate-spin" size={16} /> : <Play size={16} fill="currentColor" />}
               {isProcessing
-                ? '正在同步指令...'
+                ? '正在执行算子流...'
                 : robotEstop
                   ? '急停锁定'
-                  : !currentModeImplemented
-                    ? '当前不可用'
-                    : (userRole === 'engineer' && systemMode === 'PRODUCTION') ? '生产模式下禁止执行' : imageInput.choice === 'live' ? '启动实时测试' : '启动离线测试'}
+                  : !selectedFlow
+                    ? '未选择已发布流程'
+                    : (userRole === 'engineer' && systemMode === 'PRODUCTION')
+                      ? '生产模式下禁止执行'
+                      : !canRunInput
+                        ? (selectedFlowNeedsCapture
+                            ? '请先获取 RGB-D 观测'
+                            : imageInput.choice === 'upload'
+                              ? '请先上传测试图片'
+                              : imageInput.choice === 'live'
+                                ? '请先选择实时相机'
+                                : '正在加载输入...')
+                        : selectedFlowNeedsCapture
+                          ? '启动 RGB-D 测试'
+                          : imageInput.choice === 'live' ? '启动实时测试' : '启动离线测试'}
             </button>
 
             {isProcessing && !taskExecuting && <button type="button" onClick={cancelExecution}
-              className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700">取消本次执行</button>}
-            <button
-              onClick={() => setParamModuleId(taskMode)}
-              className="flex items-center gap-1.5 px-2.5 py-2 bg-white text-indigo-600 border border-indigo-100 rounded-xl font-black text-xs hover:bg-indigo-50 hover:border-indigo-200 transition-all"
-              title={`配置「${taskMode}」节点参数`}
-            >
-              <Settings2 size={14} /> 参数设置
-            </button>
-            {userRole !== 'operator' && (
-              <button
-                onClick={() => setIsDrawerOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-2 bg-white text-slate-600 border border-slate-200 rounded-xl font-black text-xs hover:bg-slate-50 hover:border-indigo-200 transition-all"
-                title="打开算法节点编排"
+              className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50">取消本次执行</button>}
+
+            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+              <GitBranch size={14} className="shrink-0 text-indigo-600" aria-hidden="true" />
+              <label htmlFor="published-flow-select" className="sr-only">已发布算子流</label>
+              <select
+                id="published-flow-select"
+                aria-label="已发布算子流"
+                value={selectedFlowId}
+                disabled={inputLocked || publishedLoading || publishedFlows.length === 0}
+                onChange={event => setSelectedFlowId(event.target.value)}
+                className="max-w-[220px] bg-transparent py-1 pr-1 text-xs font-bold text-slate-800 focus:outline-none disabled:opacity-60"
               >
-                <Code2 size={14} /> 算法模块
+                {publishedFlows.length === 0 ? (
+                  <option value="">{publishedLoading ? '正在加载已发布流程…' : '暂无已发布算子流'}</option>
+                ) : publishedFlows.map(flow => (
+                  <option key={flow.id} value={flow.id}>{flow.name} · v{flow.version}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadPublishedFlows()}
+                disabled={publishedLoading}
+                aria-label="刷新已发布算子流"
+                title="刷新已发布算子流列表"
+                className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-indigo-600 disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={publishedLoading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+
+            {selectedFlowSteps.length > 0 && (
+              <div className="hidden xl:flex flex-wrap items-center gap-1 text-[11px] font-semibold text-slate-600" aria-label="当前算子流步骤">
+                {selectedFlowSteps.map((step, idx) => (
+                  <React.Fragment key={`${step.stage}-${idx}`}>
+                    {idx > 0 && <span className="text-slate-300">→</span>}
+                    <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-indigo-700">
+                      {STAGE_LABELS[step.stage as RunStage] ?? step.stage}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+
+            {selectedFlowNeedsCapture && (
+              <button
+                type="button"
+                onClick={() => void handleSimCaptureInMonitor()}
+                disabled={simCapturing || inputLocked}
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                  activeCaptureId
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                }`}
+                title={activeCaptureId ? `当前已锁定 RGB-D 观测：${activeCaptureId}，点击可重新生成仿真抓帧` : '当前算子流包含抓取规划，点击一键生成仿真 RGB-D 帧'}
+              >
+                {simCapturing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                {activeCaptureId ? `RGB-D 已就绪` : '一键仿真抓帧'}
               </button>
             )}
+
+            {onOpenFlow && (
+              <button
+                type="button"
+                onClick={() => onOpenFlow(selectedFlow?.id)}
+                className="flex items-center gap-1.5 px-2.5 py-2 bg-white text-indigo-600 border border-indigo-200 rounded-xl font-bold text-xs hover:bg-indigo-50 transition-all"
+                title="前往算子流编排调整流程与算法参数"
+              >
+                <ExternalLink size={13} /> 编辑算子流
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-2 bg-white text-slate-600 border border-slate-200 rounded-xl font-bold text-xs hover:bg-slate-50 hover:border-indigo-200 transition-all"
+              title="查看当前已发布算子流详情与 RGB-D 观测配置"
+            >
+              <SlidersHorizontal size={13} /> 流程与观测
+            </button>
 
             <div className="flex items-center bg-slate-100 p-0.5 rounded-xl">
               <button
@@ -1098,14 +1059,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 深度
               </button>
             </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-slate-600">执行模式</span>
-              <div className="flex items-center gap-1">
-                {taskMode === '全流程自动' ? <Zap size={14} className="text-amber-500 fill-amber-500" /> : <Cpu size={14} className="text-indigo-500" />}
-                <span className="text-xs font-black text-slate-800 uppercase tracking-tight italic leading-none">{taskMode}</span>
-              </div>
-            </div>
           </div>
 
           <button
@@ -1124,6 +1077,34 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             <Square size={12} fill="currentColor" /> 紧急中止
           </button>
         </div>
+
+        {publishedError && (
+          <div className="shrink-0 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            <span className="flex items-center gap-1.5"><AlertCircle size={14} className="shrink-0" /> 读取已发布算子流失败：{publishedError}</span>
+            <button type="button" onClick={() => void loadPublishedFlows()} className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold hover:bg-amber-100">
+              重试
+            </button>
+          </div>
+        )}
+
+        {!publishedLoading && !publishedError && publishedFlows.length === 0 && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs text-indigo-900">
+            <span className="flex items-center gap-2 font-medium">
+              <GitBranch size={15} className="shrink-0 text-indigo-600" />
+              当前暂无已发布的算子流。请在「算子流编排」中完成编排与编译校验后点击「发布到监控」，即可在此直接选择运行。
+            </span>
+            {onOpenFlow && (
+              <button
+                type="button"
+                onClick={() => onOpenFlow()}
+                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                <ExternalLink size={13} /> 前往算子流编排发布
+              </button>
+            )}
+          </div>
+        )}
+        <ActiveModelsBar onOpenModelManagement={onOpenModelManagement} />
         </>
       )}
 
@@ -1455,7 +1436,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
         {activeMonitorSub === 'algorithm' && (
           <>
             <AlgorithmResultsPanel run={visibleRun} active={isProcessing || isWaitingManualSelect} error={traceReadError}
-              host={contentAreaRef.current} onOpenTrace={onOpenTrace} onParameters={label => setParamModuleId(label as TaskMode)} />
+              host={contentAreaRef.current} onOpenTrace={onOpenTrace} />
 
             <section id="algorithm-device-overview" aria-labelledby="algorithm-device-title" tabIndex={-1}
               className="algorithm-monitor-overview min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]">
@@ -1539,24 +1520,25 @@ const MonitorView: React.FC<MonitorViewProps> = ({
             >
                 <div className="flex flex-wrap items-center justify-between shrink-0 gap-3 mb-5">
                    <div className="min-w-0">
-                     <h4 id="algorithm-drawer-title" className="text-white font-bold text-xl leading-tight">推理节点序列配置</h4>
-                     <p className="text-slate-400 font-semibold text-xs tracking-wide mt-1">Modular Execution Config</p>
+                     <h4 id="algorithm-drawer-title" className="text-white font-bold text-xl leading-tight">流程详情与 RGB-D 观测</h4>
+                     <p className="text-slate-400 font-semibold text-xs tracking-wide mt-1">Published Flow &amp; Observation</p>
                    </div>
                    <div className="flex shrink-0 items-center gap-2">
-                     <button
-                       type="button"
-                       onClick={() => setParamModuleId(taskMode)}
-                       aria-haspopup="dialog"
-                       className="flex items-center gap-2 px-3 min-h-11 rounded-xl bg-white/5 text-slate-200 hover:text-white hover:bg-indigo-600 text-sm font-semibold transition-colors"
-                       title={`配置「${taskMode}」节点参数`}
-                     >
-                       <Settings2 size={16} /> 参数
-                     </button>
+                     {onOpenFlow && (
+                       <button
+                         type="button"
+                         onClick={() => { closeAlgorithmDrawer(); onOpenFlow(selectedFlow?.id); }}
+                         className="flex items-center gap-1.5 px-3 min-h-11 rounded-xl bg-white/5 text-slate-200 hover:text-white hover:bg-indigo-600 text-xs font-semibold transition-colors"
+                         title="在算子流编排中调整流程与算法参数"
+                       >
+                         <ExternalLink size={15} /> 编辑流程
+                       </button>
+                     )}
                      <button
                        type="button"
                        onClick={closeAlgorithmDrawer}
                        data-dialog-close
-                       aria-label="关闭推理节点配置"
+                       aria-label="关闭流程与观测面板"
                        className="grid size-11 place-items-center text-slate-300 hover:text-white bg-white/5 rounded-xl transition-colors hover:bg-indigo-600"
                      >
                        <ChevronRight size={22} />
@@ -1564,14 +1546,68 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                    </div>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-2 space-y-6">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-2 space-y-5">
                   <p className="rounded-2xl border border-indigo-400/20 bg-indigo-500/10 px-4 py-3 text-xs font-bold text-indigo-100">
-                    算法监控仅执行 validation 计算；仿真动作需任务引擎，真机执行未开放。
+                    算法监控统一运行已发布的算子流（仅执行 validation 计算）；编排拓扑与参数调优请在「算子流编排」中完成。
                   </p>
+
                   <div className="rounded-2xl border border-white/10 bg-white/5 p-4 space-y-3">
-                    <div>
-                      <p className="text-sm font-black text-white">RGB-D 观测</p>
-                      <p className="mt-1 text-xs text-slate-400">同一 captureId 将用于掩膜与抓取规划，不接受其它运行的观测替代。</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-white">当前已发布算子流</p>
+                      {selectedFlow && (
+                        <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                          v{selectedFlow.version} · 已发布
+                        </span>
+                      )}
+                    </div>
+                    {selectedFlow ? (
+                      <>
+                        <p className="text-sm font-bold text-indigo-200">{selectedFlow.name}</p>
+                        <ol className="space-y-2">
+                          {selectedFlowSteps.map((step, index) => {
+                            const entries = Object.entries(step.params ?? {}).slice(0, 4);
+                            return (
+                              <li key={`${step.stage}-${index}`} className="rounded-xl border border-white/10 bg-slate-950/50 px-3 py-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-white">
+                                    {String(index + 1).padStart(2, '0')} · {STAGE_LABELS[step.stage as RunStage] ?? step.stage}
+                                  </span>
+                                  <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 font-mono text-[11px] text-indigo-200">
+                                    {step.impl}
+                                  </span>
+                                </div>
+                                {entries.length > 0 && (
+                                  <p className="mt-1.5 text-[11px] text-slate-400 break-all">
+                                    {entries.map(([k, v]) => `${k}=${String(v)}`).join(' · ')}
+                                  </p>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        暂无已发布的算子流。前往「算子流编排」完成编译校验后点击「发布到监控」即可在此运行。
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/5 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-black text-white">RGB-D 观测</p>
+                        <p className="mt-1 text-xs text-slate-400">包含抓取规划的已发布算子流需锁定 RGB-D captureId。</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={simCapturing || inputLocked}
+                        onClick={() => void handleSimCaptureInMonitor()}
+                        className="shrink-0 flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
+                      >
+                        {simCapturing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                        一键仿真抓帧
+                      </button>
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -1579,7 +1615,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                         value={graspCaptureId}
                         onChange={event => setGraspCaptureId(event.target.value)}
                         onKeyDown={event => { if (event.key === 'Enter') void loadGraspCapture(); }}
-                        placeholder="输入 captureId"
+                        placeholder="输入 captureId 或点击上方一键仿真抓帧"
                         className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
                       />
                       <button
@@ -1603,412 +1639,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                       </p>
                     )}
                     {graspCaptureError && <p className="text-xs font-bold text-amber-200">{graspCaptureError}</p>}
-                    {taskMode === '多视角计划验证' && (
-                      <div className="space-y-2 border-t border-white/10 pt-3">
-                        <p className="text-xs font-bold text-slate-300">第二视角观测（预录）</p>
-                        <div className="flex gap-2">
-                          <input
-                            aria-label="第二视角观测 captureId"
-                            value={graspSecondCaptureId}
-                            onChange={event => setGraspSecondCaptureId(event.target.value)}
-                            onKeyDown={event => { if (event.key === 'Enter') void loadGraspSecondCapture(); }}
-                            placeholder="输入第二视角 captureId"
-                            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-teal-400 focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void loadGraspSecondCapture()}
-                            className="rounded-xl border border-teal-400/30 bg-teal-500/20 px-3 py-2 text-xs font-black text-teal-100 hover:bg-teal-500/30"
-                          >
-                            读取
-                          </button>
-                        </div>
-                        {graspSecondCapture && (
-                          <p className="text-xs text-emerald-300">已锁定第二视角 {graspSecondCapture.id} · 相机 {graspSecondCapture.cameraKey} · 标定 {graspSecondCapture.calibrationId || '未绑定'}</p>
-                        )}
-                        {graspSecondCaptureError && <p className="text-xs font-bold text-amber-200">{graspSecondCaptureError}</p>}
-                      </div>
-                    )}
                   </div>
+
                   {capabilityError && (
                     <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-100">
                       {capabilityError}
                     </div>
                   )}
-                  <button 
-                    onClick={() => handleModeChange('全流程自动')}
-                    className={`w-full relative p-8 rounded-[2.5rem] border-2 transition-all duration-500 flex flex-col gap-6 overflow-hidden ${
-                      taskMode === '全流程自动' 
-                        ? 'bg-gradient-to-br from-indigo-600 to-indigo-800 border-indigo-400 scale-[1.02]' 
-                        : 'bg-white/5 border-white/10 hover:border-indigo-500 hover:bg-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center gap-6 relative z-elevated">
-                      <div className={`w-18 h-18 rounded-3xl flex items-center justify-center shadow-2xl transition-all duration-500 ${
-                        taskMode === '全流程自动' ? 'bg-white text-indigo-600 rotate-12' : 'bg-slate-800 text-slate-400 group-hover:text-indigo-400'
-                      }`}>
-                        <Zap size={36} className={taskMode === '全流程自动' ? 'fill-current' : ''} />
-                      </div>
-                      <div className="text-left">
-                         <span className={`text-xl font-black uppercase tracking-tight italic block leading-none mb-2 ${taskMode === '全流程自动' ? 'text-white' : 'text-slate-200'}`}>视觉三步</span>
-                         <span className={`text-xs font-bold uppercase tracking-[0.2em] ${taskMode === '全流程自动' ? 'text-indigo-100' : 'text-slate-500'}`}>VISION_THREE_STEP</span>
-                      </div>
-                    </div>
-                    <p className={`text-left text-sm font-medium leading-relaxed relative z-elevated ${taskMode === '全流程自动' ? 'text-white/80' : 'text-slate-500'}`}>
-                       串联检测、选择、分割三个已接入节点，只执行视觉算法计算，不代表机械臂抓取已执行。
-                    </p>
-                  </button>
-
-                  <button
-                    onClick={() => handleModeChange('单视角计划验证')}
-                    className={`w-full rounded-3xl border p-5 text-left transition-all ${
-                      taskMode === '单视角计划验证'
-                        ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:border-cyan-400/60'
-                    }`}
-                  >
-                    <span className="block text-base font-black">单视角计划验证</span>
-                    <span className="mt-1 block text-xs text-slate-400">姿态 → 抓取候选 → 逆解 → 受检轨迹，只展示计算，不入队执行。</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleModeChange('多视角计划验证')}
-                    className={`w-full rounded-3xl border p-5 text-left transition-all ${
-                      taskMode === '多视角计划验证'
-                        ? 'border-teal-400 bg-teal-500/15 text-white'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:border-teal-400/60'
-                    }`}
-                  >
-                    <span className="block text-base font-black">多视角计划验证</span>
-                    <span className="mt-1 block text-xs text-slate-400">抓取候选 → 双视角对齐 → 几何匹配 → 有界微调 → 逆解 → 受检轨迹；微调后旧轨迹失效须重算，不入队执行。</span>
-                  </button>
-
-                  <div className="grid grid-cols-1 gap-4">
-                    {subModes.map((mode) => (
-                      <React.Fragment key={displayModeName(mode.id)}>
-                        {mode.id === '目标检测' ? (
-                          <>
-                            <button 
-                              onClick={() => handleSubModeClick(mode.id)} 
-                              className={`w-full flex items-center gap-6 p-6 rounded-3xl border transition-all duration-300 ${
-                                taskMode === mode.id 
-                                  ? 'bg-white/15 border-indigo-500 text-white shadow-xl scale-[1.01]' 
-                                  : 'border-white/5 text-slate-500 hover:bg-white/5'
-                              }`}
-                            >
-                              <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${
-                                taskMode === mode.id ? 'bg-indigo-600 text-white rotate-6 shadow-xl' : 'bg-slate-800 text-slate-500'
-                              }`}>
-                                <mode.icon size={26} />
-                              </div>
-                              <div className="text-left flex-1">
-                                 <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {displayModeName(mode.id)}
-                                 </span>
-                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
-                                    <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
-                                 </div>
-                              </div>
-                              {taskMode === '目标检测' && (
-                                <>
-                                  <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2">
-                                    {selectedDetectionModel === 'yolo26' ? 'yolo26' : 'XNet'}
-                                  </span>
-                                </>
-                              )}
-                            </button>
-
-                            {isModelSelectorOpen && taskMode === '目标检测' && (
-                              <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                className="w-full p-6 rounded-3xl border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
-                              >
-                                <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
-                                    <Layers size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择检测模型</span>
-                                  </div>
-                                  <button 
-                                    onClick={handleModelSelectorQuit}
-                                    className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
-                                  >
-                                    <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-1 gap-4">
-                                  {targetDetectionModels.map((model) => (
-                                    <button
-                                      key={model.id}
-                                      onClick={() => handleModelSelect(model.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
-                                    >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
-                                          <Layers size={20} />
-                                        </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{model.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{model.desc}</span>
-                                        </div>
-                                      </div>
-                                      {selectedDetectionModel === model.id && (
-                                        <CheckCircle2 size={20} className="text-emerald-500" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </motion.div>
-                            )}
-                          </>
-                        ) : mode.id === '目标选择' ? (
-                          <>
-                            <button
-                              onClick={() => handleSubModeClick(mode.id)}
-                              className={`w-full flex items-center gap-6 p-6 rounded-3xl border transition-all duration-300 ${
-                                taskMode === mode.id
-                                  ? 'bg-white/15 border-indigo-500 text-white shadow-xl scale-[1.01]'
-                                  : 'border-white/5 text-slate-500 hover:bg-white/5'
-                              }`}
-                            >
-                              <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${
-                                taskMode === mode.id ? 'bg-indigo-600 text-white rotate-6 shadow-xl' : 'bg-slate-800 text-slate-500'
-                              }`}>
-                                <mode.icon size={26} />
-                              </div>
-                              <div className="text-left flex-1">
-                                 <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {displayModeName(mode.id)}
-                                 </span>
-                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
-                                    <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
-                                 </div>
-                              </div>
-                              {taskMode === '目标选择' && (
-                                <>
-                                  <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2" title={`selectionMode值: ${selectionMode}`}>
-                                    {selectionMode === 'auto' ? '全自动' : '手动'}
-                                  </span>
-                                </>
-                              )}
-                            </button>
-
-                            {isSelectionModeOpen && taskMode === '目标选择' && (
-                              <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                className="w-full p-6 rounded-3xl border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
-                              >
-                                <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
-                                    <MousePointerClick size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择模式</span>
-                                  </div>
-                                  <button
-                                    onClick={handleSelectionModeQuit}
-                                    className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
-                                  >
-                                    <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-1 gap-4">
-                                  {selectionModeOptions.map((opt) => (
-                                    <button
-                                      key={opt.id}
-                                      onClick={() => handleSelectionModeSelectUnified(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
-                                    >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
-                                          <opt.icon size={20} />
-                                        </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
-                                        </div>
-                                      </div>
-                                      {selectionMode === opt.id && (
-                                        <CheckCircle2 size={20} className="text-emerald-500" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </motion.div>
-                            )}
-                          </>
-                        ) : mode.id === '目标分割' ? (
-                          <>
-                            <button
-                              onClick={() => handleSubModeClick(mode.id)}
-                              className={`w-full flex items-center gap-6 p-6 rounded-3xl border transition-all duration-300 ${
-                                taskMode === mode.id
-                                  ? 'bg-white/15 border-indigo-500 text-white shadow-xl scale-[1.01]'
-                                  : 'border-white/5 text-slate-500 hover:bg-white/5'
-                              }`}
-                            >
-                              <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${
-                                taskMode === mode.id ? 'bg-indigo-600 text-white rotate-6 shadow-xl' : 'bg-slate-800 text-slate-500'
-                              }`}>
-                                <mode.icon size={26} />
-                              </div>
-                              <div className="text-left flex-1">
-                                 <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                   {displayModeName(mode.id)}
-                                 </span>
-                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
-                                    <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                    <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
-                                 </div>
-                              </div>
-                              {taskMode === '目标分割' && (
-                                <>
-                                  <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />
-                                  <span className="text-xs font-black text-indigo-400 ml-2">
-                                    {selectedSegmentMethod}
-                                  </span>
-                                </>
-                              )}
-                            </button>
-
-                            {/* 目标分割的选择模式选择器 */}
-                            {isSelectionModeOpen && taskMode === '目标分割' && (
-                              <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                className="w-full p-6 rounded-3xl border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
-                              >
-                                <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
-                                    <MousePointerClick size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择目标选择方式</span>
-                                  </div>
-                                  <button
-                                    onClick={handleSelectionModeQuit}
-                                    className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
-                                  >
-                                    <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-1 gap-4">
-                                  {selectionModeOptions.map((opt) => (
-                                    <button
-                                      key={opt.id}
-                                      onClick={() => handleSelectionModeSelectUnified(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
-                                    >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
-                                          <opt.icon size={20} />
-                                        </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
-                                        </div>
-                                      </div>
-                                      {selectionMode === opt.id && (
-                                        <CheckCircle2 size={20} className="text-emerald-500" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </motion.div>
-                            )}
-
-                            {/* 目标分割的分割方法选择器 */}
-                            {isSegmentMethodOpen && taskMode === '目标分割' && (
-                              <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                className="w-full p-6 rounded-3xl border border-indigo-500 bg-white/15 text-white shadow-xl mt-2"
-                              >
-                                <div className="flex items-center justify-between mb-6">
-                                  <div className="flex items-center gap-4">
-                                    <Layers size={26} className="text-indigo-400" />
-                                    <span className="text-base font-black uppercase tracking-widest">选择分割方法</span>
-                                  </div>
-                                  <button
-                                    onClick={handleSegmentMethodQuit}
-                                    className="flex items-center gap-2 text-slate-400 hover:text-white transition-all"
-                                  >
-                                    <ArrowLeft size={18} />
-                                    <span className="text-xs font-bold uppercase">关闭</span>
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-1 gap-4">
-                                  {segmentMethodOptions.map((opt) => (
-                                    <button
-                                      key={opt.id}
-                                      onClick={() => handleSegmentMethodSelect(opt.id)}
-                                      className="w-full p-5 rounded-xl border border-white/10 hover:border-indigo-400 hover:bg-white/10 transition-all flex items-center justify-between"
-                                    >
-                                      <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center text-indigo-400">
-                                          <Layers size={20} />
-                                        </div>
-                                        <div>
-                                          <span className="text-sm font-black text-white">{opt.name}</span>
-                                          <span className="text-xs text-slate-400 block mt-1">{opt.desc}</span>
-                                        </div>
-                                      </div>
-                                      {selectedSegmentMethod === opt.id && (
-                                        <CheckCircle2 size={20} className="text-emerald-500" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </motion.div>
-                            )}
-                          </>
-                        ) : (
-                          <button
-                            onClick={() => handleSubModeClick(mode.id)}
-                            disabled={!mode.available}
-                            title={!mode.available ? (mode.unavailableReason || '该节点当前不可用') : undefined}
-                            className={`w-full flex items-center gap-6 p-6 rounded-3xl border transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-70 ${
-                              taskMode === mode.id
-                                ? 'bg-white/15 border-indigo-500 text-white shadow-xl scale-[1.01]'
-                                : 'border-white/5 text-slate-500 hover:bg-white/5'
-                            }`}
-                          >
-                            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${
-                              taskMode === mode.id ? 'bg-indigo-600 text-white rotate-6 shadow-xl' : 'bg-slate-800 text-slate-500'
-                            }`}>
-                              <mode.icon size={26} />
-                            </div>
-                            <div className="text-left flex-1">
-                               <span className={`text-base font-black uppercase tracking-widest leading-none block mb-2 ${taskMode === mode.id ? 'text-white' : 'text-slate-300'}`}>
-                                 {displayModeName(mode.id)}
-                               </span>
-                               <div className="flex items-center gap-3">
-                                  <span className="text-xs font-bold opacity-30 uppercase tracking-tighter">{mode.phase}_Process</span>
-                                  <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                                  <span className="text-xs font-bold text-indigo-500 uppercase tracking-tighter">{mode.label}</span>
-                               </div>
-                            </div>
-                            {!mode.available && (
-                              <span
-                                title={mode.unavailableReason || undefined}
-                                className="text-xs font-black text-slate-500 bg-white/5 border border-white/10 px-2 py-1 rounded-lg tracking-wider"
-                              >
-                                {mode.implemented ? '当前不可用' : '未接入'}
-                              </span>
-                            )}
-                            {taskMode === mode.id && <div className="w-3 h-3 rounded-full bg-indigo-500 animate-pulse shadow-[0_0_20px_#6366f1]" />}
-                          </button>
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </div>
                 </div>
             </motion.aside>
           </div>
@@ -2248,15 +1885,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           onDisconnect={() => applyCameraSelection(null)}
         />
       )}
-
-      <AlgorithmParamModal
-        open={paramModuleId !== null}
-        moduleId={paramModuleId}
-        values={paramModuleId ? getParams(paramModuleId) : {}}
-        onSave={handleSaveParams}
-        onReset={handleResetParams}
-        onClose={() => setParamModuleId(null)}
-      />
 
       <style>{`
         .scrollbar-custom::-webkit-scrollbar {

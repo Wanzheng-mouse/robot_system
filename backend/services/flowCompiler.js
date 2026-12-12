@@ -28,7 +28,7 @@ export const FLOW_ERRORS = Object.freeze({
 
 const err = (code, message, extra = {}) => ({ code, message, ...extra });
 
-function paramError(op, implId, param, value) {
+function paramError(op, implId, param, value, context = {}) {
   const where = { op, impl: implId, param: param.key };
   if (param.type === 'range' || param.type === 'num') {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -40,7 +40,10 @@ function paramError(op, implId, param, value) {
     return null;
   }
   if (param.type === 'select') {
-    if (!param.options.includes(value)) {
+    const allowed = param.source === 'models' && Array.isArray(context.allowedModels) && context.allowedModels.length > 0
+      ? context.allowedModels
+      : param.options;
+    if (!allowed.includes(value)) {
       return err(FLOW_ERRORS.PARAM_OUT_OF_RANGE, `「${op}」参数 ${param.key}=${String(value)} 不在可选项中`, where);
     }
     return null;
@@ -52,7 +55,7 @@ function paramError(op, implId, param, value) {
 }
 
 // 合并默认值并校验用户参数：未知 key 拒绝（防"同名字段碰巧匹配"）。
-function resolveParams(opId, implDef, raw) {
+function resolveParams(opId, implDef, raw, context = {}) {
   const errors = [];
   const params = {};
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -62,7 +65,7 @@ function resolveParams(opId, implDef, raw) {
   }
   for (const param of implDef.params) {
     const value = Object.hasOwn(input, param.key) ? input[param.key] : param.default;
-    const problem = paramError(opId, implDef.id, param, value);
+    const problem = paramError(opId, implDef.id, param, value, context);
     if (problem) errors.push(problem);
     else params[param.key] = value;
   }
@@ -72,13 +75,13 @@ function resolveParams(opId, implDef, raw) {
 /**
  * 单算子测试用：校验并合并某算子实现的参数（与编译共用同一份规则）。
  */
-export function validateParams(opId, implId, raw) {
+export function validateParams(opId, implId, raw, context = {}) {
   const op = getOperator(opId);
   if (!op) return { params: null, errors: [err(FLOW_ERRORS.UNKNOWN_OP, `未知算子 ${String(opId)}`)] };
   if (!isRunnableInFlow(op.id)) return { params: null, errors: [err(FLOW_ERRORS.PHASE_LOCKED, `「${op.label}」尚未开放编排`)] };
   const implDef = implOf(op.id, implId);
   if (!implDef) return { params: null, errors: [err(FLOW_ERRORS.UNKNOWN_IMPL, `「${op.label}」不存在算法实现 ${String(implId)}`)] };
-  const { params, errors } = resolveParams(op.id, implDef, raw);
+  const { params, errors } = resolveParams(op.id, implDef, raw, context);
   return { params: errors.length ? null : params, errors };
 }
 
@@ -100,7 +103,7 @@ export function implRunOptions(opId, implId, params) {
  * @param {{ nodes?: any[], edges?: any[], modes?: string[] }} graph
  * @returns {{ valid: boolean, recipe: object|null, report: { valid: boolean, errors: object[], warnings: object[] } }}
  */
-export function compileGraph(graph) {
+export function compileGraph(graph, context = {}) {
   const errors = [];
   const warnings = [];
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : null;
@@ -155,7 +158,7 @@ export function compileGraph(graph) {
       continue;
     }
     seenStages.add(op.id);
-    const { params, errors: paramErrors } = resolveParams(op.id, implDef, node.params);
+    const { params, errors: paramErrors } = resolveParams(op.id, implDef, node.params, context);
     errors.push(...paramErrors.map(item => ({ ...item, node: nodeId })));
     resolved.set(nodeId, { node, op, implDef, params });
   }

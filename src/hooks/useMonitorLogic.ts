@@ -4,6 +4,7 @@ import {
   GitCompare, Route, Crosshair, Move, Hand, Package
 } from 'lucide-react';
 import { runsApi, runsPost, requestId, RUN_MODES, RUNS_API, STAGE_LABELS, TASK_STAGE_IDS, type AlgorithmInput, type CameraPayload, type CapabilitiesResponse, type RunDetail, type RunPage, type RunStage, type RunSummary, type StageCapability } from './algorithmRuns';
+import { runFlow } from './operatorFlow';
 export type { CameraPayload } from './algorithmRuns';
 
 const API_BASE = '/api';
@@ -19,7 +20,7 @@ export type TaskMode =
   | '抓取点选择' | '位姿微调' | '抓取' | '放置';
 
 // 新增：定义检测模型类型（可选）
-export type DetectionModel = 'yolo26' | 'XNet';
+export type DetectionModel = 'yolo26' | 'OARS-net';
 
 // 新增：目标选择模式
 export type SelectionMode = 'auto' | 'manual';
@@ -75,6 +76,14 @@ export interface StartSystemOptions {
   onStage?: (stage: 'detect' | 'select' | 'segment' | 'done') => void;
 }
 
+export interface StartPublishedFlowOptions {
+  flowName?: string;
+  input?: AlgorithmInput;
+  captureId?: string;
+  maskArtifactId?: string;
+  onStage?: StartSystemOptions['onStage'];
+}
+
 export interface StartSystemResult {
   success: boolean;
   error?: string;
@@ -105,7 +114,7 @@ const logWarning = async (category: string, message: string, operator?: string) 
 
 interface ActiveRun {
   id?: string;
-  mode: TaskMode;
+  mode: string;
   captureId?: string;
   busy: boolean;
   cancelled: boolean;
@@ -534,6 +543,76 @@ export const useMonitorLogic = (
     }
   };
 
+  const startPublishedFlowRun = async (flowId: string, options: StartPublishedFlowOptions = {}): Promise<StartSystemResult> => {
+    if (activeRun.current) return { success: false, error: '已有执行未结束' };
+    const captureId = options.captureId?.trim() || undefined;
+    const input = options.input;
+    const camera = input?.kind === 'live' ? normalizeCamera(input.camera) : undefined;
+    if (!captureId && (!input || (input.kind === 'live' && !camera))) {
+      const error = '请选择可用的算法输入或已锁定 RGB-D 观测';
+      setExecutionError(error);
+      return { success: false, error };
+    }
+    const onStage = options.onStage;
+    const run: ActiveRun = { mode: options.flowName || '算子流执行', cancelled: false, busy: true };
+    activeRun.current = run;
+    readVersion.current++;
+    visibleRunId.current = null;
+    setVisibleRun(null);
+    setTraceReadError(null);
+    setExecutionError(null);
+    setIsProcessing(true);
+    let waiting = false;
+    let stage = '发起已发布算子流';
+
+    try {
+      const normalizedInput = input?.kind === 'live'
+        ? { kind: 'live' as const, camera }
+        : input;
+      const created = await runFlow(flowId, {
+        requestId: requestId(),
+        executionMode: 'validation',
+        ...(captureId ? { captureId } : { input: normalizedInput, ...(camera ? { camera } : {}) }),
+        ...(options.maskArtifactId ? { maskArtifactId: options.maskArtifactId } : {})
+      });
+      run.id = created.id;
+      visibleRunId.current = created.id;
+      if (run.cancelled) throw new Error('已取消');
+
+      stage = '算子流执行';
+      const detail = await waitForRun(run, SEGMENT_TIMEOUT_MS);
+      run.captureId = detail.capture_id ?? undefined;
+      if (detail.capture_id) setGraspCaptureId(detail.capture_id);
+      const segmentStep = detail.steps.find(step => step.stage === 'segment' && step.status === 'succeeded');
+      const maskArtifactId = (segmentStep?.output as any)?.maskArtifactId;
+      if (maskArtifactId) setGraspMaskArtifactId(maskArtifactId);
+      if (detail.status === 'awaiting_selection') {
+        const detectStep = detail.steps.find(step => step.stage === 'detect' && step.status === 'succeeded');
+        const stepParams = (detail.parameters as any)?.steps?.['目标选择'];
+        const minConfidence = Math.min(1, Math.max(0, Number(stepParams?.min_confidence) || 0));
+        const detections = Array.isArray(detectStep?.output)
+          ? detectStep.output.filter((item: any) => Number(item?.confidence ?? 1) >= minConfidence) : [];
+        if (!detections.length) throw new Error('没有满足置信度要求的目标，无法继续选择');
+        run.busy = false;
+        waiting = true;
+        onStage?.('detect');
+        setManualDetections(detections);
+        setManualDetectImage(detectStep ? await evidenceImage(run.id, detectStep.id) : null);
+        setIsWaitingManualSelect(true);
+        return { success: true, awaitingManualSelection: true, captureId: run.captureId };
+      }
+      if (detail.status !== 'succeeded') throw new Error(detail.reason || '本次执行未成功');
+      reportStage(detail, onStage);
+      onStage?.('done');
+      return { success: true, captureId: run.captureId };
+    } catch (error) {
+      return await reportFailure(run, stage, error);
+    } finally {
+      if (!waiting && activeRun.current === run) activeRun.current = null;
+      setIsProcessing(false);
+    }
+  };
+
   const handleManualSelect = async (selectedIndex: number): Promise<StartSystemResult> => {
     const run = activeRun.current;
     if (!manualDetections || !run || run.busy || run.cancelled) return { success: false, error: '没有可选择的检测结果' };
@@ -586,6 +665,7 @@ export const useMonitorLogic = (
     traceReadError,
     handleModeChange: setTaskMode,
     handleStartSystem,
+    startPublishedFlowRun,
     // 新增：暴露模型相关状态和方法（供组件层调用）
     selectedDetectionModel,
     setSelectedDetectionModel,

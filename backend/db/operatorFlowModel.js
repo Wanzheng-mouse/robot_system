@@ -34,12 +34,16 @@ export function createOperatorFlowModel(db, now = Date.now) {
     CREATE TABLE IF NOT EXISTS operator_flows (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
       graph_json TEXT NOT NULL, recipe_json TEXT, validation_report TEXT,
-      recipe_valid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
+      recipe_valid INTEGER NOT NULL DEFAULT 0, published INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
       UNIQUE(owner, name, version)
     );
     CREATE INDEX IF NOT EXISTS idx_flow_owner_time ON operator_flows(owner, updated_at DESC, version DESC);
-  `, error => error ? reject(error) : resolve())).catch(error => { ready = undefined; throw error; });
+  `, error => {
+    if (error) return reject(error);
+    db.run('ALTER TABLE operator_flows ADD COLUMN published INTEGER NOT NULL DEFAULT 0', () => resolve());
+  })).catch(error => { ready = undefined; throw error; });
 
   let tail = Promise.resolve();
   const locked = operation => {
@@ -59,6 +63,7 @@ export function createOperatorFlowModel(db, now = Date.now) {
     recipe: parse(row.recipe_json, null),
     report: parse(row.validation_report, null),
     recipeValid: Boolean(row.recipe_valid),
+    published: Boolean(row.published),
     status: row.status,
     createdAt: row.created_at, updatedAt: row.updated_at
   } : null;
@@ -114,8 +119,29 @@ export function createOperatorFlowModel(db, now = Date.now) {
     }),
     archive: (id, owner) => transaction(async () => {
       await owned(id, owner);
-      await run("UPDATE operator_flows SET status = 'archived', updated_at = ? WHERE id = ? AND owner = ?", [now(), id, owner]);
-      return { id, status: 'archived' };
+      await run("UPDATE operator_flows SET status = 'archived', published = 0, updated_at = ? WHERE id = ? AND owner = ?", [now(), id, owner]);
+      return { id, status: 'archived', published: false };
+    }),
+    // 发布到算法监控：必须为 active 且已通过编译；同名称下仅保留最新一次发布的版本。
+    publish: (id, owner) => transaction(async () => {
+      const row = await owned(id, owner);
+      if (row.status !== 'active') throw new FlowError(409, '已归档的算子流不能发布');
+      if (!row.recipe_valid) throw new FlowError(409, '算子流尚未通过编译校验，不能发布到算法监控');
+      const time = now();
+      await run('UPDATE operator_flows SET published = 0 WHERE owner = ? AND name = ? AND published = 1', [owner, row.name]);
+      await run('UPDATE operator_flows SET published = 1, updated_at = ? WHERE id = ? AND owner = ?', [time, id, owner]);
+      return normalized(await get('SELECT * FROM operator_flows WHERE id = ?', [id]));
+    }),
+    unpublish: (id, owner) => transaction(async () => {
+      await owned(id, owner);
+      await run('UPDATE operator_flows SET published = 0, updated_at = ? WHERE id = ? AND owner = ?', [now(), id, owner]);
+      return normalized(await get('SELECT * FROM operator_flows WHERE id = ?', [id]));
+    }),
+    listPublished: () => locked(async () => {
+      const rows = await all(`SELECT * FROM operator_flows
+        WHERE status = 'active' AND recipe_valid = 1 AND published = 1
+        ORDER BY updated_at DESC`);
+      return rows.map(normalized);
     })
   };
   return model;

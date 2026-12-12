@@ -43,6 +43,12 @@ const nodeHeight = (op: CatalogOperator) => {
 };
 const portTop = (index: number) => PORTS0 + index * STEP + STEP / 2 - 6;
 
+export interface NodeTestState {
+  enabled: boolean;
+  passed: boolean;
+  hint: string;
+}
+
 interface Props {
   catalog: CatalogSnapshot;
   nodes: CanvasNode[];
@@ -52,6 +58,9 @@ interface Props {
   readOnly?: boolean;
   report?: CompileReport | null;
   stageStatuses?: Record<string, string>;
+  testStates?: Record<string, NodeTestState>;
+  testingNodeId?: string | null;
+  testingElapsedSec?: number;
   onSelect: (id: string | null) => void;
   onMove: (id: string, x: number, y: number) => void;
   onMoveEnd?: () => void;
@@ -66,15 +75,19 @@ interface Props {
 
 export default function FlowCanvas(props: Props) {
   const {
-    catalog, nodes, edges, selected, busy, readOnly = false, report, stageStatuses,
+    catalog, nodes, edges, selected, busy, readOnly = false, report, stageStatuses, testStates,
+    testingNodeId = null, testingElapsedSec = 0,
     onSelect, onMove, onMoveEnd, onConnect, onRemoveNode, onRemoveEdge, onDropOperator, onCycleImpl, onTest, onWarn
   } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(zoom);
+  const [isPanning, setIsPanning] = useState(false);
+  const panCleanupRef = useRef<(() => void) | null>(null);
   const [ghost, setGhost] = useState<{ from: string; handle: string; x: number; y: number } | null>(null);
 
   useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  useEffect(() => () => { panCleanupRef.current?.(); }, []);
 
   // React 的 onWheel 为 passive，无法阻止浏览器缩放；用原生非 passive 监听实现锚点缩放。
   useEffect(() => {
@@ -156,23 +169,37 @@ export default function FlowCanvas(props: Props) {
   };
 
   const startNodeDrag = (event: React.MouseEvent, node: CanvasNode) => {
-    if (readOnly) return;
+    if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const sx = event.clientX, sy = event.clientY, ox = node.x, oy = node.y;
     let moved = false;
     const move = (ev: MouseEvent) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) <= 4) return;
       moved = true;
-      onMove(node.id, Math.max(0, Math.min(WORLD_W - NW, ox + (ev.clientX - sx) / zoom)),
-        Math.max(0, Math.min(WORLD_H - 140, oy + (ev.clientY - sy) / zoom)));
+      if (readOnly) return;
+      onMove(node.id, Math.max(0, Math.min(WORLD_W - NW, ox + dx / zoom)),
+        Math.max(0, Math.min(WORLD_H - 140, oy + dy / zoom)));
     };
-    const up = () => {
+    const cleanup = () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
-      if (moved) onMoveEnd?.();
+      window.removeEventListener('blur', cleanup);
+    };
+    const up = () => {
+      cleanup();
+      if (moved) {
+        if (!readOnly) onMoveEnd?.();
+      } else {
+        // 仅纯点击（非拖拽）时打开节点详情侧边栏，拖拽与详情完全解耦。
+        onSelect(node.id);
+      }
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
+    window.addEventListener('blur', cleanup);
   };
 
   const startConnect = (event: React.MouseEvent, node: CanvasNode, handle: string) => {
@@ -237,15 +264,65 @@ export default function FlowCanvas(props: Props) {
     onDropOperator(opId, Math.max(0, point.x - NW / 2), Math.max(0, point.y - 24));
   };
 
+  const startCanvasPan = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.button !== 1) return;
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    // 避开原生滚动条区域，防止拦截滚动条拖拽。
+    if (event.clientX >= rect.left + wrap.clientWidth || event.clientY >= rect.top + wrap.clientHeight) return;
+
+    if (event.button === 1) event.preventDefault();
+    panCleanupRef.current?.();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startScrollLeft = wrap.scrollLeft;
+    const startScrollTop = wrap.scrollTop;
+    const isLeftButton = event.button === 0;
+    let dragged = false;
+
+    const move = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragged && Math.hypot(dx, dy) <= 3) return;
+      if (!dragged) {
+        dragged = true;
+        setIsPanning(true);
+      }
+      ev.preventDefault();
+      wrap.scrollLeft = startScrollLeft - dx;
+      wrap.scrollTop = startScrollTop - dy;
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      window.removeEventListener('blur', cleanup);
+      if (panCleanupRef.current === cleanup) panCleanupRef.current = null;
+      setIsPanning(false);
+    };
+
+    const up = () => {
+      cleanup();
+      if (!dragged && isLeftButton) onSelect(null);
+    };
+
+    panCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    window.addEventListener('blur', cleanup);
+  };
+
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
       <div
         ref={wrapRef}
-        className="absolute inset-0 overflow-auto"
+        className={`absolute inset-0 overflow-auto ${isPanning ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
         style={{ backgroundImage: 'radial-gradient(circle, var(--border) 1px, transparent 1.2px)', backgroundSize: '24px 24px' }}
         onDragOver={event => { if (!readOnly) event.preventDefault(); }}
         onDrop={onDrop}
-        onMouseDown={() => onSelect(null)}
+        onMouseDown={startCanvasPan}
       >
         <div style={{ width: WORLD_W * zoom, height: WORLD_H * zoom, position: 'relative' }}>
           <div className="absolute left-0 top-0 origin-top-left" style={{ width: WORLD_W, height: WORLD_H, transform: `scale(${zoom})` }}>
@@ -290,31 +367,38 @@ export default function FlowCanvas(props: Props) {
               const color = CAT_COLOR[op.category] ?? CAT_COLOR.perception;
               const height = nodeHeight(op);
               const implName = op.impls.find(item => item.id === node.impl)?.name ?? node.impl;
-              const testable = node.op === 'detect' || node.op === 'grasp_plan';
+              const testState = testStates?.[node.id] ?? {
+                enabled: node.op === 'detect' || node.op === 'grasp_plan',
+                passed: false,
+                hint: node.op === 'detect' || node.op === 'grasp_plan' ? '点击测试当前算子' : '请先测试通过上游算子'
+              };
+              const isTestingThis = testingNodeId === node.id;
+              const testable = testState.enabled;
               const errs = nodeErrors.get(node.id);
               const hasErr = Boolean(errs && errs.length > 0);
-              const stageStatus = stageStatuses?.[node.op];
+              const stageStatus = isTestingThis ? 'running' : (stageStatuses?.[node.op] ?? (testState.passed ? 'succeeded' : undefined));
               const badge = stageStatus ? STAGE_BADGE[stageStatus] : null;
               const canCycle = !readOnly && op.impls.length > 1 && Boolean(onCycleImpl);
 
               return (
                 <div
                   key={node.id}
-                  className={`absolute w-[240px] rounded-2xl border bg-[var(--surface-elevated,var(--surface))] shadow-[0_6px_20px_rgba(15,23,42,0.1)] transition-shadow ${
-                    hasErr
-                      ? 'border-red-500 ring-2 ring-red-500/30'
-                      : selected === node.id
-                        ? 'border-indigo-500 ring-4 ring-indigo-500/20'
-                        : 'border-[var(--border)]'
+                  className={`group absolute w-[240px] ${readOnly ? 'cursor-pointer' : 'cursor-move'} rounded-2xl border bg-[var(--surface-elevated,var(--surface))] shadow-[0_6px_20px_rgba(15,23,42,0.08)] transition-shadow ${
+                    isTestingThis
+                      ? 'border-sky-500 ring-4 ring-sky-500/25'
+                      : hasErr
+                        ? 'border-red-500 ring-2 ring-red-500/30'
+                        : selected === node.id
+                          ? 'border-indigo-500 ring-4 ring-indigo-500/20'
+                          : testState.passed
+                            ? 'border-emerald-500/50'
+                            : 'border-[var(--border)]'
                   }`}
                   style={{ left: node.x, top: node.y, height }}
-                  onMouseDown={event => { event.stopPropagation(); onSelect(node.id); }}
+                  onMouseDown={event => startNodeDrag(event, node)}
                 >
                   <div className="absolute left-3.5 right-3.5 top-0 h-[3px] rounded-b" style={{ background: hasErr ? '#EF4444' : color.bar }} />
-                  <div
-                    className={`flex items-center gap-2.5 px-3 pb-2 pt-3 ${readOnly ? 'cursor-default' : 'cursor-move'}`}
-                    onMouseDown={event => startNodeDrag(event, node)}
-                  >
+                  <div className="flex items-center gap-2.5 px-3 pb-2 pt-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold text-white"
                       style={{ background: color.iconBg }}>{op.label.slice(0, 1)}</span>
                     <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-[var(--text)]">{op.label}</span>
@@ -326,7 +410,7 @@ export default function FlowCanvas(props: Props) {
                     {!readOnly && (
                       <button
                         aria-label={`删除节点 ${op.label}`}
-                        className="rounded-md p-1 text-[var(--text-muted)] hover:bg-red-500/10 hover:text-red-500"
+                        className="rounded-md p-1 text-[var(--text-muted)] opacity-45 transition-opacity hover:bg-red-500/10 hover:text-red-500 group-hover:opacity-100 focus:opacity-100"
                         onMouseDown={event => event.stopPropagation()}
                         onClick={event => { event.stopPropagation(); onRemoveNode(node.id); }}
                       >
@@ -342,7 +426,7 @@ export default function FlowCanvas(props: Props) {
                         type="button"
                         disabled={!canCycle}
                         title={canCycle ? '点击切换算法实现' : implName}
-                        onMouseDown={event => event.stopPropagation()}
+                        onMouseDown={event => { event.stopPropagation(); }}
                         onClick={event => { event.stopPropagation(); if (canCycle) onCycleImpl?.(node.id); }}
                         className={`inline-flex max-w-[130px] items-center gap-1 truncate rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 ${canCycle ? 'cursor-pointer hover:bg-indigo-500/20' : 'cursor-default'}`}
                       >
@@ -400,16 +484,24 @@ export default function FlowCanvas(props: Props) {
                     <button
                       type="button"
                       className={`w-full rounded-lg border px-2 py-1.5 text-[11.5px] font-semibold transition-colors ${
-                        testable
-                          ? 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300'
-                          : 'cursor-not-allowed border-[var(--border)] bg-[var(--surface)]/50 text-[var(--text-muted)] opacity-55'
+                        isTestingThis
+                          ? 'cursor-wait border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : testState.passed
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-55 dark:text-emerald-300'
+                            : testable
+                              ? 'border-indigo-500/35 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 disabled:opacity-55 dark:text-indigo-300'
+                              : 'cursor-not-allowed border-[var(--border)] bg-[var(--surface)]/50 text-[var(--text-muted)] opacity-55'
                       }`}
                       disabled={!testable || busy}
-                      title={testable ? '用样例输入单独运行该算子' : '该算子的测试需要上游产物，请运行整条算子流验证'}
+                      title={isTestingThis ? '正在运行单算子推理计算，请稍候…' : testState.hint}
                       onMouseDown={event => event.stopPropagation()}
                       onClick={event => { event.stopPropagation(); if (testable) onTest(node); }}
                     >
-                      <FlaskConical size={11} className="mr-1 inline" />测试
+                      {isTestingThis ? (
+                        <><Loader2 size={12} className="mr-1 inline animate-spin" />测试中… {testingElapsedSec}s</>
+                      ) : (
+                        <><FlaskConical size={11} className="mr-1 inline" />{testState.passed ? '重新测试' : testable ? '测试' : '需先测上游'}</>
+                      )}
                     </button>
                   </div>
                 </div>
