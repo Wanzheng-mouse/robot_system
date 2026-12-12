@@ -167,15 +167,6 @@ async function startServer() {
   app.use('/api', requireAuth, calibrationRoutes);
   app.use('/api', requireAuth, visionRoutes);
 
-  // Health check
-  app.get('/api/health', (req, res) => {
-    res.json({
-      status: 'online',
-      timestamp: new Date().toISOString(),
-      version: '1.4.0-separated'
-    });
-  });
-
   // 生产模式：Serving 前端静态文件
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.resolve(__dirname, '../dist')));

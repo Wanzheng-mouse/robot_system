@@ -38,6 +38,8 @@ interface NoticeModalProps {
   onClose: () => void;
   onConfirm?: () => void;            // 用户点"我知道了"时回调
   noticeVersion?: string;             // 公告数据版本号
+  appVersion?: string;                // 主应用版本号
+  buildDate?: string;                 // 构建日期
 }
 
 // ============================================
@@ -241,6 +243,8 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
   onClose,
   onConfirm,
   noticeVersion = '1.0.0',
+  appVersion,
+  buildDate,
 }) => {
   const [dismissForSession, setDismissForSession] = useState(false);
 
@@ -275,9 +279,20 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
     onConfirm?.();
   };
 
-  // 拆分主公告与次要公告
-  const primary = notices.find((n) => n.primary) ?? notices[0];
-  const secondary = notices.filter((n) => n.id !== primary.id);
+  // 拆分主公告与次要公告（版本卡随主应用版本号与构建日期同步）
+  const versionText = appVersion || noticeVersion;
+  const resolvedNotices = notices.map((item) => (
+    item.id === 'system-version'
+      ? {
+          ...item,
+          title: `系统版本 v${versionText}`,
+          content: `当前系统版本 v${versionText}${buildDate ? `，构建日期 ${buildDate}` : ''}。集成实时监控、算子流编排与诊断日志分类视图。`,
+          ...(buildDate ? { timestamp: `${buildDate}T00:00:00+08:00` } : {}),
+        }
+      : item
+  ));
+  const primary = resolvedNotices.find((n) => n.primary) ?? resolvedNotices[0];
+  const secondary = resolvedNotices.filter((n) => n.id !== primary.id);
 
   return (
     <AnimatePresence>

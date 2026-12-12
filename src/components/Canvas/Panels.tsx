@@ -1,5 +1,5 @@
 import React, { useState, useId, useRef } from 'react';
-import { Bell, RefreshCw, ArrowRight, Key, LogOut, Eye, EyeOff, Loader2, AlertCircle, Info, Hexagon, BellOff, Package, Wifi, Cpu, Sun, Moon, Github, FileText, MessageSquare, Box } from 'lucide-react';
+import { Bell, RefreshCw, ArrowRight, Key, LogOut, Eye, EyeOff, Loader2, AlertCircle, Info, Hexagon, BellOff, Package, Wifi, Cpu, Sun, Moon, Box } from 'lucide-react';
 import type { User } from '../../types';
 import { useToast } from '../Toast';
 import { useMessageCenter } from '../../hooks/useMessageCenter';
@@ -370,12 +370,13 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
         </div>
       </div>
 
-      {/* Form (body 可滚动) */}
+      {/* Form (body 可滚动 + footer 固定，避免输入框失焦提示引起取消按钮位移) */}
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="flex-1 overflow-y-auto p-6 flex flex-col gap-4"
+        className="flex-1 min-h-0 flex flex-col"
       >
+        <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
         {/* Current user info */}
         <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl">
           <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold">
@@ -540,11 +541,14 @@ const PasswordPanel: React.FC<PasswordPanelProps> = ({ user, onClose }) => {
           )}
         </div>
 
-        <div className="flex items-center gap-2 pt-2">
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/40 flex items-center gap-2 shrink-0">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={onClose}
-            className="flex-1 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 rounded-xl transition-colors border border-slate-200"
+            className="flex-1 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-white rounded-xl transition-colors border border-slate-200"
           >
             取消
           </button>
@@ -747,26 +751,8 @@ const AboutPanel: React.FC<AboutPanelProps> = ({
         </div>
       </div>
 
-      {/* ⑤ 外链行 */}
-      <div className="flex items-center justify-center gap-4 py-2">
-        {[
-          { icon: Github, label: 'GitHub' },
-          { icon: FileText, label: '文档' },
-          { icon: MessageSquare, label: '反馈' },
-        ].map(({ icon: Icon, label }) => (
-          <button
-            key={label}
-            type="button"
-            className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-          >
-            <Icon size={12} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* ⑥ 版权(自动年) */}
-      <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center px-4">
+      {/* ⑤ 版权(自动年) */}
+      <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center px-4 pt-2">
         © {new Date().getFullYear()} IPRIS Robot System · All rights reserved<br />
         智能机器人控制系统 · 集成视觉检测、任务调度与机械臂控制
       </p>

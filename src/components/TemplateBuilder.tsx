@@ -128,6 +128,7 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   const [isClustering, setIsClustering] = useState(false);
   const [clusterProgress, setClusterProgress] = useState(0);
   const [clusterResult, setClusterResult] = useState<{centerCount: number, simGroups: number} | null>(null);
+  const [clusterError, setClusterError] = useState<string | null>(null);
   const [clusterParams, setClusterParams] = useState({
     t1: 0.6,
     t2: 0.95,
@@ -380,12 +381,17 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   };
 
   // 开始聚类
+  const hasCompletedCollection = sessions.some(s => s.status === 'completed');
   const startClustering = async () => {
-    if (!sessions.some(s => s.status === 'completed')) return;
+    if (!hasCompletedCollection) {
+      setClusterError('尚未完成数据采集，请先在「开始采集」步骤采集图像后再执行聚类。');
+      return;
+    }
 
     setIsClustering(true);
     setClusterProgress(0);
     setClusterResult(null);
+    setClusterError(null);
 
     const progressInterval = setInterval(() => {
       setClusterProgress(prev => Math.min(prev + 10, 90));
@@ -408,10 +414,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         setClusterProgress(100);
         setClusterResult({ centerCount: data.centerCount, simGroups: data.simGroups });
       } else {
-        console.error('聚类失败:', data.message);
+        setClusterError(data.message || '聚类执行失败，请检查采集数据目录');
       }
-    } catch (e) {
-      console.error('聚类请求失败', e);
+    } catch {
+      clearInterval(progressInterval);
+      setClusterError('聚类请求失败，请检查后端服务与采集目录');
     } finally {
       setIsClustering(false);
     }
@@ -716,23 +723,25 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       <div className="flex items-center gap-2 overflow-x-auto pb-2 shrink-0">
         {STEPS.map((s, i) => {
           const Icon = s.icon;
+          const curIdx = STEPS.findIndex(x => x.key === currentStep);
           const isActive = currentStep === s.key;
-          const isPast = STEPS.findIndex(x => x.key === currentStep) > i;
+          const isPast = curIdx > i;
+          const isFuture = i > curIdx;
           return (
             <button
               key={s.key}
+              type="button"
+              disabled={isFuture}
+              title={isFuture ? '请先完成前置步骤后按向导推进' : s.desc}
               onClick={() => {
-                // 只能回退，不能跳步
-                const curIdx = STEPS.findIndex(x => x.key === currentStep);
-                const thisIdx = STEPS.findIndex(x => x.key === s.key);
-                if (thisIdx <= curIdx) setCurrentStep(s.key);
+                if (!isFuture) setCurrentStep(s.key);
               }}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shrink-0 ${
                 isActive
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200/50'
                   : isPast
                   ? 'bg-indigo-100/60 text-indigo-600 hover:bg-indigo-200/60'
-                  : 'bg-white/80 text-slate-500 hover:bg-white shadow-sm border border-slate-200/50'
+                  : 'bg-white/60 text-slate-400 border border-slate-200/50 opacity-60 cursor-not-allowed'
               }`}
             >
               <Icon size={16} />
@@ -1715,9 +1724,11 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
             <div className="bg-white/95 rounded-2xl border border-slate-300/50 p-4">
               <h4 className="text-sm font-medium text-slate-700 mb-3">聚类控制</h4>
               <button
+                type="button"
                 onClick={startClustering}
-                disabled={isClustering}
-                className="w-full py-3 bg-violet-600 text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
+                disabled={isClustering || !hasCompletedCollection}
+                title={!hasCompletedCollection ? '请先在「开始采集」步骤完成采集后再执行聚类' : '开始图像聚类'}
+                className="w-full py-3 bg-violet-600 text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed rounded-xl font-bold transition-colors flex items-center justify-center gap-2"
               >
                 {isClustering ? (
                   <>
@@ -1731,6 +1742,16 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                   </>
                 )}
               </button>
+              {!hasCompletedCollection && (
+                <p className="mt-2 text-xs text-amber-600">
+                  请先在「开始采集」步骤完成至少一次采集后再执行聚类。
+                </p>
+              )}
+              {clusterError && (
+                <p role="alert" className="mt-2 text-xs text-rose-600 font-medium">
+                  {clusterError}
+                </p>
+              )}
             </div>
 
             {/* 前往自动标注按钮 */}

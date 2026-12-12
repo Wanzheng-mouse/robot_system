@@ -146,10 +146,10 @@ class RobotDaemon:
             print(f"[daemon] stop_motion error: {exc}", file=sys.stderr)
 
     def _safe_estop(self):
+        self.estop = True
+        self.abort_event.set()
         try:
-            ok, msg = self.robot.emergency_stop()
-            if ok:
-                self.estop = True
+            _, msg = self.robot.emergency_stop()
             print(f"[daemon] emergency_stop: {msg}", file=sys.stderr)
         except Exception as exc:  # noqa: BLE001
             print(f"[daemon] emergency_stop error: {exc}", file=sys.stderr)
@@ -256,11 +256,16 @@ class RobotDaemon:
         if action == "emergency_stop":
             if not self.safety.get("emergencyStopEnabled", True):
                 return {"success": False, "message": "后端急停已在配置中心禁用，请使用硬件急停"}
+            # 故障安全：先锁定软件急停与中止信号，再尝试下发硬件停止
+            self.estop = True
+            self.abort_event.set()
             ok, msg = robot.emergency_stop()
-            if ok:
-                self.estop = True
-                self.abort_event.set()
-            return {"success": bool(ok), "message": msg}
+            return {
+                "success": True,
+                "estop": True,
+                "hardwareStopped": bool(ok),
+                "message": msg if ok else f"软件急停已锁定（{msg}）"
+            }
 
         if action == "reset_estop":
             self.estop = False

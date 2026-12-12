@@ -1,26 +1,32 @@
 import React from 'react';
-import { AlertOctagon, AlertTriangle, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Cpu, Loader2, RefreshCw, RotateCcw, X } from 'lucide-react';
 import type { RoleType } from '../types';
 import type { RobotAlarm } from '../hooks/useRobotSafety';
 
 interface SafetyBannerProps {
   estop: boolean;
   connected: boolean | null;
+  simulated?: boolean;
+  simSwitching?: boolean;
   alarm: RobotAlarm | null;
   userRole: RoleType;
   onResetEstop: () => void;
   onClearAlarm: () => void;
   onRetry: () => void;
+  onToggleSimulation?: (enabled: boolean) => void;
 }
 
 const SafetyBanner: React.FC<SafetyBannerProps> = ({
   estop,
   connected,
+  simulated = false,
+  simSwitching = false,
   alarm,
   userRole,
   onResetEstop,
   onClearAlarm,
-  onRetry
+  onRetry,
+  onToggleSimulation
 }) => {
   const canOperate = userRole === 'admin' || userRole === 'engineer';
 
@@ -92,15 +98,59 @@ const SafetyBanner: React.FC<SafetyBannerProps> = ({
           <AlertTriangle size={18} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-black">机械臂离线 · 运动功能已锁定</p>
-          <p className="text-xs text-amber-600 mt-0.5">当前仅可查看状态，检查网络/急停/配置中心 IP 后重试。</p>
+          <p className="text-sm font-black">机械臂离线 · 真机运动功能已锁定</p>
+          <p className="text-xs text-amber-600 mt-0.5">
+            当前仅可查看状态或在示教页开启本地 3D 预览；管理员/工程师也可启动后端仿真模式进行全链路示教演练。
+          </p>
         </div>
-        <button
-          onClick={onRetry}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/80 border border-amber-200 text-xs font-black hover:bg-white transition-all"
-        >
-          <RefreshCw size={13} /> 重试连接
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canOperate && onToggleSimulation && (
+            <button
+              type="button"
+              onClick={() => onToggleSimulation(true)}
+              disabled={simSwitching}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black hover:bg-indigo-700 transition-all disabled:opacity-50"
+            >
+              {simSwitching ? <Loader2 size={13} className="animate-spin" /> : <Cpu size={13} />}
+              {simSwitching ? '正在启动仿真…' : '启动仿真模式'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={simSwitching}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/80 border border-amber-200 text-xs font-black hover:bg-white transition-all disabled:opacity-50"
+          >
+            <RefreshCw size={13} /> 重试连接
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (simulated && connected === true) {
+    return (
+      <div className="mx-4 mt-3 rounded-[20px] border border-indigo-200/80 bg-indigo-50/80 backdrop-blur-xl shadow-lg shadow-indigo-500/10 px-5 py-2.5 flex flex-wrap items-center gap-3 text-indigo-800" role="status">
+        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+          <Cpu size={18} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-black">仿真机械臂模式运行中 · 已与真机隔离</p>
+          <p className="text-xs text-indigo-600 mt-0.5">
+            所有示教点动、关节运动、路点与轨迹均在后端仿真适配器执行，不会驱动真实机械臂。
+          </p>
+        </div>
+        {canOperate && onToggleSimulation && (
+          <button
+            type="button"
+            onClick={() => onToggleSimulation(false)}
+            disabled={simSwitching}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/90 border border-indigo-200 text-indigo-700 text-xs font-black hover:bg-white transition-all disabled:opacity-50 shrink-0"
+          >
+            {simSwitching ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+            {simSwitching ? '正在切换…' : '切回真机模式'}
+          </button>
+        )}
       </div>
     );
   }

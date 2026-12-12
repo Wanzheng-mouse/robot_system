@@ -142,15 +142,23 @@ class RobotClient:
         return False, f"重连失败，已尝试 {max_retries} 次"
 
     def emergency_stop(self) -> Tuple[bool, str]:
-        """立即停止机械臂所有运动"""
+        """立即停止机械臂所有运动（法奥 SDK 使用 StopMotion / ImmStopJOG）"""
         if self._simulated:
             return True, "模拟急停已触发"
-        if not self._robot:
+        if not self._robot or not self.is_connected():
             return False, "机械臂未连接"
 
         try:
-            # 调用 Robot.py 的急停方法
-            self._robot.EmgcStop()
+            errors = []
+            stop_err = self._robot.StopMotion()
+            if stop_err not in (0, None):
+                errors.append(f"StopMotion={stop_err}")
+            if hasattr(self._robot, "ImmStopJOG"):
+                jog_err = self._robot.ImmStopJOG()
+                if jog_err not in (0, None):
+                    errors.append(f"ImmStopJOG={jog_err}")
+            if errors:
+                return False, f"硬件停止返回错误码: {', '.join(errors)}"
             return True, "急停已触发"
         except Exception as e:
             return False, f"急停异常: {str(e)}"
@@ -171,7 +179,7 @@ class RobotClient:
     def move_joints(self, j1: float, j2: float, j3: float, j4: float, j5: float, j6: float, speed: float = 50, timeout: float = 60.0, cancel_event=None) -> Tuple[bool, str]:
         """移动机械臂关节到目标角度，并等待到位信号"""
         if self._simulated:
-            time.sleep(min(0.3, max(0.05, timeout / 20.0)))
+            time.sleep(min(0.05, max(0.01, timeout / 200.0)))
             if cancel_event is not None and cancel_event.is_set():
                 return False, "已取消"
             self._sim_joints = [float(j1), float(j2), float(j3), float(j4), float(j5), float(j6)]
@@ -207,7 +215,7 @@ class RobotClient:
     def move_to_position(self, x: float, y: float, z: float, rx: float, ry: float, rz: float, speed: float = 50, timeout: float = 60.0, cancel_event=None) -> Tuple[bool, str]:
         """移动TCP到目标位置（直线运动），并等待到位信号"""
         if self._simulated:
-            time.sleep(min(0.3, max(0.05, timeout / 20.0)))
+            time.sleep(min(0.05, max(0.01, timeout / 200.0)))
             if cancel_event is not None and cancel_event.is_set():
                 return False, "已取消"
             self._sim_tcp = [float(x), float(y), float(z), float(rx), float(ry), float(rz)]
@@ -478,6 +486,12 @@ class RobotClient:
         except Exception as e:
             return False, f"放置失败: {str(e)}"
 
+    def _waypoints_filename(self) -> str:
+        """仿真与真机路点文件隔离，避免仿真路点污染真实机械臂路点数据。"""
+        if self._simulated:
+            return "waypoints_sim.dat"
+        return f"waypoints_{self.ip.replace('.', '_')}.dat"
+
     def save_waypoint(self, name: str) -> Tuple[bool, str]:
         """保存当前位姿为路点"""
         if self._simulated:
@@ -493,10 +507,10 @@ class RobotClient:
                 return False, f"保存路点失败: {str(e)}"
 
         try:
-            timestamp = int(time.time())
+            timestamp = int(time.time() * 1000)
             waypoint_id = f"wp_{timestamp}"
-            # 保存到本地文件
-            with open(f"waypoints_{self.ip.replace('.', '_')}.dat", "a", encoding="utf-8") as f:
+            # 保存到本地文件（仿真与真机独立存储）
+            with open(self._waypoints_filename(), "a", encoding="utf-8") as f:
                 f.write(f"{waypoint_id}|{name}|{','.join(map(str, pose))}|{','.join(map(str, joints))}\n")
             return True, f"路点 '{name}' 已保存"
         except Exception as e:
@@ -505,7 +519,7 @@ class RobotClient:
     def delete_waypoint(self, waypoint_id: str) -> Tuple[bool, str]:
         """删除指定路点"""
         import os
-        filename = f"waypoints_{self.ip.replace('.', '_')}.dat"
+        filename = self._waypoints_filename()
         if not os.path.exists(filename):
             return False, "路点文件不存在"
         try:
@@ -523,7 +537,7 @@ class RobotClient:
     def rename_waypoint(self, waypoint_id: str, new_name: str) -> Tuple[bool, str]:
         """重命名指定路点"""
         import os
-        filename = f"waypoints_{self.ip.replace('.', '_')}.dat"
+        filename = self._waypoints_filename()
         if not os.path.exists(filename):
             return False, "路点文件不存在"
         name = (new_name or "").strip()
@@ -552,7 +566,7 @@ class RobotClient:
     def load_waypoints(self) -> Tuple[bool, List[dict], str]:
         """加载所有路点"""
         import os
-        filename = f"waypoints_{self.ip.replace('.', '_')}.dat"
+        filename = self._waypoints_filename()
         if not os.path.exists(filename):
             return True, [], "无保存的路点"
 
@@ -592,7 +606,8 @@ class RobotClient:
                 print(f"正在移动到路点 {i+1}/{len(selected)}: {wp['name']}")
                 joints = wp["joints"]
                 if self._simulated:
-                    self._sim_joints = list(joints)
+                    self._sim_joints = [float(v) for v in joints]
+                    self._sim_tcp = self.sim_forward_kinematics_tcp(self._sim_joints)
                     time.sleep(0.1)
                     continue
 

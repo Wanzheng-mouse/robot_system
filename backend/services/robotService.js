@@ -48,6 +48,7 @@ export class RobotService {
     this.queueFrozen = false;
     this.sentCommands = 0;
     this.sentByAction = Object.create(null);
+    this.simulated = process.env.IPRIS_ROBOT_SIM === '1';
   }
 
   isReady() {
@@ -82,7 +83,11 @@ export class RobotService {
         cwd: path.resolve(__dirname, '../..'),
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
+        env: {
+          ...process.env,
+          PYTHONIOENCODING: 'utf-8',
+          IPRIS_ROBOT_SIM: this.simulated ? '1' : '0'
+        }
       });
       trackProcess(proc);
     } catch (err) {
@@ -95,7 +100,7 @@ export class RobotService {
     this.lastState = null;
     // 启动宽限：Python 导入 Robot.py/torch 可能超过 2s，不能让它刚启动就被看门狗判定失联
     this.lastStateAt = Date.now();
-    console.log(`[RobotService] 守护进程已启动 (pid=${proc.pid}, ip=${ip})`);
+    console.log(`[RobotService] 守护进程已启动 (pid=${proc.pid}, ip=${ip}, simulated=${this.simulated})`);
     // 把配置中心的安全参数下发给 daemon（软限位/工作空间/断连与碰撞策略）
     this.applySafetyConfig().catch((err) => {
       console.warn('[RobotService] 应用安全配置失败:', err.message);
@@ -113,10 +118,14 @@ export class RobotService {
       console.error('[RobotService] 守护进程错误:', err.message);
     });
 
-    proc.on('close', (code) => this.handleDaemonClose(code));
+    proc.on('close', (code) => this.handleDaemonClose(code, proc));
   }
 
-  handleDaemonClose(code = null) {
+  handleDaemonClose(code = null, closedProc = null) {
+    if (closedProc && this.proc !== closedProc) {
+      // 已被 stopDaemon() 主动替换的旧进程退出，不触发崩溃告警
+      return;
+    }
     console.warn(`[RobotService] 守护进程退出 (code=${code})`);
     this.ready = false;
     this.proc = null;
@@ -657,9 +666,16 @@ export class RobotService {
   stopDaemon() {
     if (!this.proc) return;
     const proc = this.proc;
+    const hadUnfinished = Boolean(this.inFlight && !SAFETY_ACTIONS.has(this.inFlight.action))
+      || this.pending.size > 0
+      || this.unconfirmedCommands().length > 0;
     this.ready = false;
     this.proc = null;
-    this.freezeQueue();
+    this.inFlight = null;
+    // 仅在存在在途或未确认命令时冻结队列；空载主动重启（如切换仿真/应用 IP）不误冻结
+    if (hadUnfinished) {
+      this.freezeQueue();
+    }
     this.rejectAll(Object.assign(new Error('机器人服务已停止，在途命令结果未知'), {
       code: 'ROBOT_UNCONFIRMED'
     }));
@@ -682,6 +698,63 @@ export class RobotService {
       this.restartTimer = null;
       this.start();
     }, 1000);
+  }
+
+  async setSimulated(enabled, operator = 'system') {
+    if (activeRunModes().length > 0) {
+      throw new Error('当前存在运行中的算法任务，禁止切换仿真/真机模式');
+    }
+    if (this.unconfirmedCommands().length > 0 || this.queueFrozen) {
+      throw new Error('存在未确认运动命令，请先人工确认后再切换仿真/真机模式');
+    }
+    const next = Boolean(enabled);
+    if (this.simulated === next && this.isReady() && this.lastState && Boolean(this.lastState.simulated) === next) {
+      return {
+        success: true,
+        simulated: next,
+        connected: Boolean(this.lastState.connected),
+        estop: Boolean(this.lastState.estop),
+        message: next ? '当前已处于仿真机械臂模式' : '当前已处于真实机械臂模式'
+      };
+    }
+
+    this.simulated = next;
+    this.lastState = null;
+    logModel.write({
+      event_type: 'mode',
+      level: 'info',
+      category: '安全',
+      message: next ? '切换至仿真机械臂模式（仅仿真适配器运行，不驱动真机）' : '切回真实机械臂模式',
+      operator,
+      event_data: { simulated: next }
+    }).catch(() => {});
+
+    await this.restart();
+
+    // 等待新守护进程上报首个与目标模式一致的状态帧（最多约 10 秒）
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (this.lastState && Boolean(this.lastState.simulated) === next) {
+        return {
+          success: true,
+          simulated: next,
+          connected: Boolean(this.lastState.connected),
+          estop: Boolean(this.lastState.estop),
+          message: next
+            ? '已启动仿真机械臂模式（所有示教指令仅在仿真适配器中执行，不驱动真机）'
+            : (this.lastState.connected ? '已切回真实机械臂模式并连接成功' : '已切回真实机械臂模式（当前真机未连接）')
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+
+    return {
+      success: true,
+      simulated: next,
+      connected: Boolean(this.lastState?.connected),
+      estop: Boolean(this.lastState?.estop),
+      message: next ? '仿真守护进程正在启动，请稍候查看状态' : '已切换为真机模式，守护进程正在重连'
+    };
   }
 
   async shutdown() {

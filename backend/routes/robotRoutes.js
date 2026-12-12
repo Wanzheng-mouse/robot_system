@@ -357,6 +357,19 @@ router.post('/robot/diagnose', canControl, async (req, res) => {
   }
 })
 
+router.post('/robot/simulation-mode', canControl, async (req, res) => {
+  try {
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'enabled 必须是布尔值' });
+    }
+    const operator = req.user?.username || req.body?.operator || 'system';
+    const result = await robotService.setSimulated(req.body.enabled, operator);
+    res.json(result);
+  } catch (err) {
+    res.status(409).json({ success: false, message: err?.message || '切换仿真模式失败' });
+  }
+});
+
 router.post('/robot/reconnect', canControl, async (req, res) => {
   try {
     if (!useRobotService()) {
@@ -677,7 +690,14 @@ router.put('/robot/waypoints/:id', canControl, async (req, res) => {
 
 router.post('/robot/execute_trajectory', canControl, async (req, res) => {
   try {
-    const waypointIds = toNumberArray(req.body.waypointIds, '路点列表');
+    const rawIds = req.body.waypointIds;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return res.status(400).json({ success: false, message: '路点列表不能为空' });
+    }
+    const waypointIds = rawIds.map((item) => String(item ?? '').trim());
+    if (waypointIds.some((id) => !id || id.length > 64)) {
+      return res.status(400).json({ success: false, message: '路点列表中存在无效 ID' });
+    }
     const speed = toNumber(req.body.speed ?? 30, '速度');
     const motionTimeout = await getMotionTimeout();
     const routeTimeout = Math.min(600000, motionTimeout * 1000 * Math.max(1, waypointIds.length) + 15000);

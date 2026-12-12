@@ -18,6 +18,7 @@ import {
 interface LoginViewProps {
   onLogin: (user: any) => void;
   appVersion: string;
+  sessionNotice?: string | null;
 }
 
 type RoleType = 'admin' | 'operator' | 'engineer';
@@ -51,7 +52,7 @@ const roleConfigs = {
   }
 };
 
-const LoginView: React.FC<LoginViewProps> = ({ onLogin, appVersion }) => {
+const LoginView: React.FC<LoginViewProps> = ({ onLogin, appVersion, sessionNotice }) => {
   const [selectedRole, setSelectedRole] = useState<RoleType>('admin');
   const [loading, setLoading] = useState(false);
   const [username, setUsername] = useState('');
@@ -225,10 +226,17 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, appVersion }) => {
           </div>
 
           <AnimatePresence mode="wait">
-            {error && (
-              <motion.div initial={{ opacity: 0, height: 0, y: -10 }} animate={{ opacity: 1, height: 'auto', y: 0 }} exit={{ opacity: 0, height: 0, y: -10 }} role="alert" className="ds-badge-danger border p-3 rounded-xl flex items-center gap-3 mb-4 overflow-hidden">
+            {(error || sessionNotice) && (
+              <motion.div
+                key={error ? 'err' : 'notice'}
+                initial={{ opacity: 0, height: 0, y: -10 }}
+                animate={{ opacity: 1, height: 'auto', y: 0 }}
+                exit={{ opacity: 0, height: 0, y: -10 }}
+                role="alert"
+                className={`${error ? 'ds-badge-danger' : 'border-amber-300 bg-amber-50 text-amber-800'} border p-3 rounded-xl flex items-center gap-3 mb-4 overflow-hidden`}
+              >
                 <AlertCircle size={18} className="shrink-0" />
-                <span className="text-xs font-bold">{error}</span>
+                <span className="text-xs font-bold">{error || sessionNotice}</span>
               </motion.div>
             )}
           </AnimatePresence>

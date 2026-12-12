@@ -66,6 +66,7 @@ export const initTrainingTables = () => new Promise((resolve) => {
         dataset_yaml        TEXT    NOT NULL DEFAULT '',
         output_dir          TEXT    NOT NULL DEFAULT '',
         error_msg           TEXT    NOT NULL DEFAULT '',
+        note                TEXT    NOT NULL DEFAULT '',
         operator            TEXT    NOT NULL DEFAULT '',
         started_at          DATETIME,
         completed_at        DATETIME,
@@ -98,8 +99,10 @@ export const initTrainingTables = () => new Promise((resolve) => {
     trainingDb.run(`CREATE INDEX IF NOT EXISTS idx_model_active ON trained_models(is_active)`);
     trainingDb.run(`CREATE INDEX IF NOT EXISTS idx_model_type ON trained_models(model_type)`);
 
-    // 为已有数据库补充 registered_model_id 字段
+    // 为已有数据库补充 registered_model_id 与 note 字段
     trainingDb.run(`ALTER TABLE trained_models ADD COLUMN registered_model_id INTEGER`, () => {});
+    trainingDb.run(`ALTER TABLE training_sessions ADD COLUMN note TEXT NOT NULL DEFAULT ''`, () => {});
+    trainingDb.run(`ALTER TABLE trained_models ADD COLUMN note TEXT NOT NULL DEFAULT ''`, () => {});
 
     trainingDb.run('SELECT 1', () => {
       console.log(' [DB] training.db 表初始化完成');

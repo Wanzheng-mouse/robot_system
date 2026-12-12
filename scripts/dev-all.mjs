@@ -11,6 +11,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,6 +124,17 @@ function attachOutput(stream, { logFile, prefix, tailLines, verbose }) {
   });
 }
 
+function isPortInUse(port) {
+  return new Promise(resolve => {
+    const socket = net.createConnection({ port, host: '127.0.0.1' });
+    const done = result => { socket.destroy(); resolve(result); };
+    socket.setTimeout(300);
+    socket.once('connect', () => done(true));
+    socket.once('timeout', () => done(false));
+    socket.once('error', () => done(false));
+  });
+}
+
 function probeHttp(url) {
   return new Promise(resolve => {
     const req = http.get(url, { timeout: 1000 }, res => {
@@ -161,7 +173,7 @@ function killTree(child) {
   }
 }
 
-function main() {
+async function main() {
   const backendPort = resolveBackendPort();
   const envDir = findCondaEnvDir(CONDA_ENV_NAME);
   if (!envDir) {
@@ -189,6 +201,21 @@ function main() {
   if (DRY_RUN) {
     console.log('[dry-run] 环境与端口校验通过。');
     process.exit(0);
+  }
+
+  // 启动前先检测端口占用，避免探活命中已有进程并误报「已就绪」
+  const [backendBusy, frontendBusy] = await Promise.all([
+    isPortInUse(backendPort),
+    isPortInUse(5173)
+  ]);
+  if (backendBusy || frontendBusy) {
+    if (backendBusy) {
+      console.error(`[启动失败] 后端端口 ${backendPort} 已被占用，请先关闭已有后端或通过 IPRIS_BACKEND_PORT 更换端口。`);
+    }
+    if (frontendBusy) {
+      console.error('[启动失败] 前端端口 5173 已被占用，请先关闭已有前端服务。');
+    }
+    process.exit(1);
   }
 
   fs.mkdirSync(LOG_DIR, { recursive: true });

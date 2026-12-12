@@ -114,6 +114,8 @@ const AppContent: React.FC<AppContentProps> = ({
   // 中央画布当前激活面板：null = 关闭 | 'messages' | 'password' | 'logout' | 'about'
   const [activePanel, setActivePanel] = useState<CanvasPanelKey>(null);
   const [activeTab, setActiveTab] = useState<TabKey>(() => readTraceLocation() ? 'trace' : 'monitor');
+  const [editingFlowId, setEditingFlowId] = useState<string | null>(null);
+  const [pendingTaskFlowId, setPendingTaskFlowId] = useState<string | null>(null);
   const [traceLocation, setTraceLocation] = useState(readTraceLocation);
   const [monitorBusy, setMonitorBusy] = useState(false);
   const { warning } = useToast();
@@ -132,7 +134,19 @@ const AppContent: React.FC<AppContentProps> = ({
   const selectTab = (tab: TabKey) => {
     if (tab === 'trace') { openTrace(); return; }
     if (traceLocation) { writeTraceLocation(null); setTraceLocation(null); }
+    if (tab === 'flow') setEditingFlowId(null);
     setActiveTab(tab);
+  };
+  const openFlowEditor = (flowId?: string) => {
+    if (monitorBusy) { warning('请先完成或取消当前算法执行，再切换至算子流编排。'); return; }
+    if (traceLocation) { writeTraceLocation(null); setTraceLocation(null); }
+    setEditingFlowId(flowId ?? null);
+    setActiveTab('flow');
+  };
+  const openTaskWithFlow = (flowId: string) => {
+    if (traceLocation) { writeTraceLocation(null); setTraceLocation(null); }
+    setPendingTaskFlowId(flowId);
+    setActiveTab('task');
   };
   useEffect(() => {
     const onPopState = () => {
@@ -161,6 +175,7 @@ const AppContent: React.FC<AppContentProps> = ({
   // 消息中心控制（常驻，确保 WS 连接持续 + 未读数实时更新）。
   // 此处调用合法，因为 AppContent 渲染在 <ToastProvider> 子树内，
   // ToastContext 已有值，useToast() 不会再抛 "must be used within ToastProvider"。
+  const toast = useToast();
   const mc = useMessageCenterController();
   const [systemMode, setSystemMode] = useState<SystemMode>('PRODUCTION');
   const [currentTask, setCurrentTask] = useState<Task | null>(null);
@@ -180,8 +195,10 @@ const AppContent: React.FC<AppContentProps> = ({
     alerts?: { level: string; count24h: number };
   } | null>(null);
 
-  // 机械臂连接状态
+  // 机械臂连接与仿真模式状态
   const [robotConnected, setRobotConnected] = useState<boolean | null>(null);
+  const [robotSimulated, setRobotSimulated] = useState(false);
+  const [simSwitching, setSimSwitching] = useState(false);
   const robotCheckInFlightRef = useRef(false);
   // B4：实时安全状态（WS /ws/robot）
   const safety = useRobotSafety();
@@ -189,7 +206,10 @@ const AppContent: React.FC<AppContentProps> = ({
   // WS 状态优先于轮询结果
   useEffect(() => {
     if (safety.connected !== null) setRobotConnected(safety.connected);
-  }, [safety.connected]);
+    if (safety.state && typeof safety.state.simulated === 'boolean') {
+      setRobotSimulated(safety.state.simulated);
+    }
+  }, [safety.connected, safety.state]);
 
   // 检测机械臂连接状态（防重入 + 超时保护）
   const checkRobotConnection = async () => {
@@ -200,13 +220,47 @@ const AppContent: React.FC<AppContentProps> = ({
       const data = await res.json();
       if (res.ok && data.success !== false) {
         setRobotConnected(Boolean(data.connected));
+        if (typeof data.simulated === 'boolean') setRobotSimulated(data.simulated);
       } else {
         setRobotConnected(false);
+        if (typeof data?.simulated === 'boolean') setRobotSimulated(data.simulated);
       }
     } catch {
       setRobotConnected(false);
     } finally {
       robotCheckInFlightRef.current = false;
+    }
+  };
+
+  // 受控切换后端仿真/真机守护进程模式（仅 admin/engineer，且与真机严格隔离）
+  const handleToggleSimulation = async (enabled: boolean) => {
+    if (simSwitching) return;
+    setSimSwitching(true);
+    try {
+      const res = await fetch('/api/robot/simulation-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+        signal: AbortSignal.timeout(20000)
+      });
+      const text = await res.text();
+      let data: any = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+      if (!res.ok || !data || data.success !== true) {
+        const msg = res.status === 404
+          ? '后端尚未加载仿真切换接口，请先重启后端服务'
+          : (data?.message || `切换失败（HTTP ${res.status}）`);
+        toast.error(msg);
+        return;
+      }
+      setRobotSimulated(Boolean(data.simulated));
+      setRobotConnected(Boolean(data.connected));
+      safety.clearAlarm();
+      toast.success(data.message || (enabled ? '已进入仿真机械臂模式' : '已切回真实机械臂模式'));
+    } catch (err: any) {
+      toast.error(err?.name === 'TimeoutError' ? '切换仿真模式超时，请稍后重试' : (err?.message || '切换仿真模式失败'));
+    } finally {
+      setSimSwitching(false);
     }
   };
 
@@ -237,7 +291,13 @@ const AppContent: React.FC<AppContentProps> = ({
 
     const fetchMetrics = async () => {
       try {
-        const response = await fetch('/api/system/metrics');
+        const response = await fetch('/api/system/metrics', { credentials: 'include' });
+        if (response.status === 401) {
+          window.dispatchEvent(new CustomEvent('ipris:session-expired', {
+            detail: '登录会话已失效（可能因后端重启或超时），请重新登录'
+          }));
+          return;
+        }
         if (response.ok) {
           const data = await response.json();
           setBackendOnline(true);
@@ -268,7 +328,13 @@ const AppContent: React.FC<AppContentProps> = ({
 
     const fetchSummary = async () => {
       try {
-        const res = await fetch('/api/system/status', { signal: AbortSignal.timeout(8000) });
+        const res = await fetch('/api/system/status', { credentials: 'include', signal: AbortSignal.timeout(8000) });
+        if (res.status === 401) {
+          window.dispatchEvent(new CustomEvent('ipris:session-expired', {
+            detail: '登录会话已失效（可能因后端重启或超时），请重新登录'
+          }));
+          return;
+        }
         const data = await res.json();
         if (res.ok && data.success) {
           setSystemSummary(data.data);
@@ -390,14 +456,26 @@ const AppContent: React.FC<AppContentProps> = ({
             robotConnected={robotConnected}
             robotEstop={safety.estop}
             onOpenTrace={openTrace}
+            onOpenFlow={user.role !== 'operator' ? openFlowEditor : undefined}
             onExecutionBusy={setMonitorBusy}
             onOpenCalibration={() => { setActiveConfigSub('calibration'); setActiveTab('config'); }}
+            onOpenModelManagement={() => { setActiveConfigSub('model'); setActiveTab('config'); }}
           />
         );
       case 'trace':
         return <AlgorithmRunsView recordKey={traceLocation === 'list' ? null : traceLocation} onSelect={id => openTrace(id ?? undefined)} />;
       case 'teach':
-        return <TeachView userRole={user.role} systemMode={systemMode} robotConnected={robotConnected} robotEstop={safety.estop} />;
+        return (
+          <TeachView
+            userRole={user.role}
+            systemMode={systemMode}
+            robotConnected={robotConnected}
+            robotSimulated={robotSimulated}
+            simSwitching={simSwitching}
+            onToggleSimulation={handleToggleSimulation}
+            robotEstop={safety.estop}
+          />
+        );
       case 'config':
         return <ConfigView userRole={user.role} userName={user.username} systemMode={systemMode} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} />;
       case 'task':
@@ -409,6 +487,11 @@ const AppContent: React.FC<AppContentProps> = ({
             systemMode={systemMode}
             username={user.username}
             onStartTask={handleStartTask}
+            onOpenModelManagement={() => { setActiveConfigSub('model'); setActiveTab('config'); }}
+            onOpenTrace={openTrace}
+            onOpenFlow={user.role !== 'operator' ? openFlowEditor : undefined}
+            initialFlowId={pendingTaskFlowId}
+            onConsumedInitialFlow={() => setPendingTaskFlowId(null)}
           />
         );
       case 'log':
@@ -416,7 +499,14 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'maintenance':
         return <SystemMaintenanceView userRole={user.role} />;
       case 'flow':
-        return <OperatorFlowView onOpenTrace={openTrace} />;
+        return (
+          <OperatorFlowView
+            onOpenTrace={openTrace}
+            initialFlowId={editingFlowId}
+            userRole={user.role}
+            onCreateTaskFromFlow={user.role !== 'operator' ? openTaskWithFlow : undefined}
+          />
+        );
     }
   };
 
@@ -449,6 +539,8 @@ const AppContent: React.FC<AppContentProps> = ({
         onClose={() => setShowNotice(false)}
         onConfirm={handleNoticeConfirm}
         noticeVersion={NOTICE_VERSION}
+        appVersion={APP_VERSION}
+        buildDate={APP_BUILD_DATE}
       />
       <Sidebar
         appVersion={APP_VERSION}
@@ -463,18 +555,18 @@ const AppContent: React.FC<AppContentProps> = ({
         hasUnreadNotice={hasUnreadNotice}
       />
       
-      <main className="ds-app-main flex-1 flex flex-col min-w-0">
+      <main className="ds-app-main flex-1 flex flex-col min-w-0 overflow-x-clip">
         {/* 顶栏和安全条独立于下方内容区浮层。 */}
-        <header className="ds-header h-16 flex items-center justify-between px-6 sticky top-3 z-user-menu mx-4 mt-3 shrink-0">
-          <div className="flex items-center gap-6">
-            <div>
-              <h2 className="text-xl font-bold text-slate-800 tracking-tight">
+        <header className="ds-header h-16 flex items-center justify-between gap-2 xl:gap-4 px-4 xl:px-6 sticky top-3 z-user-menu mx-4 mt-3 shrink-0">
+          <div className="flex items-center gap-2 xl:gap-5 min-w-0">
+            <div className="shrink-0">
+              <h2 className="text-base xl:text-xl font-bold text-slate-800 tracking-tight whitespace-nowrap">
                 {activeTab === 'config' ? configSubLabelMap[activeConfigSub] : tabLabelMap[activeTab]}
               </h2>
             </div>
 
             {/* G1：后端 / 机械臂 / 相机状态 */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-50 border border-slate-100">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-50 border border-slate-100 shrink-0">
               {[
                 {
                   label: '后端',
@@ -482,10 +574,17 @@ const AppContent: React.FC<AppContentProps> = ({
                   title: backendOnline ? '后端服务在线' : '后端服务不可达'
                 },
                 {
-                  label: '机械臂',
+                  label: robotSimulated && robotConnected ? '仿真臂' : '机械臂',
                   ok: robotConnected === true,
+                  simulated: robotSimulated && robotConnected === true,
                   unknown: robotConnected === null,
-                  title: safety.estop ? '机械臂急停锁定' : robotConnected ? '机械臂已连接' : '机械臂未连接'
+                  title: safety.estop
+                    ? '机械臂急停锁定'
+                    : robotSimulated && robotConnected
+                      ? '仿真机械臂运行中（与真机隔离）'
+                      : robotConnected
+                        ? '机械臂已连接'
+                        : '机械臂未连接'
                 },
                 {
                   label: '相机',
@@ -499,26 +598,30 @@ const AppContent: React.FC<AppContentProps> = ({
               ].map((chip) => {
                 const color = chip.unknown
                   ? 'bg-slate-400'
-                  : (chip as any).warn
-                    ? 'bg-amber-500'
-                    : chip.ok
-                      ? 'bg-emerald-500'
-                      : 'bg-rose-500';
+                  : (chip as any).simulated
+                    ? 'bg-indigo-500'
+                    : (chip as any).warn
+                      ? 'bg-amber-500'
+                      : chip.ok
+                        ? 'bg-emerald-500'
+                        : 'bg-rose-500';
                 return (
                   <span
                     key={chip.label}
                     title={chip.title}
-                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-slate-100"
+                    className="flex items-center gap-1.5 px-1.5 xl:px-2 py-1 rounded-lg bg-white border border-slate-100 whitespace-nowrap shrink-0"
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${color} ${chip.ok ? 'animate-pulse' : ''}`} />
-                    <span className={`text-[11px] font-black ${
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${color} ${chip.ok ? 'animate-pulse' : ''}`} />
+                    <span className={`text-[11px] font-black whitespace-nowrap ${
                       chip.unknown
                         ? 'text-slate-400'
-                        : (chip as any).warn
-                          ? 'text-amber-600'
-                          : chip.ok
-                            ? 'text-emerald-600'
-                            : 'text-rose-600'
+                        : (chip as any).simulated
+                          ? 'text-indigo-600'
+                          : (chip as any).warn
+                            ? 'text-amber-600'
+                            : chip.ok
+                              ? 'text-emerald-600'
+                              : 'text-rose-600'
                     }`}>
                       {chip.label}
                     </span>
@@ -528,12 +631,14 @@ const AppContent: React.FC<AppContentProps> = ({
             </div>
 
               {/* 系统模式切换 */}
-              <div className="flex items-center gap-1.5 mr-4 pr-4 border-r border-slate-200">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">模式</span>
-                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+              <div className="flex items-center gap-1.5 shrink-0 xl:mr-2 xl:pr-4 xl:border-r border-slate-200">
+                <span className="hidden xl:inline text-xs font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">模式</span>
+                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg shrink-0">
                   <button
+                    type="button"
+                    disabled={user?.role !== 'admin'}
                     onClick={() => user?.role === 'admin' && setSystemMode('PRODUCTION')}
-                    className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
+                    className={`px-2.5 xl:px-3 py-1 rounded-md text-xs font-black whitespace-nowrap transition-all ${
                       systemMode === 'PRODUCTION'
                         ? 'bg-emerald-500 text-white shadow'
                         : 'text-slate-400 hover:text-slate-600'
@@ -542,8 +647,10 @@ const AppContent: React.FC<AppContentProps> = ({
                     生产
                   </button>
                   <button
+                    type="button"
+                    disabled={user?.role !== 'admin'}
                     onClick={() => user?.role === 'admin' && setSystemMode('MAINTENANCE')}
-                    className={`px-3 py-1 rounded-md text-xs font-black transition-all ${
+                    className={`px-2.5 xl:px-3 py-1 rounded-md text-xs font-black whitespace-nowrap transition-all ${
                       systemMode === 'MAINTENANCE'
                         ? 'bg-amber-500 text-white shadow'
                         : 'text-slate-400 hover:text-slate-600'
@@ -555,21 +662,22 @@ const AppContent: React.FC<AppContentProps> = ({
               </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 xl:gap-3 shrink-0">
             {/* G1：最近 24h 告警入口 */}
             <button
+              type="button"
               onClick={() => {
                 if (user.role === 'operator') setActivePanel('messages');
                 else selectTab('log');
               }}
               title="查看最近 24h 错误日志"
-              className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-black border transition-all ${
+              className={`flex items-center gap-1.5 xl:gap-2 px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-xl text-xs font-black border whitespace-nowrap shrink-0 transition-all ${
                 (systemSummary?.alerts?.count24h || 0) > 0
                   ? 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
                   : 'bg-slate-50 text-slate-400 border-slate-100 hover:bg-slate-100'
               }`}
             >
-              <AlertTriangle size={13} />
+              <AlertTriangle size={13} className="shrink-0" />
               <span>告警</span>
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white/70 text-[10px] flex items-center justify-center">
                 {systemSummary?.alerts?.count24h ?? 0}
@@ -578,14 +686,15 @@ const AppContent: React.FC<AppContentProps> = ({
 
             {/* B4：全局急停 */}
             <button
+              type="button"
               onClick={handleGlobalEstop}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all ${
+              className={`flex items-center gap-1.5 xl:gap-2 px-3 xl:px-4 py-1.5 xl:py-2 rounded-xl text-xs font-black whitespace-nowrap shrink-0 transition-all ${
                 safety.estop
                   ? 'bg-rose-100 text-rose-700 border border-rose-200'
                   : 'bg-rose-600 text-white hover:bg-rose-700 shadow-lg shadow-rose-600/20'
               }`}
             >
-              <Square size={12} fill="currentColor" /> {safety.estop ? '已急停' : '急停'}
+              <Square size={12} fill="currentColor" className="shrink-0" /> {safety.estop ? '已急停' : '急停'}
             </button>
 
             {/* 系统指标 - 宽屏显示，1366 下让位给状态与操作 */}
@@ -612,25 +721,26 @@ const AppContent: React.FC<AppContentProps> = ({
               </div>
             </div>
 
-            <div className="relative" ref={userMenuRef}>
+            <div className="relative shrink-0" ref={userMenuRef}>
                 <button
+                  type="button"
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  className={`flex items-center gap-2 p-1.5 pl-3 pr-3 rounded-full transition-all duration-300 border ${
+                  className={`flex items-center gap-2 p-1.5 pl-2.5 pr-2.5 xl:pl-3 xl:pr-3 rounded-full whitespace-nowrap transition-all duration-300 border ${
                     showUserMenu
                       ? 'bg-white shadow-md shadow-slate-200/60 border-slate-200'
                       : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80'
                   }`}
                 >
-                  <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                  <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
                     style={{ background: user.role === 'admin' ? 'var(--role-admin)' : user.role === 'operator' ? 'var(--role-operator)' : 'var(--role-engineer)' }}
                   >
                     {userInitial}
                   </div>
                   <div className="flex flex-col items-start leading-none">
-                    <span className="text-sm font-semibold text-slate-700">{user.displayName}</span>
-                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{roleLabelMap[user.role] || user.role}</span>
+                    <span className="text-xs xl:text-sm font-semibold text-slate-700 whitespace-nowrap">{user.displayName}</span>
+                    <span className="hidden xl:block text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5 whitespace-nowrap">{roleLabelMap[user.role] || user.role}</span>
                   </div>
-                  <ChevronDown size={14} className={`text-slate-400 transition-transform duration-300 ${showUserMenu ? 'rotate-180' : ''}`} />
+                  <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform duration-300 ${showUserMenu ? 'rotate-180' : ''}`} />
                 </button>
 
                 {/* 下拉菜单 v2.1.0:5 段结构(Header/主菜单/快捷操作/支持/Footer) + 真主题切换 */}
@@ -794,11 +904,14 @@ const AppContent: React.FC<AppContentProps> = ({
         <SafetyBanner
           estop={safety.estop}
           connected={safety.connected ?? robotConnected}
+          simulated={robotSimulated}
+          simSwitching={simSwitching}
           alarm={safety.alarm}
           userRole={user.role}
           onResetEstop={handleResetEstop}
           onClearAlarm={safety.clearAlarm}
           onRetry={handleRetryRobot}
+          onToggleSimulation={handleToggleSimulation}
         />
 
         {/* 动态内容区 */}
@@ -870,12 +983,40 @@ const AppContent: React.FC<AppContentProps> = ({
  */
 const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [showNotice, setShowNotice] = useState(false);
   const [lastReadNotice, setLastReadNotice] = useState<string | null>(() => {
     try { return localStorage.getItem('lastReadNoticeVersion'); } catch { return null; }
   });
 
+  // 刷新页面时向服务端确认真实会话（不依赖不可信本地缓存）
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/user/me', { credentials: 'include', signal: AbortSignal.timeout(5000) })
+      .then(async res => {
+        if (!alive || !res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (alive && data?.success && data.user) setUser(data.user);
+      })
+      .catch(() => {})
+      .finally(() => { if (alive) setCheckingSession(false); });
+    return () => { alive = false; };
+  }, []);
+
+  // 任意接口收到 401 时统一退出假登录态并提示重新登录，不再误报后端离线红点
+  useEffect(() => {
+    const onExpired = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      setUser(null);
+      setSessionNotice(detail || '登录会话已失效，请重新登录');
+    };
+    window.addEventListener('ipris:session-expired', onExpired);
+    return () => window.removeEventListener('ipris:session-expired', onExpired);
+  }, []);
+
   const handleLogin = (userData: any) => {
+    setSessionNotice(null);
     setUser(userData);
     // 仅在用户尚未读完当前版本公告、或本次会话未明确"不再提醒"时才弹
     let dismissed = false;
@@ -886,9 +1027,17 @@ const App: React.FC = () => {
     }
   };
 
+  if (checkingSession) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[var(--color-bg,#ffffff)] text-sm text-[var(--text-muted,#64748b)]">
+        正在验证登录会话…
+      </div>
+    );
+  }
+
   // 未登录：只渲染 LoginView（LoginView 自身不依赖 useToast）
   if (!user) {
-    return <MotionConfig reducedMotion="user"><LoginView onLogin={handleLogin} appVersion={APP_VERSION} /></MotionConfig>;
+    return <MotionConfig reducedMotion="user"><LoginView onLogin={handleLogin} appVersion={APP_VERSION} sessionNotice={sessionNotice} /></MotionConfig>;
   }
 
   return (
