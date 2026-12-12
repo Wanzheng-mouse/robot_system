@@ -9,6 +9,7 @@ import { requireRole } from '../middleware/permissions.js';
 import { robotService } from '../services/robotService.js';
 import { bindPlanRef, PlanRefError, summarizePlanRef } from '../services/planRefService.js';
 import { algorithmRuns } from './algorithmRunRoutes.js';
+import { operatorFlows } from './operatorFlowRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,6 +61,44 @@ router.get('/tasks/stats', async (req, res) => {
 });
 
 /**
+ * GET /api/tasks/plan-candidates — 获取近期通过路径规划的验证运行，供任务管理一键绑定 planRef（仿真闭环）
+ */
+router.get('/tasks/plan-candidates', async (_req, res) => {
+  try {
+    const listed = await algorithmRuns.list({ page: 1, pageSize: 30, status: 'succeeded' });
+    const rows = Array.isArray(listed?.items) ? listed.items : (Array.isArray(listed?.rows) ? listed.rows : []);
+    const candidates = [];
+    for (const r of rows) {
+      if (!r?.id) continue;
+      const detail = await algorithmRuns.detail(r.id).catch(() => null);
+      if (!detail || detail.status !== 'succeeded') continue;
+      const steps = Array.isArray(detail.steps) ? detail.steps : [];
+      const pathStep = [...steps].reverse().find(s => s.stage === 'path_plan' && s.status === 'succeeded');
+      if (!pathStep) continue;
+      let out = null;
+      try {
+        out = typeof pathStep.output === 'string' ? JSON.parse(pathStep.output) : pathStep.output;
+      } catch {}
+      const traj = out?.trajectory || out?.output?.trajectory;
+      if (!traj) continue;
+      candidates.push({
+        runId: detail.id,
+        model: detail.model || 'yolo26',
+        mode: detail.mode || 'flow',
+        createdAt: detail.created_at || r.created_at || null,
+        flowId: detail.flow_id || null,
+        summary: pathStep.summary || '路径规划已通过'
+      });
+      if (candidates.length >= 12) break;
+    }
+    res.json({ success: true, data: candidates });
+  } catch (error) {
+    console.error('获取已验证计划候选失败:', error);
+    res.json({ success: true, data: [] });
+  }
+});
+
+/**
  * GET /api/tasks/:id — 获取任务详情
  */
 router.get('/tasks/:id', async (req, res) => {
@@ -76,9 +115,9 @@ router.get('/tasks/:id', async (req, res) => {
 });
 
 /**
- * POST /api/tasks — 创建新任务
+ * POST /api/tasks — 创建新任务（admin / engineer）
  */
-router.post('/tasks', requireRole('admin'), async (req, res) => {
+router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
   try {
     const { name, type, target, priority, description, operator, payload, max_retries, timeout_sec } = req.body;
 
@@ -121,6 +160,40 @@ router.post('/tasks', requireRole('admin'), async (req, res) => {
         plan_ref_json: JSON.stringify(snapshot),
         plan_run_id: snapshot.runId,
         object_ref: snapshot.objectRef
+      };
+    } else if (taskPayload.flowId) {
+      const flowId = String(taskPayload.flowId).trim();
+      const flow = await operatorFlows.get(flowId).catch(() => null);
+      if (!flow) {
+        return res.status(404).json({
+          success: false,
+          code: 'TASK_FLOW_NOT_FOUND',
+          error: '绑定的算子流不存在或已被归档'
+        });
+      }
+      if (!flow.published || !flow.recipeValid || !flow.recipe) {
+        return res.status(409).json({
+          success: false,
+          code: 'TASK_FLOW_NOT_PUBLISHED',
+          error: `算子流「${flow.name}」尚未通过编译校验并发布，请先在算子流编排页发布后再下发任务`
+        });
+      }
+      const stages = Array.isArray(flow.recipe.steps) ? flow.recipe.steps.map(s => s.stage) : [];
+      const flowModel = flow.recipe.runOptions?.model || 'yolo26';
+      storedPayload = {
+        ...taskPayload,
+        flowId: flow.id,
+        flowName: flow.name,
+        flowVersion: flow.version,
+        flowModel,
+        flowStages: stages,
+        flow: {
+          id: flow.id,
+          name: flow.name,
+          version: flow.version,
+          model: flowModel,
+          stages
+        }
       };
     }
 
@@ -406,6 +479,31 @@ router.put('/tasks/:id/fail', async (req, res) => {
   } catch (error) {
     console.error('标记任务失败失败:', error);
     res.status(500).json({ success: false, error: '操作失败' });
+  }
+});
+
+/**
+ * DELETE /api/tasks/batch — 批量清理终态历史任务（仅限 admin，自动保护未确认命令任务）
+ */
+router.delete('/tasks/batch', requireRole('admin'), async (req, res) => {
+  try {
+    const statuses = Array.isArray(req.body?.statuses) ? req.body.statuses : ['failed', 'cancelled'];
+    const result = await taskModel.deleteTasksByStatuses(statuses);
+    await logService.writeTyped({
+      event_type: 'task',
+      sub_type: 'manage',
+      level: 'warn',
+      message: `批量清理任务 [${statuses.join(', ')}]：共删除 ${result.deletedCount} 条`,
+      operator: req.user?.username || req.body?.operator || '未知'
+    });
+    res.json({
+      success: true,
+      deletedCount: result.deletedCount,
+      message: result.deletedCount > 0 ? `已清理 ${result.deletedCount} 条历史任务` : '没有符合条件的可清理任务'
+    });
+  } catch (error) {
+    console.error('批量清理任务失败:', error);
+    res.status(500).json({ success: false, error: '批量清理任务失败' });
   }
 });
 

@@ -47,8 +47,22 @@ export interface TaskItem {
   error_code?: string;
   attempts?: number;
   max_retries?: number;
+  timeout_sec?: number;
+  payload?: string;
+  plan_run_id?: string;
+  object_ref?: string;
+  unconfirmed_command_id?: string;
   current_step?: number;
   steps?: TaskStep[];
+}
+
+export interface PlanCandidate {
+  runId: string;
+  model: string;
+  mode: string;
+  createdAt: string | null;
+  flowId: string | null;
+  summary: string;
 }
 
 export interface TaskStats {
@@ -57,6 +71,10 @@ export interface TaskStats {
   running: number;
   completed: number;
   failed: number;
+  interrupted?: number;
+  cancelled?: number;
+  abnormal?: number;
+  unconfirmed?: number;
 }
 
 interface UseTaskLogicReturn {
@@ -82,12 +100,18 @@ interface UseTaskLogicReturn {
     priority: TaskPriority;
     description?: string;
     operator?: string;
-  }) => Promise<boolean>;
+    payload?: Record<string, unknown>;
+    max_retries?: number;
+    timeout_sec?: number;
+    autoStart?: boolean;
+  }) => Promise<{ success: boolean; id?: number; error?: string }>;
   startTask: (id: number, operator?: string) => Promise<boolean>;
   completeTask: (id: number, operator?: string) => Promise<boolean>;
   failTask: (id: number, errorMsg: string, operator?: string) => Promise<boolean>;
   updateProgress: (id: number, progress: number) => Promise<boolean>;
   deleteTask: (id: number, operator?: string) => Promise<boolean>;
+  batchDeleteTasks: (statuses: string[]) => Promise<{ success: boolean; deletedCount: number; message?: string; error?: string }>;
+  fetchPlanCandidates: () => Promise<PlanCandidate[]>;
   setPage: (page: number) => void;
   setStatusFilter: (status: string) => void;
   setKeyword: (keyword: string) => void;
@@ -206,7 +230,7 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
     }
   }, []);
 
-  // 创建任务
+  // 创建任务（支持 payload / planRef / 重试 / 超时，以及创建后立即入队）
   const createTask = useCallback(async (taskData: {
     name: string;
     type: TaskType;
@@ -214,24 +238,37 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
     priority: TaskPriority;
     description?: string;
     operator?: string;
-  }): Promise<boolean> => {
+    payload?: Record<string, unknown>;
+    max_retries?: number;
+    timeout_sec?: number;
+    autoStart?: boolean;
+  }): Promise<{ success: boolean; id?: number; error?: string }> => {
     try {
+      const { autoStart, ...body } = taskData;
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...taskData, operator: username || taskData.operator || '未知' })
+        body: JSON.stringify({ ...body, operator: username || body.operator || '未知' })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        if (autoStart && data.id) {
+          await fetch(`/api/tasks/${data.id}/start`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ operator: username || body.operator || '未知' })
+          }).catch(() => {});
+        }
         await fetchTasks({ page: 1 });
         await fetchStats();
-        return true;
+        return { success: true, id: data.id };
       }
-      console.error('[useTaskLogic] 创建任务失败:', data.error);
-      return false;
-    } catch (err) {
+      const errMsg = data.error || data.message || `创建任务失败（HTTP ${res.status}）`;
+      console.error('[useTaskLogic] 创建任务失败:', errMsg);
+      return { success: false, error: errMsg };
+    } catch (err: any) {
       console.error('[useTaskLogic] 创建任务异常:', err);
-      return false;
+      return { success: false, error: err?.message || '创建任务异常' };
     }
   }, [fetchTasks, fetchStats, username]);
 
@@ -337,6 +374,38 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
     }
   }, [fetchTasks, fetchStats, username]);
 
+  // 批量清理历史任务（admin）
+  const batchDeleteTasks = useCallback(async (statuses: string[]) => {
+    try {
+      const res = await fetch('/api/tasks/batch', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ statuses, operator: username || '未知' })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await fetchTasks({ page: 1 });
+        await fetchStats();
+        return { success: true, deletedCount: data.deletedCount || 0, message: data.message };
+      }
+      return { success: false, deletedCount: 0, error: data.error || '批量清理失败' };
+    } catch (err: any) {
+      return { success: false, deletedCount: 0, error: err?.message || '批量清理异常' };
+    }
+  }, [fetchTasks, fetchStats, username]);
+
+  // 获取近期通过路径规划的验证运行（供绑定 planRef）
+  const fetchPlanCandidates = useCallback(async (): Promise<PlanCandidate[]> => {
+    try {
+      const res = await fetch('/api/tasks/plan-candidates');
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data?.success && Array.isArray(data.data) ? data.data : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
   const setPage = useCallback((page: number) => {
     fetchTasks({ page });
   }, [fetchTasks]);
@@ -378,6 +447,8 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
     failTask,
     updateProgress,
     deleteTask,
+    batchDeleteTasks,
+    fetchPlanCandidates,
     setPage,
     setStatusFilter,
     setKeyword,

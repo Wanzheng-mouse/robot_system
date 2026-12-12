@@ -132,13 +132,17 @@ export const getTasks = ({ page = 1, pageSize = 20, status = '', keyword = '' })
     const conditions = [];
     const params = [];
 
-    if (status) {
+    if (status === 'abnormal') {
+      conditions.push("status IN ('failed', 'interrupted', 'cancelled')");
+    } else if (status === 'in_progress') {
+      conditions.push("status IN ('queued', 'running', 'pausing', 'paused', 'cancelling')");
+    } else if (status) {
       conditions.push('status = ?');
       params.push(status);
     }
     if (keyword) {
-      conditions.push('(name LIKE ? OR description LIKE ?)');
-      params.push(`%${keyword}%`, `%${keyword}%`);
+      conditions.push('(name LIKE ? OR description LIKE ? OR target LIKE ? OR plan_run_id LIKE ?)');
+      params.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`);
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -224,9 +228,38 @@ export const deleteTask = (id) => {
   return new Promise((resolve, reject) => {
     db.run('DELETE FROM task_steps WHERE task_id = ?', [id], (err) => {
       if (err) { reject(err); return; }
-      db.run('DELETE FROM tasks WHERE id = ?', [id], function (err2) {
-        if (err2) reject(err2);
-        else resolve({ deleted: this.changes > 0 });
+      db.run('DELETE FROM task_events WHERE task_id = ?', [id], () => {
+        db.run('DELETE FROM tasks WHERE id = ?', [id], function (err2) {
+          if (err2) reject(err2);
+          else resolve({ deleted: this.changes > 0 });
+        });
+      });
+    });
+  });
+};
+
+/**
+ * 批量清理终态/待执行任务（绝不删除运行中或含未确认运动命令的安全门控任务）
+ */
+export const deleteTasksByStatuses = (statuses = []) => {
+  const ALLOWED = new Set(['failed', 'cancelled', 'completed', 'pending']);
+  const clean = [...new Set((statuses || []).map(s => String(s).trim()).filter(s => ALLOWED.has(s)))];
+  if (clean.length === 0) return Promise.resolve({ deletedCount: 0 });
+  const placeholders = clean.map(() => '?').join(', ');
+  const safeFilter = `status IN (${placeholders}) AND COALESCE(unconfirmed_command_id, '') = '' AND COALESCE(error_code, '') NOT IN ('ROBOT_TIMEOUT', 'ROBOT_UNCONFIRMED', 'TASK_STEP_COMMIT_FAILED')`;
+  return new Promise((resolve, reject) => {
+    db.all(`SELECT id FROM tasks WHERE ${safeFilter}`, clean, (err, rows) => {
+      if (err) { reject(err); return; }
+      const ids = (rows || []).map(r => r.id);
+      if (ids.length === 0) { resolve({ deletedCount: 0 }); return; }
+      const idPh = ids.map(() => '?').join(', ');
+      db.serialize(() => {
+        db.run(`DELETE FROM task_steps WHERE task_id IN (${idPh})`, ids, () => {});
+        db.run(`DELETE FROM task_events WHERE task_id IN (${idPh})`, ids, () => {});
+        db.run(`DELETE FROM tasks WHERE id IN (${idPh})`, ids, function (err2) {
+          if (err2) reject(err2);
+          else resolve({ deletedCount: this.changes || 0 });
+        });
       });
     });
   });
@@ -548,14 +581,28 @@ export const getTaskStats = () => {
       SELECT
         COUNT(*) as total,
         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-        SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) as running,
+        SUM(CASE WHEN status IN ('queued', 'running', 'pausing', 'paused', 'cancelling') THEN 1 ELSE 0 END) as running,
         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
+        SUM(CASE WHEN status = 'interrupted' THEN 1 ELSE 0 END) as interrupted,
+        SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled,
+        SUM(CASE WHEN status IN ('failed', 'interrupted', 'cancelled') THEN 1 ELSE 0 END) as abnormal,
+        SUM(CASE WHEN COALESCE(unconfirmed_command_id, '') != '' OR error_code IN ('ROBOT_TIMEOUT', 'ROBOT_UNCONFIRMED') THEN 1 ELSE 0 END) as unconfirmed
       FROM tasks
     `;
     db.get(sql, [], (err, row) => {
       if (err) reject(err);
-      else resolve(row || { total: 0, pending: 0, running: 0, completed: 0, failed: 0 });
+      else resolve({
+        total: row?.total || 0,
+        pending: row?.pending || 0,
+        running: row?.running || 0,
+        completed: row?.completed || 0,
+        failed: row?.failed || 0,
+        interrupted: row?.interrupted || 0,
+        cancelled: row?.cancelled || 0,
+        abnormal: row?.abnormal || 0,
+        unconfirmed: row?.unconfirmed || 0
+      });
     });
   });
 };

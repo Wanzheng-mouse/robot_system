@@ -375,6 +375,46 @@ export class TaskEngine {
         }
       }
 
+      // 循环执行支持（非 planRef 静态快照）：完成本轮抓放后检查是否继续下一轮
+      if (payload.runMode === 'loop' && !planRefSnapshot) {
+        const completedCycles = (Number(payload.completedCycles) || 0) + 1;
+        const targetCycles = Math.max(0, Number(payload.loopCount) || 0);
+        const nextPayload = { ...payload, completedCycles };
+        const latestState = await taskModel.getTaskById(task.id).catch(() => null);
+        const shouldContinue = (targetCycles === 0 || completedCycles < targetCycles)
+          && Number(latestState?.cancel_requested) !== 1
+          && Number(latestState?.paused) !== 1
+          && !(await taskModel.hasUnconfirmedCommands().catch(() => true));
+
+        if (shouldContinue) {
+          const cycleProgress = targetCycles > 0
+            ? Math.min(99, Math.round((completedCycles / targetCycles) * 100))
+            : 0;
+          await taskModel.updateTaskFields(task.id, {
+            status: 'queued',
+            progress: cycleProgress,
+            current_step: 0,
+            resume_pending: 0,
+            worker_id: '',
+            payload: JSON.stringify(nextPayload),
+            heartbeat_at: now(),
+            error_msg: '',
+            error_code: ''
+          });
+          await this.emitEvent(task.id, 'status', {
+            status: 'queued',
+            reason: 'next_cycle',
+            completedCycles,
+            loopCount: targetCycles
+          });
+          await this.broadcastTask(task.id);
+          return;
+        }
+        await taskModel.updateTaskFields(task.id, {
+          payload: JSON.stringify(nextPayload)
+        });
+      }
+
       await taskModel.updateTaskFields(task.id, {
         status: 'completed',
         progress: 100,
