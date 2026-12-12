@@ -155,4 +155,64 @@
 - **验收结果**：用户于 2026-12-09 明确确认消除 `DEP0190` 警告后验收完成。已通过 `node --check`、`node --throw-deprecation` 无弃用警告校验、`--dry-run` 端口与 `sam` 环境探测，以及 `sam` 环境下的 `npm test` 113 项回归。
 - **完成日期**：2026-12-09
 
+### 算子流编排（M1）与发布到算法监控闭环
+
+- **所属模块**：算子流编排（`OperatorFlowView` / `operatorFlowRoutes` / `operatorFlowModel`）/ 算法监控（`MonitorView` / `useMonitorLogic`）/ 离线输入（`useAlgorithmInput`）
+- **功能状态**：已实现、已验收（验证计算模式；多视角算子与真机执行未开放）
+- **核心功能**：将「算子流编排」设为流程拓扑、算法实现选择与参数调优的唯一设计态入口，支持画布拖拽连线、实时编译校验、多源输入试跑、单算子测试及版本发布；「算法监控」收口为运行态入口，直接选择已发布算子流执行验证并查看横向步骤结果与溯源，彻底消除双份参数来源。
+- **实现方式**：
+  - 后端：`operatorFlowModel` 新增 `published` 列（幂等迁移）与 `publish` / `unpublish` / `listPublished`（同名新版发布自动替换旧版，归档自动取消发布）；`operatorFlowRoutes` 开放 `GET /published`、`POST /:id/publish`、`POST /:id/unpublish`、`/options`（预设场景/近期观测/标定状态）与 `/sim-capture`（一键仿真 RGB-D 抓帧），并放通所有授权角色运行已发布算子流；`planningService` 与 `inverse_kinematics.py` 打通 `scene` / `samples` / `maxIterations` / `positionTolMm` / `seed` 参数真实透传。
+  - 前端：`OperatorFlowView` 新增「发布到监控 / 取消发布」操作、自定义新建模板菜单、多源运行输入（样例/上传/按需相机/RGB-D）、内嵌节点结果与人工选点弹窗、会话失效自动恢复/引导、单层工作区顶栏 + 双 Tab 左侧栏（`算子库 | 我的流程`）、点击节点按需滑出的右侧浮层检查器（与节点拖拽解耦、拖拽零跳变）、画布左键/中键拖拽平移、6 算子链式单算子接力测试（上游通过自动解锁下游 + 实时计时与状态横幅反馈）；`MonitorView` 移除本地 `localStorage` 参数弹窗，改为下拉选择已发布算子流并复用 `startPublishedFlowRun` 执行与直达「编辑算子流」；`useAlgorithmInput` 通过 `sessionStorage` 保留切页后的已上传图片并在按钮上直接展示未就绪原因。
+- **支持范围**：
+  - 支持 6 个 M1 算子（检测/选择/分割/抓取规划/求逆解/路径规划）拖拽编排、画布平移/缩放、编译校验、链式单算子接力测试（含人工选点与重测下游失效）、整流试跑与发布/取消发布/归档。
+  - 算法监控支持选择已发布算子流连续运行离线样例、本地上传图片（切页保留）或 RGB-D 观测，查看只读流程详情抽屉与横向步骤结果。
+  - 执行模式固定 `validation`（仅计算）；动作节点（抓取/放置）禁止入画布，多视角 M4 算子保持锁定，真机执行保持关闭。
+- **验收结果**：用户于 2026-12-10 明确确认全部算子流编排功能（含发布到监控、按需侧边栏、画布拖拽平移、链式单算子测试、界面精简与实时运行反馈）验收通过。通过 `tsc --noEmit`、Vite 生产构建、`node --check`、`npm test` 117 项全通过，以及隔离与现场 `http://localhost:5173` 双视口浏览器全链路验证。真机相机与真实机械臂硬件联调未执行。
+- **完成日期**：2026-12-10
+
+### 模型管理全站联动与元数据运维（P0 + P1）
+
+- **所属模块**：模型管理（`ModelManagementPanel` / `useModelManagement` / `modelRoutes` / `modelModel`）/ 算子流编排（`OperatorFlowView` / `flowCompiler` / `operatorFlowRoutes`）/ 检测推理与模型训练（`detectionRoutes` / `algorithmRunRoutes` / `trainingRoutes`）
+- **功能状态**：已实现、已验收（软件与仿真推理闭环；真机抓取链路实测待现场验收）
+- **核心功能**：打通「模型管理」与「算子流编排」「模型训练」「视觉检测推理」的动态模型联动与单点统一激活语义，补齐磁盘健康检查、训练指标/类别/格式元数据展示、备注双向同步、权重重校验及本地路径注册大模型能力。
+- **实现方式**：
+  - 后端：`modelModel` 新增 `isValidDetectionModel` / `getModelById` / `updateModelMeta`；`flowCompiler`、`operatorFlowRoutes`、`algorithmRunRoutes` 与 `detectionRoutes` 改用动态检测模型白名单并按指定模型名精确匹配权重；`modelRoutes` 与 `trainingRoutes` 双向同步 `models.db` 与 `training.db` 的激活态与备注，新增 `POST /api/models/register-local`、`PATCH /api/models/:id`、`POST /api/models/:id/validate`，并在 `GET /api/models` 中联查 `training.db` 与磁盘状态返回 `file_exists`、`box_format`（`OBB`/`HBB`/`MASK`）、`class_names`、`val_map` 与 `note`。
+  - 前端：独立封装 `ModelManagementPanel.tsx` 挂载至 `ConfigView.tsx`，展示激活摘要条、磁盘健康与校验徽章、来源会话 `#ID`、`mAP`、类别标签、内联备注编辑、内联删除确认及 Portal + `useDialogFocus` 本地路径注册大模型弹窗；`OperatorFlowView` 目标检测参数下拉框同步列出全部已注册检测模型。
+- **支持范围**：
+  - 浏览器直传 `<= 500MB` 权重，超过 `500MB`（如 `sam3.pt`）支持按本地绝对/相对路径直接注册且可选跳过即时加载校验。
+  - 在「模型管理」或「模型训练 → 已训练模型」任一处激活/停用/修改备注，另一处实时同步。
+  - 在「算子流编排」选择任意已注册训练/上传检测模型均可通过编译校验并透传至推理配方。
+- **验收结果**：用户于 2026-12-10 明确确认验收通过。通过 `tsc --noEmit`、Vite 生产构建、`node --check`、`npm test` 117 项全通过，以及 `1366×768` 与 `1024×620` 浏览器端到端回归（含统一激活双向联动、备注同步、本地路径注册弹窗 `Esc` 关闭、算子流动态模型编译校验）。未操作真实机械臂与真机相机。
+- **完成日期**：2026-12-10
+
+### 模型管理精细化运维（P2–P3）与检测目标类别全链路透视
+
+- **所属模块**：模型管理（`ModelManagementPanel` / `ActiveModelsBar` / `modelRoutes` / `modelModel` / `validateModel.py`）/ 模型训练（`AlgorithmTrainingPanel` / `Sam3AnnotateWorkspace` / `trainingRoutes`）/ 算子流编排、算法监控与任务管理（`OperatorFlowView` / `MonitorView` / `TaskView`）
+- **功能状态**：已实现、已验收（软件与权重解析闭环；真机相机多类抓取实测待现场验收）
+- **核心功能**：补齐算法监控与任务管理顶部的当前生效视觉模型状态胶囊（支持一键跳转切换）、SAM3 自动标注与模型管理激活分割权重联动、模型搜索/筛选/异常巡检/内联重命名/权重下载，并实现从 `.pt` 权重自动解析到全站 5 个核心界面的目标检测可检测类别全链路透显。
+- **实现方式**：
+  - 权重解析与持久化：`algorithm/validateModel.py` 增强校验返回 `model.names`、`num_classes` 与 `task`（`OBB`/`HBB`/`MASK`），新增轻量 `--inspect` CPU 读头模式；`modelModel.js` 幂等迁移 `class_names` / `num_classes` 列；`modelRoutes.js` 新增 `GET /api/models/active-summary`、`GET /api/models/:id/download` 与 `POST /api/models/:id/inspect-classes`，在上传、本地注册、重校验与训练入库时自动落库类别；`trainingRoutes.js` 的 SAM3 标注优先加载模型管理激活的分割模型并透出权重来源；`operatorFlowRoutes.js` 在 `/options` 中补充 `modelDetails`。
+  - 前端透显与运维：新增 `ActiveModelsBar.tsx` 挂载至 `MonitorView.tsx` 与 `TaskView.tsx`；`ModelManagementPanel.tsx` 新增搜索与状态筛选（全部/已激活/训练产出/状态异常）、磁盘异常汇总提示、内联重命名、权重下载及独立的「可检测目标类别 (N 类)」区块（带编号、多类展开/收起与一键刷新解析）；`AlgorithmTrainingPanel.tsx`（训练历史 + 已训练模型）与 `OperatorFlowView.tsx`（检测节点模型切换联动）均显式展示具体可检测类别名。
+- **支持范围**：
+  - 支持任意训练产出、浏览器上传或本地路径注册的 `.pt/.pth` 检测模型自动提取并展示可检测类别（含 COCO 等多类折叠展开）。
+  - 支持在模型管理按名称/类别/备注实时搜索、状态筛选、内联重命名及权重文件下载（限 `admin`/`engineer`）。
+  - 算法监控与任务管理常显当前生效检测模型的可检测类别与格式，并可一键跳转至模型管理切换权重。
+- **验收结果**：用户于 2026-12-11 明确确认修复并验收完成。通过 `node --check`、`tsc --noEmit`、Vite 生产构建、`npm test` 117 项全通过，以及 `1366×768` 与 `1024×620` 双视口五页（模型管理/模型训练/算子流编排/算法监控/任务管理）端到端浏览器实测（含 `POST /api/models/:id/inspect-classes` 真实权重解析、`GET /api/models/:id/download` 实际下载与跨页联动）。未操作真实机械臂与真机相机。
+- **完成日期**：2026-12-11
+
+### 模型训练智能标注工作区与多批次数据集合成训练
+
+- **所属模块**：模型训练与数据标注（`AlgorithmTrainingPanel` / `Sam3AnnotateWorkspace` / `VlmComplexAnnotatePanel` / `useTrainingLogic` / `trainingRoutes` / `sam3_auto_annotate.py` / `vlm_complex_annotate.py` / `prepare_and_train.py`）
+- **功能状态**：已实现、已验收（软件与仿真/本地权重闭环；线上真实 Agnes Key 实测与合成集长周期 GPU 训练按现场需要执行）
+- **核心功能**：升级为「数据与自动标注 → 模型训练与模型库」两阶段工作区；简单场景支持本地 SAM3 文本/几何点双引导分割、多类别子组独立 IQR 过滤与同源透明素材合成增强；复杂场景支持 Agnes 3.0 Flash（OpenAI 兼容底座）按每 5 张一轮直出多目标检测框（可选本地 SAM 精修 OBB）与逐框人工复核；支持上传批次自定义命名/内联重命名、删除上一轮标注结果（保留原图）、多批次已标注数据集合成（统一类别重映射与 HBB↔OBB 兼容转换）并指定合成数据集独立训练，同时实现训练历史与已训练模型的备注双向同步、删除/批量清理及历史入库。
+- **实现方式**：
+  - 简单场景：`algorithm/tools/sam3_auto_annotate.py` 接入 `SAM3SemanticPredictor`（离线本地 BPE 词表）与点提示分割，支持多类别子组独立 IQR 与跨类均衡 RGBA Copy-Paste 合成，采用 Windows 重试安全 `atomic_write_json`；`XNet/prepare_and_train.py` 兼容 1 级类别子目录、`.txt` 与 `classes.txt` 并统一显示架构名 `OARS-net`。
+  - 复杂场景：`algorithm/tools/vlm_complex_annotate.py` 实现 1–5 张/轮交替 ID 对齐多图请求、JSON 容错解析、NMS 去重、缺失单图降级补跑、断点续跑与可选本地 SAM 精修；`trainingRoutes.js` 新增 `/api/training/vlm/*` 配置脱敏、连通性测试、分轮启停与逐框复核重写 `.txt` 接口；`VlmComplexAnnotatePanel.tsx` 解锁「复杂场景 · Agnes 3.0 Flash」标签页。
+  - 批次与合成集运维：`trainingRoutes.js` 支持 `?batchName=` 自定义新批次命名、`PATCH /api/training/batches/:folder/rename`（Windows 句柄安全重试兜底）、`DELETE /api/training/annotations/:batch`（保留原图清空标注）以及 `/api/training/datasets(/merge)` 多批次合成至 `algorithm/merged_datasets/`，`POST /api/training/start` 支持 `datasetSource` 精准指定合成数据集训练。
+- **支持范围**：
+  - 简单场景（单目标/多类子组）与复杂场景（多目标混装，每 5 张一轮）均导出标准 YOLO `.txt` + `classes.txt`。
+  - 支持将不同原始批次合并为统一 OBB/HBB 合成数据集并在步骤 2 直接选中开训。
+- **验收结果**：用户于 2026-12-12 明确确认验收通过。通过 `py_compile`、`node --check`、`tsc --noEmit`、Vite 生产构建、`npm test` 117 项全通过、7 图 2 轮脚本冒烟实测，以及 `1366×768` 与 `1024×620` 双视口浏览器端到端验证（含 `image_file2` + `image_file3` 真实合成为 267 图 / 359 框 / 2 类 OBB 合成集、一键「去训练」联动与清理）。
+- **完成日期**：2026-12-12
+
 > 说明：`docs/design/README.md` 中标注为「软件闭环完成」的 A1–A5 / B1 / B3 / B4 / C1–C3 / G1–G5 / F3 等能力属于设计实施状态，尚未在此处以用户验收结论登记；硬件精度、节拍与安全指标仍待现场验收。12 节点流水线 P0.1 / P0.2 / P0.3 仿真执行与阶段 A/B/C/D/E 均已登记；阶段 F 为条件项、未实施，真机执行不在本次验收范围。

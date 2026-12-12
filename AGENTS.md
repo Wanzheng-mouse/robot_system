@@ -208,6 +208,36 @@
 - 回归要点：保存、恢复默认后保存、回滚可见配置均不覆盖视觉默认值或浏览器节点参数；危险参数仍需二次确认，Esc 可关闭弹窗并恢复焦点。旧后端缺少新版接口时提示更新，不回退到全量写入。
 - 验证：用户于 2026-12-05 明确确认修复完成。已通过 TypeScript 检查、生产构建、22 项自动化测试，以及 1366×768 和 1024×620 的模拟浏览器回归；保存和回滚在隔离数据库测试，未重启现场后端、未操作真实设备。
 
+### FIX-012 · 2026-12-09 · 全局急停、会话恢复、顶栏窄屏溢出及基础面板交互修复
+
+- **确认日期**：2026-12-09
+- **所属模块**：机械臂守护进程 / 全局框架与登录会话 / 用户菜单面板 / 系统公告 / 开发启动脚本
+- **问题现象**：非仿真模式下全局急停返回 HTTP 500（`'RPC' object has no attribute 'EmgcStop'`）且未置位软件急停锁；刷新页面丢失登录态；`1024×620` 顶栏文字竖排折行且用户按钮溢出顶栏、`1366×768` 根宽度轻微溢出；非管理员「生产/维护」按钮缺少原生 `disabled`；「修改密码」获焦状态下点「取消」未关闭；「关于 IPRIS」底部 3 个占位按钮无响应；公告版本滞后于 `v2.2.0`；后端重复定义 `/api/health`；`dev-all.mjs` 在端口被占时探活误报「已就绪」。
+- **主要原因**：`robot_client.py` 调用不存在的 SDK 方法且未校验连接态，`robot_daemon.py` 仅在硬件急停成功时置位 `estop`；`PasswordPanel` 操作栏在可滚动表单内受 `onBlur` 报错位移影响；顶栏缺少 `whitespace-nowrap shrink-0` 与响应式分档；`NoticeModal` 硬编码旧版本；`dev-all.mjs` 启动子进程前未检查端口占用。
+- **最终解决方案**：
+  - `robot/robot_client.py` 改为先检查 `is_connected()` 再调用法奥 SDK 的 `StopMotion()` / `ImmStopJOG()`；`robot/daemon/robot_daemon.py` 急停路径先锁定 `self.estop` 与 `abort_event` 再下发硬件停止。
+  - `backend/server.ts` 移除重复 `/api/health` 路由；保留并验证 `App.tsx` 的 `/api/user/me` 会话恢复与 401 失效提示。
+  - `src/components/Canvas/Panels.tsx` 将「修改密码」改为可滚动内容区 + 固定底部操作栏并在「取消」上增加 `onMouseDown={e => e.preventDefault()}`；移除「关于 IPRIS」3 个无事件占位按钮。
+  - `src/App.tsx` 顶栏补齐 `whitespace-nowrap shrink-0`、`<1280px` 紧凑间距与主区 `overflow-x-clip`，为非管理员「生产/维护」按钮补充原生 `disabled`。
+  - `src/components/NoticeModal.tsx` 动态同步 `appVersion` 与 `buildDate`；`scripts/dev-all.mjs` 启动前预检后端与 `5173` 端口占用。
+- **防回归要求**：刷新浏览器保持有效会话不退回登录页；`1366×768` 与 `1024×620` 零横向溢出、顶栏单行且用户胶囊不溢出 `64px` 顶栏、`640×480` 登录可达（不回归 `FIX-001`）；「修改密码」输入框获焦报错时点「取消」必关闭；急停在断连或异常时必须故障安全锁定软件急停；`dev-all.mjs` 端口被占直接退出不误报就绪。
+- **验证结论**：用户于 2026-12-09 明确确认修复完成。通过 `tsc --noEmit`、Vite 生产构建、`py_compile`、`node --check`、`npm test` 115 项全通过、Python 急停离线与 Mock SDK 专项校验，以及 `http://localhost:5173` 三视口（1366×768 / 1024×620 / 640×480）浏览器回归复测。
+- **待现场验证事项**：本地既有后端进程重启后的浏览器急停/复位端到端联调，以及真实法奥机械臂硬件停止与物理急停联锁现场验收。
+
+### FIX-013 · 2026-12-10 · 阶段 9–11 交互缺陷、示教控制重设计、6 轴 3D 建模及仿真流畅度修复
+
+- **确认日期**：2026-12-10
+- **所属模块**：示教控制（`TeachView` / `RobotModel3D`）/ 机械臂服务与仿真适配（`robotService` / `robotRoutes` / `robot_client`）/ 全局安全横幅（`SafetyBanner` / `App`）/ 任务管理（`TaskView`）/ 模型训练（`AlgorithmTrainingPanel`）/ 模板库（`TemplateBuilder`）
+- **问题现象**：示教页在 `1024×620` 横向溢出、`笛卡尔` 折行、「关节精密参数」裁切 `J3–J6`、原 3D 圆柱模型发黑且顶部裁切；离线态无法做本地 3D 预览也缺少仿真模式热切换；仿真热切换时 `stopDaemon()` 空载误冻结运动队列（HTTP 500）且 `execute_trajectory` 拒绝字符串路点 ID；仿真调参时因 3 秒轮询抢占拖动状态、`<ContactShadows>` 每帧重绘阴影、3D 关节无稳定阻尼插值及 `0.3s` 人为等待导致画面与滑块卡顿抽搐；任务管理 `operator` 可见删除按钮、详情弹窗缺 `Esc` 关闭及 `confirm-unknown` 人工解冻入口；训练页 `1024×620` 预设按钮重叠；模板库步骤 6–7 前置未满足时无提示。
+- **主要原因**：示教右栏三张卡片挤在单列 `flex-1 + overflow-hidden` 内；3D 模型未共享且高金属度无离网布光；`<ContactShadows>` 缺省 `frames={Infinity}`；示教 3 秒轮询未避让本地拖动/防抖/在途请求；`stopDaemon()` 无条件冻结 `queueFrozen` 且未清空 `inFlight`；`execute_trajectory` 误用 `toNumberArray`；其余前端页面缺少角色门禁、焦点管理或窄屏响应式分档。
+- **最终解决方案**：
+  - `src/components/RobotModel3D.tsx` & `src/components/TeachView.tsx`：基于 `LatheGeometry` / 倒角 `ExtrudeGeometry` 与离线三点布光重构共享 6 轴协作机械臂 `RobotArmMesh`（含眼在手双目相机与平行电爪），整体按中点对齐原点消除顶部裁切；示教右栏改为三页签（「Jog 点动 / 关节参数 / 路点轨迹」）+ 底部常驻速度/停止安全条；新增前端「离线 3D 预览」（独立 `previewJoints`，零后端运动下发）与后端仿真联动；采用稳定 `useMemo` Ref 回调 + `useFrame` `THREE.MathUtils.damp` 插值、`<ContactShadows frames={1} resolution={256}>` 以及轮询防抢占/请求序号保护消除卡顿与回弹。
+  - `backend/services/robotService.js`、`backend/routes/robotRoutes.js`、`robot/robot_client.py`、`src/App.tsx`、`src/components/SafetyBanner.tsx`：新增受控仿真模式热切换接口 `POST /api/robot/simulation-mode` 与全站仿真隔离横幅/顶栏「仿真臂」标识；修复 `stopDaemon()` 仅在存在在途/未确认命令时冻结队列；修复 `execute_trajectory` 校验字符串路点 ID；仿真路点隔离至 `waypoints_sim.dat`、同步正解 TCP 并将仿真运动模拟等待缩短至 `0.05s`。
+  - `src/components/TaskView.tsx`、`src/components/AlgorithmTrainingPanel.tsx`、`src/components/TemplateBuilder.tsx`：补齐 `operator` 删除门禁、弹窗 `Esc`/焦点恢复与 `confirm-unknown` 入口；训练页预设区改为 `grid-cols-1 xl:grid-cols-2` + `flex-wrap`；模板库未满足前置步骤时原生禁用并给出明确错误提示。
+- **防回归要求**：`1366×768` 与 `1024×620` 零横向溢出、顶栏含「仿真臂」单行不溢出（不回归 `FIX-012`）；示教页 `J1–J6` 全可见、3D 机械臂全高无裁切、离线 3D 预览绝不下发后端运动接口、仿真连续拖滑块跨 3 秒轮询零回弹；切回真机离线态清空仿真遥测且不误报 `ROBOT_DAEMON_DOWN`；P0.3 未确认命令冻结与恢复保护不退化；`TaskView` `operator` 无删除按钮且 `Esc` 关闭回焦。
+- **验证结论**：用户于 2026-12-10 明确确认修复完成。通过 `py_compile`、`node --check`、Vite 生产构建、`npm test` 117/117 全通过、`npm run test:p03-e2e` 22/22 全通过，以及 `http://localhost:5173` 在 `1366×768` 和 `1024×620` 下的离线 3D 预览、仿真全链路（关节运动 / FK TCP / Jog / 路点保存与轨迹执行 / 速度倍率 / 跨 3 秒轮询防回弹 / 切回真机遥测清空）浏览器端到端实测（全程 0 Console / WebGL 报错）。
+- **待现场验证事项**：真实法奥机械臂真机连接后的示教联动、点动、轨迹执行与硬件急停联锁现场验收；主线程具体 FPS 数值因浏览器沙盒限制未通过脚本采集，由本地浏览器体感验收。
+
 ### FIX 登记模板
 
 #### FIX-XXX · 问题名称
