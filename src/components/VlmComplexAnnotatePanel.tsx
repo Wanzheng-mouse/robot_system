@@ -1,3 +1,4 @@
+import { TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -12,7 +13,7 @@ import { PLACEHOLDER_IMAGE } from '../assets/placeholders';
 interface VlmComplexAnnotatePanelProps {
   selectedBatch: TrainingBatch | null;
   onDataChanged: () => Promise<void>;
-  onProceedToTrain: (recommendedBoxFormat?: 'obb' | 'hbb') => void;
+  onProceedToTrain: (recommendedBoxFormat?: 'obb' | 'hbb', targets?: Choice[]) => void;
 }
 
 interface VlmConfigState {
@@ -91,7 +92,7 @@ const ENDPOINT_PRESETS = [
 ];
 
 const VLM_PIPELINE_STEPS = [
-  { id: 'packing', label: '5图分轮打包', phases: ['init', 'packing'] },
+  { id: 'packing', label: '分轮打包', phases: ['init', 'packing'] },
   { id: 'vlm_infer', label: 'Agnes 3.0 推理', phases: ['vlm_infer'] },
   { id: 'postprocess', label: '框解析与去重', phases: ['postprocess'] },
   { id: 'refine', label: '调试图/精修', phases: ['refine'] },
@@ -142,7 +143,11 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
   const [connBanner, setConnBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // 标注参数状态
-  const [classNamesInput, setClassNamesInput] = useState('target');
+  const [choices,setChoices] = useState<Choice[]>([]);
+  useEffect(()=>setChoices([]),[selectedBatch?.folder]);
+  const classNamesInput = labels(choices);
+  const refCount = choices.reduce((n,c)=>n+c.images.length,0);
+  const capacity = 5 - refCount;
   const [sceneHint, setSceneHint] = useState('');
   const [roundSize, setRoundSize] = useState(5);
   const [boxFormat, setBoxFormat] = useState<'hbb' | 'obb'>('hbb');
@@ -174,7 +179,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
   const reviewDialogRef = useDialogFocus<HTMLDivElement>(Boolean(reviewingItem), closeReviewModal);
 
   const rawImageCount = selectedBatch ? (selectedBatch.rawImages ?? selectedBatch.totalImages) : 0;
-  const estimatedRounds = rawImageCount > 0 ? Math.ceil(rawImageCount / Math.max(1, Math.min(5, roundSize))) : 0;
+  const estimatedRounds = rawImageCount > 0 ? Math.ceil(rawImageCount / Math.max(1, Math.min(capacity, roundSize))) : 0;
 
   // 加载底座配置
   const loadVlmConfig = useCallback(async () => {
@@ -195,15 +200,6 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
     void loadVlmConfig();
   }, [loadVlmConfig]);
 
-  // 切换批次时同步预填类别名
-  useEffect(() => {
-    if (!selectedBatch) return;
-    if (selectedBatch.classGroups && selectedBatch.classGroups.length > 0) {
-      setClassNamesInput(selectedBatch.classGroups.map(g => g.className).join(', '));
-    } else if (selectedBatch.sam3Summary?.className) {
-      setClassNamesInput(selectedBatch.sam3Summary.className);
-    }
-  }, [selectedBatch?.folder]);
 
   // 查询当前批次复杂场景状态
   const fetchStatus = useCallback(async (batch: string) => {
@@ -348,8 +344,9 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
           model: vlmConfig.model,
           ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
           classNames: classNamesInput,
+          workpieces: binding(choices),
           sceneHint,
-          roundSize,
+          roundSize: Math.min(roundSize,capacity),
           maxSide,
           requestDelay,
           nmsIou,
@@ -626,7 +623,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
             </div>
             <p className="text-sm font-semibold text-slate-700">请先在左侧上传或选择一个复杂场景数据批次</p>
             <p className="text-xs text-slate-400 mt-1 max-w-md">
-              选中批次后，系统将按每 5 张图片为一轮打包送入 Agnes 3.0 Flash，直接输出每张图所有目标的检测框并自动导出 YOLO 标签。
+              选中批次后，系统将按每轮最多 5 张（含参考图）打包送入 Agnes 3.0 Flash，直接输出每张图所有目标的检测框并自动导出 YOLO 标签。
             </p>
           </div>
         ) : (
@@ -644,22 +641,10 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
               </div>
             )}
 
+            <TrainingParts references value={choices} change={setChoices} disabled={running || starting} />
             {/* 参数配置表单 */}
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5 space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    目标类别名称（多个用逗号分隔）
-                  </label>
-                  <input
-                    type="text"
-                    value={classNamesInput}
-                    onChange={e => setClassNamesInput(e.target.value)}
-                    disabled={running}
-                    placeholder="例如：mushroom, whale"
-                    className="ds-input w-full px-3 py-1.5 text-xs"
-                  />
-                </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     输出框格式
@@ -709,16 +694,16 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    每轮图片数（Agnes 上限 5 张）
+                    每轮待标注图 · 参考 {refCount} 张 · 合计 ≤5
                   </label>
                   <div className="flex items-center gap-2">
                     <select
-                      value={roundSize}
+                      value={Math.min(roundSize,capacity)}
                       onChange={e => setRoundSize(Number(e.target.value))}
                       disabled={running}
                       className="ds-input px-2.5 py-1.5 text-xs font-bold w-24"
                     >
-                      {[5, 4, 3, 2, 1].map(n => (
+                      {[5, 4, 3, 2, 1].filter(n=>n<=capacity).map(n => (
                         <option key={n} value={n}>{n} 张/轮</option>
                       ))}
                     </select>
@@ -740,7 +725,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
                       disabled={running}
                       className="rounded border-slate-300 text-violet-600"
                     />
-                    <span>断点续跑{cacheCount > 0 ? `（已缓存 ${cacheCount} 张）` : ''}</span>
+                    <span>断点续跑{!choices.length && cacheCount > 0 ? `（已缓存 ${cacheCount} 张）` : ''}</span>
                   </label>
 
                   {cacheCount > 0 && !running && (
@@ -935,7 +920,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => onProceedToTrain(report.box_format)}
+                      onClick={() => onProceedToTrain(report.box_format, choices)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
                     >
                       下一步：进入模型训练
@@ -1038,7 +1023,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
               </div>
             ) : !running && (
               <div className="rounded-xl border border-dashed border-slate-200 bg-white/70 p-8 text-center text-xs text-slate-400">
-                配置上方 Agnes 3.0 Flash API Key 与目标类别列表后，点击「开始 Agnes 3.0 分轮标注」即可按每 5 张一轮自动识别并生成 YOLO 标签。
+                配置上方 Agnes 3.0 Flash API Key 与目标类别列表后，点击「开始 Agnes 3.0 分轮标注」即可按每轮最多 5 张（含参考图）自动识别并生成 YOLO 标签。
               </div>
             )}
           </>

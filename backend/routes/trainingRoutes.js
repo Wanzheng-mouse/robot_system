@@ -2951,15 +2951,9 @@ router.post('/training/vlm/start', async (req, res) => {
       return res.status(400).json({ success: false, error: '请先在上方配置并保存 Agnes API Key 后再启动标注' });
     }
 
-    const rawClasses = req.body?.classNames ?? req.body?.className ?? 'target';
-    const classNames = Array.isArray(rawClasses)
-      ? rawClasses.map(s => String(s).trim()).filter(Boolean)
-      : String(rawClasses).split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
-    if (classNames.length === 0) {
-      return res.status(400).json({ success: false, error: '请至少指定 1 个目标类别名称' });
-    }
-
-    const roundSize = Math.max(1, Math.min(5, Number(req.body?.roundSize ?? saved.roundSize ?? 5)));
+    const {parts,refs} = await resolveParts(req.app.locals.productionCatalog,req.body.workpieces,true);
+    const classNames = parts.map(p=>p.label);
+    const roundSize = Math.max(1, Math.min(5 - refs.length, Math.floor(Number(req.body?.roundSize ?? saved.roundSize) || 5)));
     const maxSide = Math.max(320, Math.min(2048, Number(req.body?.maxSide ?? saved.maxSide ?? 1024)));
     const requestDelay = Math.max(0, Math.min(10, Number(req.body?.requestDelay ?? saved.requestDelay ?? 0.8)));
     const nmsIou = Math.max(0.2, Math.min(0.95, Number(req.body?.nmsIou ?? 0.65)));
@@ -2974,6 +2968,7 @@ router.post('/training/vlm/start', async (req, res) => {
       if (resolvedSeg.available) samWeightsPath = resolvedSeg.path;
     }
 
+    if (vlmJobs.has(batch) || sam3Jobs.has(batch)) throw new PartError('该批次正在标注');
     const outDir = path.join(batchDir, '_vlm_auto');
     if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
     if (!resume) {
@@ -2990,6 +2985,7 @@ router.post('/training/vlm/start', async (req, res) => {
       api_key: apiKey,
       model,
       class_names: classNames,
+      workpieces: parts, references: refs,
       scene_hint: sceneHint,
       round_size: roundSize,
       max_side: maxSide,
@@ -3047,6 +3043,7 @@ router.post('/training/vlm/start', async (req, res) => {
       message: `已启动复杂场景分轮标注（${model} · 每轮 ${roundSize} 张）`
     });
   } catch (error) {
+    if (error instanceof PartError) return res.status(400).json({success:false,error:error.message});
     console.error('[VLM] 启动标注失败:', error);
     res.status(500).json({ success: false, error: '启动复杂场景标注失败: ' + error.message });
   }

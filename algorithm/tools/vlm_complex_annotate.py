@@ -90,7 +90,7 @@ def imwrite_unicode(out_path: Path, img_bgr, ext: str = ".jpg", quality: int = 8
 
 def encode_image_base64(img_path: Path, max_side: int = 1024, quality: int = 85):
     """读取图片并等比缩放至长边 <= max_side，返回 (data_uri, orig_w, orig_h)"""
-    with Image.open(str(img_path)) as im:
+    with Image.open(img_path if isinstance(img_path, io.BytesIO) else str(img_path)) as im:
         im = im.convert("RGB")
         orig_w, orig_h = im.size
         scale = min(1.0, float(max_side) / float(max(orig_w, orig_h))) if max_side > 0 else 1.0
@@ -341,7 +341,7 @@ def normalize_and_filter_boxes(raw_boxes: list, class_names: list, nms_iou: floa
     return result
 
 
-def parse_round_response(raw_text: str, image_ids: list, class_names: list, nms_iou: float):
+def parse_round_response(raw_text: str, image_ids: list, class_names: list, nms_iou: float, strict_ids=False):
     """解析一轮（最多 5 张）的 JSON 返回，返回 dict: image_id -> list[box_dict]"""
     obj = extract_json_object(raw_text)
     entries = []
@@ -363,6 +363,8 @@ def parse_round_response(raw_text: str, image_ids: list, class_names: list, nms_
         if not isinstance(entry, dict):
             continue
         iid = str(entry.get("image_id") or entry.get("id") or "").strip()
+        if strict_ids and iid not in image_ids:
+            continue
         if not iid and idx < len(image_ids):
             iid = image_ids[idx]
         if iid not in image_ids:
@@ -546,7 +548,10 @@ def run_job(cfg: dict):
     if not class_names:
         class_names = ["target"]
     scene_hint = str(cfg.get("scene_hint") or "").strip()
-    round_size = max(1, min(5, int(cfg.get("round_size") or 5)))
+    references = cfg.get("references") or []
+    if len(references) > 4:
+        raise ValueError("每轮最多 4 张参考图，至少留 1 张待标注图")
+    round_size = max(1, min(5 - len(references), int(cfg.get("round_size") or 5)))
     max_side = max(320, min(2048, int(cfg.get("max_side") or 1024)))
     request_delay = max(0.0, min(10.0, float(cfg.get("request_delay") if cfg.get("request_delay") is not None else 0.8)))
     nms_iou = max(0.2, min(0.95, float(cfg.get("nms_iou") or 0.65)))
@@ -582,14 +587,30 @@ def run_job(cfg: dict):
         print(json.dumps({"success": False, "error": "当前批次未找到任何原始图像"}, ensure_ascii=False))
         return 1
 
+    ref_items, ref_keys = [], []
+    for ref in references:
+        if ref["label"] not in class_names:
+            raise ValueError("参考图类别不在所选目标中")
+        raw = base64.b64decode(ref["png"], validate=True)
+        uri, _, _ = encode_image_base64(io.BytesIO(raw), max_side=max_side)
+        ref_keys.append([ref["label"], ref["hash"]])
+        ref_items.extend([
+            {"type": "text", "text": "【仅供参考，不输出检测框】类别：" + ref["label"]},
+            {"type": "image_url", "image_url": {"url": uri}}
+        ])
+    context = dict(references=ref_keys, model=model_name, scene=scene_hint, endpoint=base_url,
+                   format=box_format, refine=use_sam_refine, nms=nms_iou, size=max_side, mock=mock_mode,
+                   workpieces=cfg.get("workpieces", []))
+
     # 加载断点续跑缓存
     cache_map = {}
     if resume and cache_path.exists():
         try:
             with open(cache_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
-                if isinstance(loaded, dict) and loaded.get("class_names") == class_names:
-                    cache_map = loaded.get("items") or {}
+                if isinstance(loaded, dict) and loaded.get("class_names") == class_names and loaded.get("context") == context:
+                    cache_map = {k: v for k,v in (loaded.get("items") or {}).items()
+                                 if not v.get("error") and not v.get("failed")}
         except Exception:
             cache_map = {}
 
@@ -629,7 +650,12 @@ def run_job(cfg: dict):
             return mock_out, None
 
         image_ids = [f"img_{i}" for i in range(len(subset_items))]
-        content_items = [{"type": "text", "text": build_prompt_text(class_names, scene_hint, image_ids)}]
+        if len(references) + len(image_ids) > 5:
+            raise ValueError("Agnes 单轮合计不能超过 5 张图片")
+        content_items = list(ref_items)
+        if references:
+            content_items.append({"type":"text","text":"以上图片仅展示各类别的外观。仅标注下方带 img_ 编号的图片，严格原样返回 image_id。"})
+        content_items.append({"type": "text", "text": build_prompt_text(class_names, scene_hint, image_ids)})
         for idx, (rel, img_path) in enumerate(subset_items):
             data_uri, ow, oh = encode_image_base64(img_path, max_side=max_side)
             content_items.append({"type": "text", "text": f"【img_{idx}】文件：{Path(rel).name}（原始尺寸 {ow}x{oh}）"})
@@ -639,7 +665,7 @@ def run_job(cfg: dict):
         for attempt in range(3):
             try:
                 raw_text = call_vlm_chat(base_url, api_key, model_name, content_items)
-                parsed = parse_round_response(raw_text, image_ids, class_names, nms_iou=nms_iou)
+                parsed = parse_round_response(raw_text, image_ids, class_names, nms_iou=nms_iou, strict_ids=bool(references))
                 return parsed, None
             except Exception as e:
                 last_err = str(e)
@@ -718,6 +744,7 @@ def run_job(cfg: dict):
 
         # 原子持久化缓存（断点续跑）
         atomic_write_json(cache_path, {
+            "context": context,
             "model": model_name,
             "class_names": class_names,
             "box_format": box_format,
@@ -748,6 +775,8 @@ def run_job(cfg: dict):
 
     report = {
         "mode": "vlm_complex",
+        "references": ref_keys,
+        "workpieces": cfg.get("workpieces", []),
         "model": model_name,
         "base_url": base_url,
         "box_format": box_format,
