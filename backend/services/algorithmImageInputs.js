@@ -31,7 +31,7 @@ async function withImageFiles(bytes, work) {
   }
 }
 
-async function normalizeImage(bytes, mime) {
+export async function normalizeImage(bytes, mime) {
   return withImageFiles(bytes, async (input, output) => {
     let result;
     try { result = await runPythonJsonFile(NORMALIZER, { input, output, format: UPLOAD_MIMES[mime] }, { timeoutMs: 20_000 }); }
