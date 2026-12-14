@@ -17,6 +17,7 @@ const env = {
   IPRIS_TASK_SIM: '1',
   IPRIS_ALGORITHM_RUNS_DB: '.pc-e2e-runs.db',
   IPRIS_TASK_DB: '.pc-e2e-tasks.db',
+  IPRIS_PRODUCTION_DB: ':memory:',
   IPRIS_VISION_DB: '.pc-e2e-vision.db'
 };
 const child = spawn('cmd.exe', ['/c', 'npx', 'tsx', 'backend/server.ts'], { cwd: process.cwd(), env, stdio: 'ignore' });
@@ -797,6 +798,56 @@ try {
   check(cancelResponse.status === 200, '计划引用任务收到取消请求', cancelResponse);
   const cancelledTask = await pollTask(createdCancel.data.id);
   check(cancelledTask.status === 'cancelled', '运行中的计划引用任务可取消', cancelledTask);
+
+  // 配方发布、计划绑定、待执行快照与仿真抓放。
+  const productionPost = async (path, body) => {
+    const result = await api('/api/production/' + path, { method: 'POST', body });
+    check(result.status === 200 && result.data?.success, '生产管理 ' + path, result);
+    return result.data.data;
+  };
+  const publish = async (kind, body) => {
+    const draft = await productionPost(kind + '/drafts', body);
+    return productionPost('versions/' + draft.id + '/publish', {});
+  };
+  const piece = await publish('workpieces', {
+    code: 'WP-01', name: '仿真件', spec: { images: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='], category: '紧固件', label: 'nut', dimensions: [20,20,10], graspToleranceMm: 10 }
+  });
+  const routing = await publish('recipes', {
+    code: 'R-01', name: '仿真分拣', spec: { source: 'A', mode: '单视角计划验证', timeoutSec: 180,
+      rules: [{ partId: piece.id, destination: 'B', position: [620,120,70], placeToleranceMm: 20, minScore: 0.31, gripperMaxWidthMm: 150 }] }
+  });
+  const available = await api('/api/production/plans?mode=' + encodeURIComponent(routing.spec.mode));
+  check(available.data?.data?.some(p => p.runId === eRunId && p.objectId === 'e2e-obj-A'), '计划列表提供已验证观测', available);
+  const recipeMask = await api('/api/segment', { method: 'POST', body: {
+    capture_id: eCaptureId, box: [260, 200, 382, 322], method: 'GrabCut', params: { grabcut_iterations: 2 }
+  } });
+  check(recipeMask.data?.mask_artifact?.captureId === eCaptureId, '配方目标框生成同帧掩膜', recipeMask.data?.message);
+  const linked = await api('/api/algorithm-runs/execute', { method: 'POST', body: {
+    requestId: randomUUID(), mode: routing.spec.mode, model: 'yolo26', source: 'monitor', executionMode: 'validation',
+    productionRef: { recipeId: routing.id, partId: piece.id }, captureId: eCaptureId, maskArtifactId: recipeMask.data.maskArtifactId,
+    parameters: { steps: { '抓取规划': { gripperMaxWidthMm: 500, minScore: 1 }, '路径规划': { scene: e2eScene } } }
+  } });
+  check(linked.status === 200, '配方直接启动计划验证', linked);
+  const linkedRun = await poll(linked.data.data.id);
+  check(linkedRun.status === 'succeeded' && linkedRun.parameters.production?.label === 'nut'
+    && linkedRun.parameters.steps['抓取规划'].gripperMaxWidthMm === 150
+    && linkedRun.parameters.steps['抓取规划'].minScore === 0.31, '服务端绑定工件标签、开度和配方评分并完成规划', linkedRun);
+  const linkedPlan = await api('/api/production/plans?mode=' + encodeURIComponent(routing.spec.mode) +
+    '&recipeId=' + routing.id + '&runId=' + linkedRun.id);
+  check(linkedPlan.data.data?.[0]?.production?.partId === piece.id, '按本次运行号回填工件规则', linkedPlan);
+  const linkedPath = linkedRun.steps.find(s => s.stage === 'path_plan').output;
+  const bypass = await createPlanTask('拒绝丢失配方快照', refOf(linkedRun.id, linkedPath.trajectory, 'e2e-obj-A'));
+  check(bypass.status === 409, '普通任务不能移除计划的配方绑定', bypass);
+  const recipeTask = await productionPost('recipes/' + routing.id + '/tasks',
+    { partId: piece.id, runId: linkedRun.id, objectId: 'e2e-obj-A', confirmed: true });
+  const pending = (await api('/api/tasks/' + recipeTask.id)).data.data;
+  check(pending.status === 'pending' && parseField(pending.payload).recipeSnapshot.part.id === piece.id &&
+    pending.target === 'B' && pending.plan_run_id === linkedRun.id, '配方任务保留快照且不会自行启动', pending);
+  await alignSimStart(linkedPath.trajectory);
+  await startTask(recipeTask.id);
+  const completedRecipe = await pollTask(recipeTask.id);
+  check(completedRecipe.status === 'completed' && stepOf(completedRecipe, 'place_verify')?.status === 'completed',
+    '配方仿真抓放与放置验证完成', completedRecipe);
 
   // E7 急停：计划引用任务不能在急停状态下运动；复位后恢复。
   await alignSimStart(ePath.trajectory);
