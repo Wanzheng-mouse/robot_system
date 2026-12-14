@@ -1,5 +1,5 @@
 
-export type TabKey = 'monitor' | 'trace' | 'teach' | 'config' | 'task' | 'log' | 'maintenance' | 'flow';
+export type TabKey = 'monitor' | 'trace' | 'teach' | 'config' | 'task' | 'log' | 'maintenance' | 'flow' | 'workpieces' | 'recipes';
 
 export type ConfigSubKey = 'param' | 'model' | 'algorithm' | 'template' | 'calibration';
 

@@ -28,6 +28,8 @@ import AlgorithmRunsView from './components/AlgorithmRunsView';
 import TeachView from './components/TeachView';
 import ConfigView from './components/ConfigView';
 import TaskView from './components/TaskView';
+import ProductionCatalog from './components/Production/ProductionCatalog';
+import { ProductionLinks, type LinkTarget } from './components/Production/links';
 import LogView from './components/LogView';
 import SystemMaintenanceView from './components/SystemMaintenanceView';
 import LoginView from './components/LoginView';
@@ -45,6 +47,8 @@ const tabLabelMap: Record<TabKey, string> = {
   teach: '示教器控制',
   config: '系统配置',
   task: '任务管理',
+  workpieces: '工件库',
+  recipes: '工艺配方',
   log: '诊断日志',
   maintenance: '系统维护',
   flow: '算子流编排'
@@ -131,7 +135,18 @@ const AppContent: React.FC<AppContentProps> = ({
     setTraceLocation(destination);
     setActiveTab('trace');
   };
-  const selectTab = (tab: TabKey) => {
+  const catalogEditing = useRef(false);
+  const [productionTarget, setProductionTarget] = useState<LinkTarget>();
+  const selectTab = (tab: TabKey, link?: LinkTarget) => {
+    if (monitorBusy && (tab === 'recipes' || tab === 'workpieces' || link)) {
+      warning('请先完成或取消当前执行，再切换页面。');
+      return;
+    }
+    if (tab !== activeTab && catalogEditing.current && !window.confirm('当前编辑尚未保存，确认离开并放弃更改？')) return;
+    setProductionTarget(link);
+    if (link?.tab === 'monitor') setActiveMonitorSub('algorithm');
+    if (link?.tab === 'trace') { openTrace(link.runId); return; }
+    if (link?.tab === 'flow') { openFlowEditor(link.flowId); return; }
     if (tab === 'trace') { openTrace(); return; }
     if (traceLocation) { writeTraceLocation(null); setTraceLocation(null); }
     if (tab === 'flow') setEditingFlowId(null);
@@ -144,6 +159,7 @@ const AppContent: React.FC<AppContentProps> = ({
     setActiveTab('flow');
   };
   const openTaskWithFlow = (flowId: string) => {
+    setProductionTarget(undefined);
     if (traceLocation) { writeTraceLocation(null); setTraceLocation(null); }
     setPendingTaskFlowId(flowId);
     setActiveTab('task');
@@ -478,6 +494,10 @@ const AppContent: React.FC<AppContentProps> = ({
         );
       case 'config':
         return <ConfigView userRole={user.role} userName={user.username} systemMode={systemMode} activeConfigSub={activeConfigSub} onConfigSubChange={setActiveConfigSub} />;
+      case 'recipes':
+      case 'workpieces':
+        return <ProductionCatalog key={activeTab} kind={activeTab} role={user.role} navigate={selectTab}
+          maintenance={systemMode === 'MAINTENANCE'} editing={catalogEditing} />;
       case 'task':
         return (
           <TaskView
@@ -512,9 +532,9 @@ const AppContent: React.FC<AppContentProps> = ({
 
   // 权限检查：如果当前 Tab 不在用户角色允许范围内，重置到第一个允许的 Tab
   const allowedTabs = {
-    admin: ['monitor', 'trace', 'teach', 'config', 'task', 'log', 'maintenance', 'flow'],
-    operator: ['monitor', 'trace', 'task'],
-    engineer: ['monitor', 'trace', 'teach', 'config', 'log', 'maintenance', 'flow']
+    admin: ['monitor', 'trace', 'teach', 'config', 'task', 'log', 'maintenance', 'flow', 'workpieces', 'recipes'],
+    operator: ['monitor', 'trace', 'task', 'workpieces', 'recipes'],
+    engineer: ['monitor', 'trace', 'teach', 'config', 'log', 'maintenance', 'flow', 'workpieces', 'recipes']
   };
 
   const currentAllowedTabs = allowedTabs[user.role] || [];
@@ -925,7 +945,9 @@ const AppContent: React.FC<AppContentProps> = ({
               transition={{ duration: 0.32, ease: [0.32, 0.72, 0, 1] }}
               className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 w-full overflow-y-auto"
             >
-              {renderContent()}
+              <ProductionLinks.Provider value={{ target: productionTarget, go: link => selectTab(link.tab, link) }}>
+                {renderContent()}
+              </ProductionLinks.Provider>
             </motion.div>
           </AnimatePresence>
         </div>
