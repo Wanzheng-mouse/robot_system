@@ -1,3 +1,4 @@
+import { TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -21,7 +22,7 @@ import VlmComplexAnnotatePanel from './VlmComplexAnnotatePanel';
 interface Sam3AnnotateWorkspaceProps {
   selectedBatch: TrainingBatch | null;
   onDataChanged: () => Promise<void>;
-  onProceedToTrain: (recommendedBoxFormat?: 'obb' | 'hbb') => void;
+  onProceedToTrain: (recommendedBoxFormat?: 'obb' | 'hbb', targets?: Choice[]) => void;
 }
 
 type GalleryFilter = 'all' | 'passed' | 'rejected' | 'mosaic';
@@ -39,7 +40,6 @@ const PHASE_ORDER = [
   'iqr_filter', 'filtering', 'export_labels', 'labeling', 'mosaic', 'completed'
 ];
 
-const TEXT_PROMPT_SUGGESTIONS = ['workpiece', 'metal part', 'box', 'bottle', 'cylinder'];
 
 async function safeJsonFetch<T = any>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T | null; rawError?: string }> {
   try {
@@ -87,7 +87,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
 }) => {
   const [sceneMode, setSceneMode] = useState<'simple' | 'complex'>('simple');
   // 参数表单状态
-  const [config, setConfig] = useState<Sam3AutoConfig>({
+  const [manualConfig, setConfig] = useState<Sam3AutoConfig>({
     className: 'target',
     classId: 0,
     boxFormat: 'obb',
@@ -108,6 +108,13 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
     rotationDeg: 30,
     exportPngAssets: false
   });
+  const [choices,setChoices] = useState<Choice[]>([]);
+  useEffect(()=>setChoices([]),[selectedBatch?.folder]);
+  const groups=selectedBatch?.classGroups ?? [];
+  const matching = groups.map(g=>choices.find(c=>c.part.spec.label===g.className));
+  const aligned = groups.length===choices.length && matching.every(Boolean);
+  const selected = aligned ? matching as Choice[] : choices;
+  const config = {...manualConfig, classId:0, className:labels(selected), textPrompts:labels(selected)};
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // 运行状态与报告
@@ -230,20 +237,6 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
     fetchStatus(batchName, true);
   }, [batchName, fetchStatus, stopPolling]);
 
-  // 形态一：当选中批次包含多类别子组时，自动将「目标类别名称」同步为逗号分隔列表（按 0, 1, 2... 顺序）
-  const classGroupsSignature = useMemo(
-    () => (selectedBatch?.classGroups || []).map(g => `${g.classId}:${g.className}`).join('|'),
-    [selectedBatch?.classGroups]
-  );
-
-  useEffect(() => {
-    const groups = selectedBatch?.classGroups;
-    if (groups && groups.length > 0) {
-      const joined = groups.map(g => g.className).join(', ');
-      setConfig(prev => (prev.className === joined ? prev : { ...prev, className: joined }));
-    }
-  }, [batchName, classGroupsSignature]);
-
   // 保存多类别名称修改（同步更新各子组 _class_meta.json、classes.txt 与左侧卡片）
   const handleSaveClassNames = async () => {
     if (!batchName || !selectedBatch?.classGroups?.length) return;
@@ -255,7 +248,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ classNames: config.className })
+          body: JSON.stringify({ workpieces: binding(selected) })
         }
       );
       if (!res.ok || !res.data?.success) {
@@ -304,6 +297,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
           body: JSON.stringify({
             batch: batchName,
             ...config,
+            workpieces: binding(selected),
             classNames: selectedBatch?.classGroups?.length ? config.className : undefined
           })
         }
@@ -504,7 +498,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400">按场景复杂度分流：简单场景用本地 SAM3 自动提取掩码与 IQR 质检，复杂场景用 Agnes 3.0 Flash 每 5 张一轮直出多目标框</p>
+            <p className="text-[11px] text-slate-400">SAM3 本地分割 · Agnes 多目标标注（每轮含参考图最多 5 张）</p>
           </div>
         </div>
 
@@ -536,7 +530,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
             <span className={`text-[10px] px-1 py-0.2 rounded ${
               sceneMode === 'complex' ? 'bg-white/20 text-white' : 'bg-violet-100 text-violet-700'
             }`}>
-              5图/轮
+              ≤5 图/轮
             </span>
           </button>
         </div>
@@ -637,6 +631,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
             </div>
           )}
 
+          <TrainingParts value={selected} change={setChoices} disabled={running || isStarting} />
           {/* 形态一：多类别简单场景提示条 */}
           {selectedBatch.classGroups && selectedBatch.classGroups.length > 0 && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-violet-50 border border-violet-200/80 text-xs text-violet-800">
@@ -646,7 +641,9 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                 <span>
                   {selectedBatch.classGroups.map(cg => `${cg.classId}: ${cg.className} (${cg.totalImages}张)`).join(' · ')}
                 </span>
-                <span className="text-violet-600"> — 将按类别独立计算 IQR 安全区间，并在同源合成阶段自动混合全部类别透明素材。</span>
+                {!aligned && <div className="mt-2">按子组顺序选择已发布工件
+                  <button type="button" className="ml-2 font-semibold disabled:opacity-50" disabled={running || isSavingClassNames || groups.length!==choices.length} onClick={handleSaveClassNames}>应用到子组</button>
+                </div>}
               </div>
             </div>
           )}
@@ -688,52 +685,13 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
               </div>
               <span className="text-[11px] text-slate-400">
                 {config.promptType === 'text'
-                  ? '支持开放词汇英文短语与单图多目标/多类别分割'
+                  ? '使用所选工件的识别标签分割'
                   : '适合单目标居中拍摄的快速自动抠图'}
               </span>
             </div>
 
-            {/* 提示词模式专属：英文概念提示词输入 + 快捷短语 */}
-            {config.promptType === 'text' && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-semibold text-slate-600">
-                    分割提示词（英文短语，多个类别用英文逗号分隔）
-                  </label>
-                  <span className="text-[10px] text-slate-400">按顺序映射为类别 0, 1, 2… 并写入 classes.txt</span>
-                </div>
-                <input
-                  type="text"
-                  value={config.textPrompts}
-                  disabled={running}
-                  onChange={e => setConfig(prev => ({ ...prev, textPrompts: e.target.value }))}
-                  placeholder="例如：metal gear, screw, workpiece"
-                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:opacity-60"
-                />
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] text-slate-400">常用示例：</span>
-                  {TEXT_PROMPT_SUGGESTIONS.map(s => (
-                    <button
-                      key={s}
-                      type="button"
-                      disabled={running}
-                      onClick={() => setConfig(prev => {
-                        const existing = prev.textPrompts.split(',').map(v => v.trim()).filter(Boolean);
-                        if (existing.includes(s)) return prev;
-                        return { ...prev, textPrompts: existing.length ? `${existing.join(', ')}, ${s}` : s };
-                      })}
-                      className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-white border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
-                    >
-                      + {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-2.5">
-              {/* 提示词模式显示置信度；提示点模式显示目标类别名称（多类别时逗号分隔并支持保存同步） */}
-              {config.promptType === 'text' ? (
+              {config.promptType === 'text' && (
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">文本匹配置信度 (0.05–0.95)</label>
                   <input
@@ -746,40 +704,6 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                     onChange={e => setConfig(prev => ({ ...prev, textConf: Number(e.target.value) || 0.25 }))}
                     className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
                   />
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {selectedBatch.classGroups && selectedBatch.classGroups.length > 0
-                      ? `目标类别名称（${selectedBatch.classGroups.length} 类，逗号分隔）`
-                      : '目标类别名称'}
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={config.className}
-                      disabled={running}
-                      onChange={e => setConfig(prev => ({ ...prev, className: e.target.value }))}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && selectedBatch.classGroups && selectedBatch.classGroups.length > 0) {
-                          handleSaveClassNames();
-                        }
-                      }}
-                      placeholder={selectedBatch.classGroups && selectedBatch.classGroups.length > 0 ? '例如：mushroom, whale' : '例如：workpiece'}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 disabled:opacity-60"
-                    />
-                    {selectedBatch.classGroups && selectedBatch.classGroups.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={running || isSavingClassNames}
-                        onClick={handleSaveClassNames}
-                        title="保存并同步各类别名称"
-                        className="px-2 py-1.5 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-50 shrink-0 whitespace-nowrap"
-                      >
-                        {isSavingClassNames ? '保存中' : '应用'}
-                      </button>
-                    )}
-                  </div>
                 </div>
               )}
 
@@ -808,7 +732,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* 提示点策略（仅提示点模式；提示词模式展示单类自定义标签别名） */}
+              {/* 提示点策略（仅提示点模式；类别由工件库提供） */}
               {config.promptType === 'point' ? (
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">SAM3 提示点策略</label>
@@ -833,41 +757,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {selectedBatch.classGroups && selectedBatch.classGroups.length > 0
-                      ? `目标类别名称（${selectedBatch.classGroups.length} 类，逗号分隔）`
-                      : '单类别别名（可选）'}
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={config.className}
-                      disabled={running}
-                      onChange={e => setConfig(prev => ({ ...prev, className: e.target.value }))}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && selectedBatch.classGroups && selectedBatch.classGroups.length > 0) {
-                          handleSaveClassNames();
-                        }
-                      }}
-                      placeholder={selectedBatch.classGroups && selectedBatch.classGroups.length > 0 ? '例如：mushroom, whale' : '默认直接使用提示词'}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
-                    />
-                    {selectedBatch.classGroups && selectedBatch.classGroups.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={running || isSavingClassNames}
-                        onClick={handleSaveClassNames}
-                        title="保存并同步各类别名称"
-                        className="px-2 py-1.5 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-50 shrink-0 whitespace-nowrap"
-                      >
-                        {isSavingClassNames ? '保存中' : '应用'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
+              ) : null}
 
               {/* IQR 系数 */}
               <div>
@@ -955,7 +845,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                     type="button"
                     onClick={handleStart}
                     disabled={
-                      isStarting ||
+                      isStarting || !selected.length || (groups.length > 0 && !aligned) ||
                       !weightsAvailable ||
                       rawImageCount === 0 ||
                       (config.promptType === 'text' && !config.textPrompts.trim())
@@ -1411,7 +1301,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onProceedToTrain(report.config.box_format)}
+                  onClick={() => onProceedToTrain(report.config.box_format, selected)}
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs whitespace-nowrap"
                 >
                   送入模型训练

@@ -275,6 +275,7 @@ export interface MergedDatasetMeta {
 }
 
 export interface TrainingStartDatasetSource {
+  workpieces?: {id:number}[];
   type: 'all' | 'merged';
   name?: string;
 }
@@ -750,6 +751,7 @@ export const useTrainingLogic = (username?: string) => {
           batchSize,
           model,
           operator: username || '未知用户',
+          workpieces: datasetSource?.workpieces,
           ...(datasetSource && datasetSource.type === 'merged' && datasetSource.name
             ? { datasetSource }
             : {})

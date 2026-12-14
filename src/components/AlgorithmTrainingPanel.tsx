@@ -14,6 +14,7 @@ import {
 } from '../hooks/useTrainingLogic';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { PLACEHOLDER_IMAGE } from '../assets/placeholders';
+import { ClassPicker, TrainingParts, binding, type Choice } from './Production/TrainingParts';
 import Sam3AnnotateWorkspace from './Sam3AnnotateWorkspace';
 
 interface AlgorithmTrainingPanelProps {
@@ -338,6 +339,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     }
   };
 
+  const [trainingParts,setTrainingParts] = useState<Choice[]>([]);
   const activeMergedDataset = useMemo(() => {
     if (!selectedDatasetSource.startsWith('merged:')) return null;
     const name = selectedDatasetSource.slice('merged:'.length);
@@ -348,8 +350,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // 形态一：同批次追加类别子组状态
   const [addingClassForBatch, setAddingClassForBatch] = useState<string | null>(null);
-  const [baseClassNameInput, setBaseClassNameInput] = useState('');
-  const [newClassName, setNewClassName] = useState('');
+  const [basePartId, setBasePartId] = useState('');
+  const [addedPartId, setAddedPartId] = useState('');
   const [isUploadingClass, setIsUploadingClass] = useState(false);
   const [classUploadMsg, setClassUploadMsg] = useState<string | null>(null);
   const classFileInputRef = useRef<HTMLInputElement>(null);
@@ -670,23 +672,23 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   // 形态一：向已有批次追加新类别的简单场景图片子组
   const handleUploadClassFiles = async (e: React.ChangeEvent<HTMLInputElement>, folder: string) => {
     const files = e.target.files;
-    const clsName = newClassName.trim();
-    if (!files || files.length === 0 || !clsName) return;
+    const chosenPartId = addedPartId.trim();
+    if (!files || files.length === 0 || !chosenPartId) return;
     setIsUploadingClass(true);
     setClassUploadMsg(null);
     try {
       const fd = new FormData();
       Array.from(files).forEach(f => fd.append('images', f));
-      const params = new URLSearchParams({ targetFolder: folder, className: clsName });
-      if (baseClassNameInput.trim()) {
-        params.set('baseClassName', baseClassNameInput.trim());
+      const params = new URLSearchParams({ targetFolder: folder, partId: chosenPartId });
+      if (basePartId.trim()) {
+        params.set('basePartId', basePartId.trim());
       }
       const res = await fetch(`/api/training/upload-class?${params.toString()}`, { method: 'POST', body: fd });
       const json = await res.json();
       if (json.success) {
-        setClassUploadMsg(json.message || `已添加类别 ${clsName}`);
-        setBaseClassNameInput('');
-        setNewClassName('');
+        setClassUploadMsg(json.message || `类别图片已添加`);
+        setBasePartId('');
+        setAddedPartId('');
         setAddingClassForBatch(null);
         setSelectedBatchFolder(folder);
         await fetchImages();
@@ -731,7 +733,9 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   };
 
   // 从 SAM3 工作区“送入模型训练”
-  const handleProceedToTrain = (recommendedBoxFormat?: 'obb' | 'hbb') => {
+  const handleProceedToTrain = (recommendedBoxFormat?: 'obb' | 'hbb', targets?: Choice[]) => {
+    setTrainingParts((targets ?? []).map(({part})=>({part,images:[]})));
+    if (targets?.length) setSelectedDatasetSource('all');
     setActiveStage('train_models');
     if (recommendedBoxFormat === 'hbb' && model !== 'YOLO11') {
       setModel('YOLO11');
@@ -1164,8 +1168,9 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            setBasePartId('');
                             setAddingClassForBatch(prev => prev === batch.folder ? null : batch.folder);
-                            setNewClassName('');
+                            setAddedPartId('');
                           }}
                           className="text-indigo-600 hover:text-indigo-700 font-semibold inline-flex items-center gap-0.5"
                         >
@@ -1197,28 +1202,16 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                       {addingClassForBatch === batch.folder && (
                         <div className="px-2.5 py-2 border-t border-indigo-100 bg-indigo-50/40 space-y-1.5">
                           <div className="text-[10px] text-indigo-700 font-semibold">
-                            添加新类别简单场景图片（将自动分配新 class_id 并独立算 IQR）
+                            选择已发布工件
                           </div>
                           {(!batch.classGroups || batch.classGroups.length === 0) && (
-                            <input
-                              type="text"
-                              value={baseClassNameInput}
-                              onChange={e => setBaseClassNameInput(e.target.value)}
-                              placeholder="原有图片（类别 0）名称，如 mushroom"
-                              className="w-full px-2 py-1 text-[11px] bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
-                            />
+                            <ClassPicker title="原有图片工件" value={basePartId} change={setBasePartId} exclude={addedPartId} disabled={isUploadingClass} />
                           )}
                           <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={newClassName}
-                              onChange={e => setNewClassName(e.target.value)}
-                              placeholder={(!batch.classGroups || batch.classGroups.length === 0) ? '新上传图片（类别 1）名称，如 whale' : '新类别名称，如 bolt'}
-                              className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
-                            />
+                            <ClassPicker title="新增类别工件" value={addedPartId} change={setAddedPartId} exclude={basePartId} disabled={isUploadingClass} />
                             <label
                               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-white shrink-0 transition-colors ${
-                                newClassName.trim() && !isUploadingClass
+                                addedPartId && (batch.classGroups?.length || basePartId) && !isUploadingClass
                                   ? 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
                                   : 'bg-slate-300 cursor-not-allowed'
                               }`}
@@ -1230,7 +1223,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                                 type="file"
                                 accept="image/jpeg,image/png,image/bmp,image/webp"
                                 multiple
-                                disabled={!newClassName.trim() || isUploadingClass}
+                                disabled={!addedPartId || (!batch.classGroups?.length && !basePartId) || isUploadingClass}
                                 onChange={e => handleUploadClassFiles(e, batch.folder)}
                                 className="hidden"
                               />
@@ -1365,6 +1358,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 </span>
               </div>
 
+              <TrainingParts training disabled={isTraining} value={trainingParts} change={setTrainingParts} />
               {/* 训练数据来源选择（支持全部原始批次 / 指定多批次合成数据集） */}
               <div className="rounded-lg border border-indigo-200/70 bg-indigo-50/35 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1522,13 +1516,13 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={activeMergedDataset ? activeMergedDataset.total_images === 0 : totalAnnotations === 0}
+                    disabled={!trainingParts.length || (activeMergedDataset ? activeMergedDataset.total_images === 0 : totalAnnotations === 0)}
                     onClick={async () => {
                       setSelectedHistorySession(null);
                       const source: TrainingStartDatasetSource | undefined = activeMergedDataset
                         ? { type: 'merged', name: activeMergedDataset.name }
                         : { type: 'all' };
-                      await startTraining(source);
+                      await startTraining({...source, workpieces:binding(trainingParts)});
                     }}
                     className="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                   >

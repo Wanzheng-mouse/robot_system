@@ -1,4 +1,5 @@
 import express from 'express';
+import { resolveParts, PartError, preparePartDataset } from '../services/trainingParts.js';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -420,23 +421,26 @@ function makeClassSubgroupDirName(classId, className) {
 
 /**
  * POST /api/training/upload-class - 形态一：向已有批次添加指定类别的简单场景图片子组
- * query: targetFolder=<batch>&className=<类别名>
+ * query: targetFolder=<batch>&partId=<工件ID>&basePartId=<原图工件ID>
  * 若目标批次原本为平铺单类别图片，会自动将原有根图片归入 cls_0_<原类别>/，再创建新类别子组
  */
-router.post('/training/upload-class', (req, res, next) => {
+router.post('/training/upload-class', async (req, res, next) => {
   try {
     const targetFolder = String(req.query.targetFolder || '').trim();
-    const className = String(req.query.className || '').trim().slice(0, 40);
-    const baseClassName = String(req.query.baseClassName || '').trim().slice(0, 40);
-    if (!targetFolder || !className) {
-      return res.status(400).json({ success: false, error: '请指定目标批次（targetFolder）和类别名称（className）' });
-    }
+    const selections = [{id:Number(req.query.partId)}];
+    if (req.query.basePartId) selections.push({id:Number(req.query.basePartId)});
+    const {parts} = await resolveParts(req.app.locals.productionCatalog,selections);
+    if (parts.some(p=>p.label.length>40)) throw new PartError('子组标签最多 40 个字符');
+    const className = parts[0].label;
+    const baseClassName = parts[1]?.label;
+    if (!targetFolder) throw new PartError('请选择批次');
     const batchDir = resolveBatchDir(targetFolder);
     if (!batchDir || !fs.existsSync(batchDir)) {
       return res.status(404).json({ success: false, error: '目标批次不存在' });
     }
 
     const allowedExts = ['.jpg', '.jpeg', '.png', '.bmp', '.webp'];
+    if (sam3Jobs.has(targetFolder) || vlmJobs.has(targetFolder)) throw new PartError('该批次正在标注');
     let groups = getBatchSubgroups(batchDir);
 
     // 若当前批次还没有类别子目录，但根目录存在非 mosaic 原图，自动迁移为 cls_0_<原类别>/
@@ -449,18 +453,12 @@ router.post('/training/upload-class', (req, res, next) => {
           && !/^mosaic_/i.test(f);
       });
       if (rootRawImgs.length > 0) {
-        let existingName = baseClassName || 'class_0';
-        if (!baseClassName) {
-          const classesTxtPath = path.join(batchDir, 'classes.txt');
-          if (fs.existsSync(classesTxtPath)) {
-            const firstLine = fs.readFileSync(classesTxtPath, 'utf-8').split(/\r?\n/).map(s => s.trim()).find(Boolean);
-            if (firstLine) existingName = firstLine;
-          }
-          const report = readJsonSafe(path.join(batchDir, '_sam3_auto', 'report.json'));
-          if (existingName === 'class_0' && report?.config?.class_name) {
-            existingName = report.config.class_name;
-          }
+        if (!baseClassName) throw new PartError('请选择原有图片对应的已发布工件');
+        const classesPath = path.join(batchDir,'classes.txt');
+        if (fs.existsSync(classesPath) && fs.readFileSync(classesPath,'utf8').split(/\r?\n/).filter(s=>s.trim()).length>1) {
+          throw new PartError('该批次已有多类别标注，无法将原图归为单一工件。请新建简单场景批次。');
         }
+        const existingName = baseClassName;
         const baseSubName = makeClassSubgroupDirName(0, existingName);
         const baseSubDir = path.join(batchDir, baseSubName);
         fs.mkdirSync(baseSubDir, { recursive: true });
@@ -501,6 +499,7 @@ router.post('/training/upload-class', (req, res, next) => {
     req.uploadClassMeta = targetGroup;
     return next();
   } catch (err) {
+    if (err instanceof PartError) return res.status(400).json({success:false,error:err.message});
     console.error('[多类别上传] 预处理失败:', err);
     return res.status(500).json({ success: false, error: '准备类别目录失败: ' + err.message });
   }
@@ -600,7 +599,10 @@ router.patch('/training/classes/:folder', async (req, res) => {
     if (groups.length === 0) {
       return res.status(400).json({ success: false, error: '当前批次尚未包含类别子组' });
     }
-    const updated = applyBatchClassNames(batchDir, req.body?.classNames ?? req.body?.className ?? '');
+    const {parts}=await resolveParts(req.app.locals.productionCatalog,req.body.workpieces);
+    if (parts.length!==groups.length || parts.some(p=>p.label.length>40)) throw new PartError('请为每个子组选择一个已发布工件，标签最多 40 个字符');
+    if (sam3Jobs.has(folder) || vlmJobs.has(folder)) throw new PartError('该批次正在标注');
+    const updated = applyBatchClassNames(batchDir, parts.map(p=>p.label));
     res.json({
       success: true,
       folder,
@@ -614,6 +616,7 @@ router.patch('/training/classes/:folder', async (req, res) => {
       message: `已更新类别名称：${updated.map(u => `${u.classId}:${u.className}`).join('，')}`
     });
   } catch (error) {
+    if (error instanceof PartError) return res.status(400).json({success:false,error:error.message});
     console.error('[多类别重命名] 失败:', error);
     res.status(500).json({ success: false, error: '更新类别名称失败: ' + error.message });
   }
@@ -1155,7 +1158,10 @@ function startProgressPolling(outputDir) {
 }
 
 // POST /api/training/start - 开始模型训练
+let preparingParts = false;
 router.post('/training/start', async (req, res) => {
+  let subset, ownsPreparation = false;
+  if (preparingParts) return res.status(409).json({success:false,error:'正在准备训练数据'});
   try {
     if (trainingProcesses.size > 0) {
       return res.status(409).json({
@@ -1188,6 +1194,14 @@ router.post('/training/start', async (req, res) => {
       }
       effectiveTrainingDir = mergedDir;
       datasetLabel = `合成数据集: ${dsName}`;
+    }
+
+    preparingParts = ownsPreparation = true;
+    const {parts} = await resolveParts(req.app.locals.productionCatalog, req.body.workpieces);
+    if (parts.length) {
+      subset = preparePartDataset(effectiveTrainingDir, TRAIN_OUTPUT_DIR, parts, isOBBModel);
+      effectiveTrainingDir = subset.dir;
+      datasetLabel += ' · ' + parts.map(p=>p.label).join('、');
     }
 
     // 先检查训练数据目录和批次文件夹（修复 subDirs 提前引用导致的 ReferenceError）
@@ -1317,6 +1331,10 @@ router.post('/training/start', async (req, res) => {
       fs.mkdirSync(TRAIN_OUTPUT_DIR, { recursive: true });
     }
 
+    if (subset) {
+      fs.mkdirSync(outputDir,{recursive:true});
+      writeJsonAtomic(path.join(outputDir,'workpieces.json'),{parts,counts:subset.counts,datasetLabel});
+    }
     // ---------- 写入数据库会话记录 ----------
     let sessionId = null;
     try {
@@ -1353,6 +1371,11 @@ router.post('/training/start', async (req, res) => {
       cwd: path.join(__dirname, '../../XNet'),
       env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
     });
+    if (subset) {
+      const {clean} = subset;
+      trainProcess.once('close', () => { try { clean(); } catch (e) { console.warn('清理临时工件集失败',e.message); } });
+      subset = undefined;
+    }
     trackProcess(trainProcess);
 
     let outputData = '';
@@ -1519,8 +1542,12 @@ router.post('/training/start', async (req, res) => {
     });
 
   } catch (error) {
+    if (error instanceof PartError) return res.status(400).json({success:false,error:error.message});
     console.error('启动训练失败:', error);
     res.status(500).json({ success: false, error: '启动训练失败: ' + error.message });
+  } finally {
+    if (ownsPreparation) preparingParts = false;
+    subset?.clean();
   }
 });
 
@@ -2201,12 +2228,9 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
   try {
     const {
       batch,
-      className = 'target',
-      classId = 0,
       boxFormat = 'obb',
       promptType = 'point',
       promptMode = 'center',
-      textPrompts = [],
       textConf = 0.25,
       minArea = 0.01,
       maxArea = 0.85,
@@ -2235,15 +2259,20 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
       return res.status(500).json({ success: false, error: '未找到 SAM3 自动标注脚本（algorithm/tools/sam3_auto_annotate.py）' });
     }
 
+    const {parts} = await resolveParts(req.app.locals.productionCatalog, req.body.workpieces);
     const resolvedWeights = await resolveSam3SegmentWeights();
     if (!resolvedWeights.available) {
       return res.status(400).json({ success: false, error: '未找到可用分割权重文件（请先在模型管理激活分割模型或部署 algorithm/weights/SAM/sam3.pt）' });
     }
 
     const subGroups = getBatchSubgroups(batchDir);
-    // 多类别子组模式下，若前端在「目标类别名称」栏修改了逗号分隔的类别名，先同步落盘到各子组与 classes.txt
-    if (subGroups.length > 0 && (req.body?.classNames || (typeof className === 'string' && className.trim()))) {
-      applyBatchClassNames(batchDir, req.body?.classNames || className);
+    if (sam3Jobs.has(batch) || vlmJobs.has(batch)) throw new PartError('该批次正在标注');
+    if (parts.length) {
+      if (parts.some(p=>p.label.length>40)) throw new PartError('SAM 工件标签最多 40 个字符');
+      if (subGroups.length && (parts.length !== subGroups.length || subGroups.some((g,i)=>g.className !== parts[i].label)))
+        throw new PartError('请按子组顺序匹配所有工件。若名称不同，请先应用到子组。');
+      if (!subGroups.length && promptType !== 'text' && parts.length > 1)
+        throw new PartError('单组点提示只能选择一个工件');
     }
     const rawImages = subGroups.length > 0
       ? subGroups.flatMap(g => g.files.filter(f => /\.(jpg|jpeg|png|bmp|webp)$/i.test(f) && !/^mosaic_/i.test(f)))
@@ -2258,16 +2287,6 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
     const safeBoxFormat = boxFormat === 'hbb' ? 'hbb' : 'obb';
     const safePromptType = promptType === 'text' ? 'text' : 'point';
     const safePromptMode = promptMode === 'cross5' ? 'cross5' : 'center';
-    const parsedTextPrompts = Array.isArray(textPrompts)
-      ? textPrompts.map(s => String(s || '').trim()).filter(Boolean)
-      : String(textPrompts || '')
-          .replace(/，/g, ',')
-          .split(',')
-          .map(s => s.trim())
-          .filter(Boolean);
-    if (safePromptType === 'text' && parsedTextPrompts.length === 0) {
-      return res.status(400).json({ success: false, error: '提示词分割模式请至少输入一个英文概念提示词（如 workpiece、metal part）' });
-    }
     const safeTextConf = Math.min(Math.max(Number(textConf) || 0.25, 0.05), 0.95);
     const safeMinArea = Math.min(Math.max(Number(minArea) || 0.01, 0.001), 0.9);
     const safeMaxArea = Math.min(Math.max(Number(maxArea) || 0.85, safeMinArea + 0.01), 0.99);
@@ -2279,9 +2298,6 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
     const safeScaleMin = Math.min(Math.max(Number(scaleMin) || 0.5, 0.2), 1.5);
     const safeScaleMax = Math.min(Math.max(Number(scaleMax) || 1.2, safeScaleMin), 2.0);
     const safeRotationDeg = Math.min(Math.max(Number(rotationDeg) ?? 30, 0), 180);
-    const safeClassId = Math.max(parseInt(classId, 10) || 0, 0);
-    const safeClassName = String(className || 'target').trim().slice(0, 40) || 'target';
-
     const autoDir = path.join(batchDir, '_sam3_auto');
     fs.mkdirSync(autoDir, { recursive: true });
 
@@ -2290,12 +2306,13 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
     const jobConfig = {
       batch_dir: batchDir,
       weights_path: resolvedWeights.path,
-      class_id: safeClassId,
-      class_name: safeClassName,
+      workpieces: parts,
+      class_id: 0,
+      class_name: parts[0].label,
       box_format: safeBoxFormat,
       prompt_type: safePromptType,
       prompt_mode: safePromptMode,
-      text_prompts: parsedTextPrompts,
+      text_prompts: parts.map(p=>p.label),
       text_conf: safeTextConf,
       min_area: safeMinArea,
       max_area: safeMaxArea,
@@ -2389,6 +2406,7 @@ router.post('/training/auto-annotate/sam3', async (req, res) => {
       message: `已启动批次 ${batch} 的 SAM3 自动分割标注`
     });
   } catch (error) {
+    if (error instanceof PartError) return res.status(400).json({success:false,error:error.message});
     console.error('[SAM3] 启动自动标注失败:', error);
     res.status(500).json({ success: false, error: '启动 SAM3 自动标注失败: ' + error.message });
   }
