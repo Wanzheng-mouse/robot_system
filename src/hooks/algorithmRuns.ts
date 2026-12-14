@@ -73,7 +73,7 @@ export interface RunStep {
   effective: Record<string, string | number | boolean> | null; output?: unknown;
 }
 export interface RunDetail extends RunSummary {
-  steps: RunStep[]; parameters: Record<string, unknown>; capture_id?: string | null;
+  steps: RunStep[]; parameters: Record<string, unknown> & { production?: import('../components/Production/links').RunBinding }; capture_id?: string | null;
   flowId?: string | null; flowVersion?: number | null; recipe?: unknown;
 }
 export interface RunPage<T> { rows: T[]; next: string | null; }

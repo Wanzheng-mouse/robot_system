@@ -11,6 +11,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { RoleType, SystemMode } from '../types';
 import useTaskLogic, { TaskType, TaskStatus, TaskPriority, TaskItem, PlanCandidate } from '../hooks/useTaskLogic';
 import { fetchPublishedFlows, type FlowDetail } from '../hooks/operatorFlow';
+import { TaskRecipePicker, TaskRecipeSnapshot } from './Production/RecipeTask';
+import { useProductionLinks } from './Production/links';
 import { STAGE_LABELS } from '../hooks/algorithmRuns';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import ActiveModelsBar from './ActiveModelsBar';
@@ -166,6 +168,8 @@ const TaskView: React.FC<TaskViewProps> = ({
   const canCreate = userRole === 'admin' || userRole === 'engineer';
   const canConfirmUnknown = userRole === 'admin' || userRole === 'engineer';
   const isMaintenance = systemMode === 'MAINTENANCE';
+  const { target: linked, go } = useProductionLinks();
+  const linkedTaskId = linked?.tab === 'task' ? linked.taskId : undefined;
 
   const {
     tasks, stats, loading, currentTask,
@@ -322,25 +326,32 @@ const TaskView: React.FC<TaskViewProps> = ({
     return () => window.clearInterval(timer);
   }, [tasks, tab, statusForTab, keywordInput, queryParams.page, fetchStats]);
 
+  const detailRequest = useRef(0);
   const fetchDetail = useCallback(async (id: number) => {
+    const serial = ++detailRequest.current;
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/tasks/${id}`);
       const data = await res.json();
-      if (data.success) {
+      if (serial === detailRequest.current && data.success) {
         setDetailTask(data.data || data.task || data);
       }
     } catch {
       /* ignore */
     } finally {
-      setDetailLoading(false);
+      if (serial === detailRequest.current) setDetailLoading(false);
     }
   }, []);
 
   const openDetail = useCallback(async (id: number) => {
+    setDetailTask(null);
     setDetailOpen(true);
     await fetchDetail(id);
   }, [fetchDetail]);
+
+  useEffect(() => {
+    if (linkedTaskId) void openDetail(linkedTaskId);
+  }, [linkedTaskId, openDetail]);
 
   // 详情弹窗活动态自动刷新
   useEffect(() => {
@@ -376,6 +387,10 @@ const TaskView: React.FC<TaskViewProps> = ({
 
   const handleCloneTask = (task: TaskItem) => {
     const payload = parseTaskPayload(task.payload);
+    if (payload.recipeSnapshot?.recipe?.id) {
+      go({ tab:'recipes', id:payload.recipeSnapshot.recipe.id, partId:payload.recipeSnapshot.part?.id });
+      return;
+    }
     const clonedSource: TaskSourceMode = task.plan_run_id
       ? 'planRef'
       : (payload.flowId ? 'flow' : 'basic');
@@ -684,6 +699,14 @@ const TaskView: React.FC<TaskViewProps> = ({
               </div>
             </div>
           ) : (
+            <>
+            {!isMaintenance && <div className="border-b border-[var(--border)] p-4">
+              <TaskRecipePicker onOpenRecipes={() => go({tab:'recipes'})} onCreated={id => {
+                setTab('all'); setKeywordInput('');
+                void fetchTasksRef.current({status:'',keyword:'',page:1});
+                void fetchStats(); void openDetail(id);
+              }}/>
+            </div>}
             <form onSubmit={handleSubmit} className="p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
@@ -1100,6 +1123,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                 )}
               </div>
             </form>
+            </>
           )}
         </div>
 
@@ -1731,6 +1755,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                     );
                   })()}
 
+                  <TaskRecipeSnapshot payload={detailTask.payload} />
                   {detailTask.error_msg && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold break-words">
                       {detailTask.error_msg}

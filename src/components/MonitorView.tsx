@@ -37,6 +37,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Task, RoleType, SystemMode } from '../types';
+import { RecipeMonitor } from './Production/RecipeMonitor';
+import { useProductionLinks, type Binding } from './Production/links';
+import type { TaskMode } from '../hooks/useMonitorLogic';
 import { useMonitorLogic, DetectionModel, SelectionMode, SegmentMethod, CameraPayload } from '../hooks/useMonitorLogic';
 import AlgorithmResultsPanel from './AlgorithmResultsPanel';
 import { useAlgorithmParams } from '../hooks/useAlgorithmParams';
@@ -153,6 +156,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     graspCaptureId,
     graspCapture,
     graspCaptureError,
+    graspSecondCaptureId, graspSecondCapture, setGraspSecondCaptureId, loadGraspSecondCapture,
     graspMaskArtifactId,
     setGraspCaptureId,
     setGraspMaskArtifactId,
@@ -190,6 +194,30 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const [publishedError, setPublishedError] = useState<string | null>(null);
   const [selectedFlowId, setSelectedFlowId] = useState<string>('');
   const [simCapturing, setSimCapturing] = useState(false);
+  const { target: productionLink } = useProductionLinks();
+  const [binding, setBinding] = useState<Binding | undefined>(() =>
+    productionLink?.tab === 'monitor' ? productionLink.binding : undefined);
+  const [recipeMode, setRecipeMode] = useState<TaskMode>((binding?.recipe.spec.mode || '单视角计划验证') as TaskMode);
+  const [verifiedRun, setVerifiedRun] = useState<string>();
+  const [secondMask, setSecondMask] = useState('');
+  useEffect(() => {
+    setVerifiedRun(undefined);
+    setSecondMask('');
+  }, [graspCaptureId, graspSecondCaptureId]);
+  const visualTest = binding && recipeMode === '全流程自动';
+  const primary = graspCapture?.id === graspCaptureId ? graspCapture : null;
+  const secondary = graspSecondCapture?.id === graspSecondCaptureId ? graspSecondCapture : null;
+  const resetRule = (next?: Binding) => {
+    setBinding(next); setVerifiedRun(undefined);
+    setRecipeMode((next?.recipe.spec.mode || '单视角计划验证') as TaskMode);
+    setGraspCaptureId(''); setGraspSecondCaptureId(''); setGraspMaskArtifactId('');
+  };
+  const readObservation = async (id: string, second: boolean) => {
+    setVerifiedRun(undefined);
+    if (second) return loadGraspSecondCapture(id);
+    setGraspMaskArtifactId(''); setGraspSecondCaptureId('');
+    return loadGraspCapture(id);
+  };
   const [hoveredDetection, setHoveredDetection] = useState<number | null>(null);
   const [showDebugPanel, setShowDebugPanel] = useState(false);
   const [debugInfo, setDebugInfo] = useState<{
@@ -818,7 +846,29 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   const selectedFlow = publishedFlows.find(flow => flow.id === selectedFlowId) ?? null;
   const selectedFlowSteps = selectedFlow?.recipe?.steps ?? [];
   const selectedFlowNeedsCapture = selectedFlowSteps.some(step => step.stage === 'grasp_plan' || step.stage === 'pose');
-  const activeCaptureId = graspCapture?.id || graspCaptureId.trim();
+  const activeCaptureId = graspCaptureId.trim();
+  const multi = recipeMode === '多视角计划验证';
+  const canValidate = !!primary?.calibrationId && !!graspMaskArtifactId.trim() &&
+    (!multi || (!!secondary?.calibrationId && secondary.id !== primary.id && !!secondMask.trim()));
+  const boundFlow = binding?.recipe.spec.visualFlow;
+  const runRecipe = async () => {
+    if (!binding || inputLocked || robotEstop || (userRole === 'engineer' && systemMode === 'PRODUCTION')) return;
+    const productionRef = { recipeId:binding.recipe.id, partId:binding.part.id };
+    setVerifiedRun(undefined);
+    if (visualTest) {
+      if (boundFlow && manualInput) await startPublishedFlowRun(boundFlow.id, {
+        productionRef, input:manualInput, flowName:boundFlow.name
+      });
+      return;
+    }
+    if (!canValidate || !primary) return;
+    const result = await handleStartSystem(selectedDetectionModel, {
+      productionRef, taskMode:recipeMode, selectionMode:'auto', captureId:primary.id,
+      maskArtifactId:graspMaskArtifactId.trim() || undefined,
+      params: multi && secondary ? { '视角对齐':{ secondCaptureId:secondary.id, secondMaskArtifactId:secondMask.trim() } } : {}
+    });
+    if (result.success) setVerifiedRun(result.runId);
+  };
   const canRunInput = Boolean(selectedFlow) && (selectedFlowNeedsCapture ? Boolean(activeCaptureId) : Boolean(manualInput));
 
   const handleRunSystem = () => {
@@ -920,10 +970,25 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
       {activeMonitorSub === 'algorithm' && (
         <>
-        <AlgorithmInputPicker state={imageInput} locked={inputLocked}
-          cameras={{ global: cameraLabel(getCameraPayload('global')), local: cameraLabel(getCameraPayload('local')) }} />
+        {userRole !== 'operator' && <RecipeMonitor binding={binding} busy={inputLocked} mode={recipeMode}
+          change={resetRule} setMode={mode => { setVerifiedRun(undefined); setRecipeMode(mode); }}
+          primary={primary} secondary={secondary} load={readObservation} drawer={() => setIsDrawerOpen(true)}
+          mask={graspMaskArtifactId} secondMask={secondMask} onMask={(second, value) => {
+            setVerifiedRun(undefined);
+            if (second) setSecondMask(value); else setGraspMaskArtifactId(value);
+          }}
+          calibration={onOpenCalibration} runId={verifiedRun && visibleRun?.id === verifiedRun ? verifiedRun : undefined}
+          onRun={runRecipe} canRun={!robotEstop && !(userRole === 'engineer' && systemMode === 'PRODUCTION') &&
+            (visualTest ? !!manualInput : canValidate)} />}
+        {(!binding || visualTest) && <AlgorithmInputPicker state={imageInput} locked={inputLocked}
+          cameras={{ global: cameraLabel(getCameraPayload('global')), local: cameraLabel(getCameraPayload('local')) }} />}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {binding ? <div className="flex flex-wrap items-center gap-2 text-xs">
+            <strong>{binding.recipe.name} v{binding.recipe.version} · {binding.part.name}</strong>
+            {isProcessing && <button onClick={cancelExecution} className="ds-btn ds-btn-secondary ds-btn-sm">取消本次执行</button>}
+            {boundFlow && onOpenFlow && <button onClick={() => onOpenFlow(boundFlow.id)} disabled={inputLocked}
+              className="ds-btn ds-btn-ghost ds-btn-sm">查看绑定算子流</button>}
+          </div> : <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               onClick={handleRunSystem}
               disabled={!selectedFlow || inputLocked || !canRunInput || robotEstop || (userRole === 'engineer' && systemMode === 'PRODUCTION')}
@@ -1059,7 +1124,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                 深度
               </button>
             </div>
-          </div>
+          </div>}
 
           <button
             onClick={async () => {
@@ -1078,7 +1143,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           </button>
         </div>
 
-        {publishedError && (
+        {!binding && publishedError && (
           <div className="shrink-0 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
             <span className="flex items-center gap-1.5"><AlertCircle size={14} className="shrink-0" /> 读取已发布算子流失败：{publishedError}</span>
             <button type="button" onClick={() => void loadPublishedFlows()} className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold hover:bg-amber-100">
@@ -1087,7 +1152,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
           </div>
         )}
 
-        {!publishedLoading && !publishedError && publishedFlows.length === 0 && (
+        {!binding && !publishedLoading && !publishedError && publishedFlows.length === 0 && (
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs text-indigo-900">
             <span className="flex items-center gap-2 font-medium">
               <GitBranch size={15} className="shrink-0 text-indigo-600" />

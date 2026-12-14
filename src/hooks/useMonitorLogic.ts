@@ -63,6 +63,7 @@ export interface InitialAlgorithmConfig {
 }
 
 export interface StartSystemOptions {
+  productionRef?: { recipeId: number; partId: number };
   taskMode?: TaskMode;
   selectionMode?: SelectionMode;
   segmentMethod?: SegmentMethod;
@@ -77,6 +78,7 @@ export interface StartSystemOptions {
 }
 
 export interface StartPublishedFlowOptions {
+  productionRef?: { recipeId: number; partId: number };
   flowName?: string;
   input?: AlgorithmInput;
   captureId?: string;
@@ -85,6 +87,7 @@ export interface StartPublishedFlowOptions {
 }
 
 export interface StartSystemResult {
+  runId?: string;
   success: boolean;
   error?: string;
   cancelled?: boolean;
@@ -490,6 +493,7 @@ export const useMonitorLogic = (
 
     try {
       const startPayload = {
+        productionRef: options.productionRef,
         requestId: requestId(), mode: apiMode, model: effectiveModel, input, ...(camera ? { camera } : {}),
         ...(captureId ? { captureId } : {}),
         ...(options.maskBase64 ? { maskBase64: options.maskBase64 } : {}),
@@ -508,7 +512,7 @@ export const useMonitorLogic = (
       run.id = created.id;
       visibleRunId.current = created.id;
       if (run.cancelled) throw new Error('已取消');
-      if (input.kind !== 'live' && created.inputVersion !== 1) throw new Error('当前后端未确认所选离线图片，已停止执行。请更新后端后重试。');
+      if (!captureOnly && input?.kind !== 'live' && created.inputVersion !== 1) throw new Error('当前后端未确认所选离线图片，已停止执行。请更新后端后重试。');
 
       stage = '全流程执行';
       const detail = await waitForRun(run, mode === '目标检测' ? CPU_TIMEOUT_MS : SEGMENT_TIMEOUT_MS);
@@ -534,7 +538,7 @@ export const useMonitorLogic = (
       if (detail.status !== 'succeeded') throw new Error(detail.reason || '本次执行未成功');
       reportStage(detail, onStage);
       onStage?.('done');
-      return { success: true, captureId: run.captureId };
+      return { success: true, captureId: run.captureId, runId: detail.id };
     } catch (error) {
       return await reportFailure(run, stage, error);
     } finally {
@@ -570,6 +574,7 @@ export const useMonitorLogic = (
         ? { kind: 'live' as const, camera }
         : input;
       const created = await runFlow(flowId, {
+        productionRef: options.productionRef,
         requestId: requestId(),
         executionMode: 'validation',
         ...(captureId ? { captureId } : { input: normalizedInput, ...(camera ? { camera } : {}) }),
@@ -582,10 +587,10 @@ export const useMonitorLogic = (
       stage = '算子流执行';
       const detail = await waitForRun(run, SEGMENT_TIMEOUT_MS);
       run.captureId = detail.capture_id ?? undefined;
-      if (detail.capture_id) setGraspCaptureId(detail.capture_id);
+      if (!options.productionRef && detail.capture_id) setGraspCaptureId(detail.capture_id);
       const segmentStep = detail.steps.find(step => step.stage === 'segment' && step.status === 'succeeded');
       const maskArtifactId = (segmentStep?.output as any)?.maskArtifactId;
-      if (maskArtifactId) setGraspMaskArtifactId(maskArtifactId);
+      if (!options.productionRef && maskArtifactId) setGraspMaskArtifactId(maskArtifactId);
       if (detail.status === 'awaiting_selection') {
         const detectStep = detail.steps.find(step => step.stage === 'detect' && step.status === 'succeeded');
         const stepParams = (detail.parameters as any)?.steps?.['目标选择'];

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useProductionLinks } from './Production/links';
 import { ArrowLeft, ChevronLeft, ChevronRight, History, RefreshCw } from 'lucide-react';
 import {
   RUN_MODES, RUN_MODE_LABELS, STAGE_LABELS, STATUS_LABELS, TRACE_RULE_VERSION, runsApi, runImage, runDay, runDateTime, runDuration, runInputLabel, traceUpgradeMessage,
@@ -172,7 +173,18 @@ export default function AlgorithmRunsView({ recordKey, onSelect }: { recordKey: 
 }
 
 function RunDetails({ visible }: { visible: RunDetail }) {
+  const { go } = useProductionLinks();
+  const production = visible.parameters.production;
   return <>
+    {production && <section className="production-section space-y-2 text-sm">
+      <p className="font-bold">{production.recipeName} · {production.recipeCode} v{production.recipeVersion}</p>
+      <p>{production.partName} · {production.partCode} · {production.label} · {production.source} → {production.destination}</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={button} onClick={() => go({tab:'recipes',id:production.recipeId, partId:production.partId,
+          runId: visible.status === 'succeeded' && visible.plan.includes('path_plan') ? visible.id : undefined})}>查看来源配方</button>
+        <button className={button} onClick={() => go({tab:'workpieces', id:production.partId})}>查看工件档案</button>
+      </div>
+    </section>}
     <div className="flex flex-wrap items-center gap-2"><h4 className="font-bold">{runName(visible)}</h4><Status status={visible.status} /></div>
     {visible.mode === '全流程自动' && <p className="text-xs text-[var(--text-muted)]">当前记录的是视觉算法流程，不代表机械臂抓取已执行。</p>}
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">

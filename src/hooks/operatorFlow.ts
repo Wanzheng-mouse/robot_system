@@ -158,6 +158,7 @@ export async function submitManualTestSelection(runId: string, selectedIndex: nu
   });
 }
 export const runFlow = (id: string, payload: {
+  productionRef?: { recipeId: number; partId: number };
   requestId: string; executionMode: string;
   input?: { kind: 'sample'; sampleId: string } | { kind: 'live'; camera: unknown } | { kind: 'upload'; assetId: string };
   camera?: unknown;
