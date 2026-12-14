@@ -5,6 +5,7 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { createDatabase } from '../db/database.js';
 import { createOperatorFlowModel, FlowError } from '../db/operatorFlowModel.js';
+import { CatalogError } from '../db/productionModel.js';
 import { RunError } from '../db/algorithmRunModel.js';
 import { catalogSnapshot, FLOW_MODE, FLOW_MODES, getOperator, implOf, isRunnableInFlow } from '../services/operatorCatalog.js';
 import { compileGraph, validateParams, implRunOptions } from '../services/flowCompiler.js';
@@ -246,6 +247,21 @@ router.post('/:id/run', handle(async (req, res) => {
   if (!(await modelModel.isValidDetectionModel(model))) throw new FlowError(400, `算子流检测模型无效: ${model}`);
 
   const captureOnly = typeof captureId === 'string' && captureId.trim().length > 0;
+  const ref = req.body.productionRef;
+  let production;
+  if (ref !== undefined) {
+    if (!ref || !Number.isSafeInteger(ref.recipeId) || !Number.isSafeInteger(ref.partId) ||
+        !flow.published || mode !== 'validation' || captureOnly) throw new FlowError(400, '工艺配方视觉测试需使用已发布的视觉流和图像输入');
+    try {
+      const resolved = await req.app.locals.productionCatalog.resolveRule(ref.recipeId, ref.partId);
+      const visual = resolved.recipe.spec.visualFlow;
+      if (visual?.id !== flow.id || visual?.version !== flow.version) throw new FlowError(409, '视觉算子流与配方绑定版本不一致，请更新配方');
+      production = resolved.production;
+    } catch (error) {
+      if (error instanceof CatalogError) throw new FlowError(error.status, error.message);
+      throw error;
+    }
+  }
   const locked = captureOnly
     ? { camera: null, imageInput: null }
     : algorithmImageInputs.lockInput(owner(req), input, camera, 'monitor');
@@ -261,7 +277,7 @@ router.post('/:id/run', handle(async (req, res) => {
     ...(maskArtifactId !== undefined ? { maskArtifactId } : {})
   };
   const started = await algorithmRuns.start(owner(req), req.user.username, {
-    requestId, mode: FLOW_MODE, model, ...locked, parameters,
+    requestId, mode: FLOW_MODE, model, ...locked, parameters, production,
     source: 'monitor', captureId: captureOnly ? captureId : undefined,
     executionMode: mode, orchestrated: true,
     flowId: flow.id, flowVersion: flow.version, recipe: flow.recipe,

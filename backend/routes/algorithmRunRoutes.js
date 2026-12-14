@@ -1,6 +1,8 @@
 import express from 'express';
 import { setInterval } from 'node:timers';
 import { createDatabase } from '../db/database.js';
+import { CatalogError } from '../db/productionModel.js';
+import { resolveScene } from '../services/planningService.js';
 import { createAlgorithmRunModel, RunError, RUN_PLANS, RUN_STATUSES, TRACE_RULE_VERSION, selectedRegion, stageCandidates } from '../db/algorithmRunModel.js';
 import { requireRole } from '../middleware/permissions.js';
 import { isAlgorithmRunId as isId, listAlgorithmHistory } from '../services/algorithmHistory.js';
@@ -139,6 +141,24 @@ const startAndRun = async (req, res, { automatic }) => {
   }
   const captureOnly = ['抓取规划', '单视角计划验证', '多视角计划验证'].includes(mode)
     && typeof captureId === 'string' && captureId.trim().length > 0;
+  const ref = req.body.productionRef;
+  let production;
+  if (ref !== undefined) {
+    if (!automatic || resolvedMode !== 'validation' || selectionMode === 'manual' || !ref ||
+        !Number.isSafeInteger(ref.recipeId) || !Number.isSafeInteger(ref.partId)) {
+      throw new RunError(400, '配方仅支持自动选点的视觉测试或计划验证');
+    }
+    try {
+      const resolved = await req.app.locals.productionCatalog.resolveRule(ref.recipeId, ref.partId);
+      if (mode !== resolved.recipe.spec.mode || !captureOnly) {
+        throw new RunError(409, '验证方式与配方不符，或尚未锁定 RGB-D 观测');
+      }
+      production = resolved.production;
+    } catch (error) {
+      if (error instanceof CatalogError) throw new RunError(error.status, error.message);
+      throw error;
+    }
+  }
   const locked = captureOnly
     ? { camera: null, imageInput: null }
     : algorithmImageInputs.lockInput(owner(req), input, camera, source);
@@ -147,13 +167,28 @@ const startAndRun = async (req, res, { automatic }) => {
     ...(maskBase64 !== undefined ? { maskBase64 } : {}),
     ...(maskArtifactId !== undefined ? { maskArtifactId } : {})
   };
+  if (production && captureOnly) {
+    const scene = resolveScene(production.scene);
+    if (!scene) throw new RunError(409, '配方场景不存在，请重新发布');
+    runParameters.scene = scene;
+    runParameters.steps = { ...parameters.steps,
+      ...(mode === '多视角计划验证' ? { '视角对齐': { ...parameters.steps?.['视角对齐'], gripperMaxWidthMm: production.gripperMaxWidthMm } } : {}),
+      '路径规划': { ...parameters.steps?.['路径规划'], scene },
+      '抓取规划': { ...parameters.steps?.['抓取规划'],
+        gripperMaxWidthMm: production.gripperMaxWidthMm,
+        ...(production.minScore == null ? {} : { minScore: production.minScore }) } };
+  }
   const started = await algorithmRuns.start(owner(req), req.user.username, {
-    requestId, mode, model, ...locked, parameters: runParameters, source, captureId, executionMode: resolvedMode,
+    requestId, mode, model, ...locked, production, parameters: runParameters, source, captureId, executionMode: resolvedMode,
     orchestrated: automatic
   });
   let persistedMode = resolvedMode;
   if (automatic) {
     const persisted = await algorithmRuns.detail(started.id);
+    const saved = persisted?.parameters?.production;
+    if (saved?.recipeId !== production?.recipeId || saved?.partId !== production?.partId) {
+      throw new RunError(409, '请求编号已绑定其他配方或工件，请重新发起');
+    }
     persistedMode = persisted?.execution_mode ?? resolvedMode;
     startRunOnce({
       algorithmRuns, tracedStep, runId: started.id, persistedMode,

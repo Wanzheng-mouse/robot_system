@@ -36,7 +36,9 @@ export function decodeEvidence(raw) {
 const SUMMARY = 'id, mode, status, operator, source, model, camera, started_at, ended_at, reason, rule_version, plan_json, blocked_stage, image_input_json, execution_mode, flow_id, flow_version';
 const stageCandidates = (results, parameters) => {
   const min = Math.min(1, Math.max(0, Number(parameters.steps?.['目标选择']?.min_confidence) || 0));
-  return (Array.isArray(results) ? results : []).filter(item => Number(item?.confidence ?? 1) >= min);
+  const label = parameters.production?.label?.trim().toLowerCase();
+  return (Array.isArray(results) ? results : []).filter(item => Number(item?.confidence ?? 1) >= min
+    && (!label || String(item?.label ?? '').trim().toLowerCase() === label));
 };
 export { stageCandidates };
 export const selectedRegion = target => [target?.coords, target?.polygon].find(value => Array.isArray(value) && value.length);
@@ -161,9 +163,11 @@ export function createAlgorithmRunModel(db, now = Date.now) {
         if (!Object.hasOwn(RUN_PLANS, data.mode)) throw new RunError(400, '执行模式无效');
         plan = RUN_PLANS[data.mode];
       }
+      // Only a server-resolved rule may label a run, including on legacy and flow entry points.
+      const parameters = { ...data.parameters, production: data.production };
       await run(`INSERT INTO algorithm_runs (id, owner, request_id, operator, mode, status, source, model, camera, parameters, capture_id, started_at, updated_at, rule_version, plan_json, image_input_json, execution_mode, orchestrated, flow_id, flow_version, recipe_json)
         VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, request_id) DO NOTHING`,
-      [randomUUID(), owner, data.requestId, operator, data.mode, data.source, data.model, JSON.stringify(data.camera ?? null), JSON.stringify(data.parameters), data.captureId ?? null, time, time,
+        [randomUUID(), owner, data.requestId, operator, data.mode, data.source, data.model, JSON.stringify(data.camera ?? null), JSON.stringify(parameters), data.captureId ?? null, time, time,
         TRACE_RULE_VERSION, JSON.stringify(plan), JSON.stringify(data.imageInput ?? null), data.executionMode ?? 'validation', data.orchestrated ? 1 : 0,
         isFlow ? data.flowId : null, isFlow ? data.flowVersion : null,
         isFlow && data.recipe ? JSON.stringify(data.recipe) : null]);
@@ -266,7 +270,9 @@ export function createAlgorithmRunModel(db, now = Date.now) {
         // A successful algorithm call does not imply that its result can feed the next step.
         if (step.stage === 'detect' && plan.includes('select') && Array.isArray(outcome.output)
           && !stageCandidates(outcome.output, JSON.parse(row.parameters)).length) {
-          const reason = outcome.output.length ? '检测已完成，但没有满足置信度要求的候选，未执行目标选择' : '检测已完成，但目标数量为 0，未执行目标选择';
+          const label = JSON.parse(row.parameters).production?.label;
+          const reason = label ? '没有满足置信度要求且标签为「' + label + '」的工件，已停止选择'
+            : outcome.output.length ? '检测已完成，但没有满足置信度要求的候选，未执行目标选择' : '检测已完成，但目标数量为 0，未执行目标选择';
           await finalize(id, 'failed', reason, 'select');
         } else if (step.stage === 'select' && plan.includes('segment') && outcome.output !== undefined
           && !selectedRegion(outcome.output)) {

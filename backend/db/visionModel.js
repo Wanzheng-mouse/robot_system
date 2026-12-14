@@ -360,6 +360,15 @@ export const saveDepthCapture = (data) => {
   });
 };
 
+// Only observations with depth and a capture-time calibration can be used for planning.
+export const recentPlanningCaptures = () => new Promise((resolve, reject) => {
+  db.all(`SELECT id, camera_key AS cameraKey, sampled_at AS sampledAt, calibration_id AS calibrationId,
+      target_id AS targetId FROM depth_captures
+      WHERE expires_at > ? AND calibration_id IS NOT NULL AND sampled_at IS NOT NULL
+      ORDER BY sampled_at DESC LIMIT 50`, [new Date().toISOString()],
+    (error, rows) => error ? reject(error) : resolve(rows));
+});
+
 export const getDepthCapture = (id) => {
   return new Promise((resolve, reject) => {
     db.get('SELECT * FROM depth_captures WHERE id = ?', [id], (err, row) => {

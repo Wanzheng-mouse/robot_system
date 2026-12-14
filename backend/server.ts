@@ -10,8 +10,11 @@ import { listenOnBackendPort, resolveBackendPort } from '../config/backendPort.m
 
 import userRoutes from './routes/userRoutes.js';
 import detectionRoutes from './routes/detectionRoutes.js';
-import algorithmRunRoutes, { initAlgorithmRuns } from './routes/algorithmRunRoutes.js';
-import operatorFlowRoutes from './routes/operatorFlowRoutes.js';
+import algorithmRunRoutes, { algorithmRuns, initAlgorithmRuns } from './routes/algorithmRunRoutes.js';
+import { productionRoutes } from './routes/productionRoutes.js';
+import { createProductionModel } from './db/productionModel.js';
+import { createDatabase } from './db/database.js';
+import operatorFlowRoutes, { operatorFlows } from './routes/operatorFlowRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
 import logRoutes from './routes/logRoutes.js';
 import modelRoutes from './routes/modelRoutes.js';
@@ -155,6 +158,12 @@ async function startServer() {
   app.use('/api', userRoutes);
   app.use('/api/algorithm-runs', requireAuth, algorithmRunRoutes);
   app.use('/api/operator-flows', requireAuth, operatorFlowRoutes);
+  const catalog = createProductionModel(createDatabase(process.env.IPRIS_PRODUCTION_DB || 'production.db'), id => operatorFlows.get(id));
+  await catalog.ready;
+  app.locals.productionCatalog = catalog;
+  const { logService } = await import('./services/logService.js');
+  app.use('/api/production', requireAuth, productionRoutes({ catalog, algorithmRuns, taskModel, logService,
+    recentCaptures: visionModel.recentPlanningCaptures }));
   app.use('/api', requireAuth, detectionRoutes);
   app.use('/api', requireAuth, systemRoutes);
   app.use('/api', requireAuth, logRoutes);
@@ -180,7 +189,6 @@ async function startServer() {
   console.log(`-----------------------------------------\n`);
 
   // Initialize logService WebSocket (before cameraService to ensure proper initialization order)
-  const { logService } = await import('./services/logService.js');
   logService.init(server);
   console.log('[Server] 日志服务 WebSocket 已初始化');
 

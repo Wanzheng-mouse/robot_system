@@ -65,13 +65,13 @@ router.get('/tasks/stats', async (req, res) => {
  */
 router.get('/tasks/plan-candidates', async (_req, res) => {
   try {
-    const listed = await algorithmRuns.list({ page: 1, pageSize: 30, status: 'succeeded' });
+    const listed = await algorithmRuns.list({ limit: 30, status: 'succeeded' });
     const rows = Array.isArray(listed?.items) ? listed.items : (Array.isArray(listed?.rows) ? listed.rows : []);
     const candidates = [];
     for (const r of rows) {
       if (!r?.id) continue;
       const detail = await algorithmRuns.detail(r.id).catch(() => null);
-      if (!detail || detail.status !== 'succeeded') continue;
+      if (!detail || detail.status !== 'succeeded' || detail.parameters?.production) continue;
       const steps = Array.isArray(detail.steps) ? detail.steps : [];
       const pathStep = [...steps].reverse().find(s => s.stage === 'path_plan' && s.status === 'succeeded');
       if (!pathStep) continue;
@@ -85,7 +85,7 @@ router.get('/tasks/plan-candidates', async (_req, res) => {
         runId: detail.id,
         model: detail.model || 'yolo26',
         mode: detail.mode || 'flow',
-        createdAt: detail.created_at || r.created_at || null,
+        createdAt: detail.started_at ?? r.started_at ?? null,
         flowId: detail.flow_id || null,
         summary: pathStep.summary || '路径规划已通过'
       });
@@ -126,6 +126,9 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
     }
 
     const taskPayload = payload || {};
+    if (taskPayload.recipeSnapshot !== undefined) {
+      return res.status(400).json({ success: false, error: '配方快照只能由已发布配方生成' });
+    }
     // 执行 API 不接受客户端自行提交的轨迹来替换已验证引用；轨迹只能来自计划验证 run。
     if (taskPayload.trajectory !== undefined || taskPayload.trajectoryOverride !== undefined
       || taskPayload.validatedTrajectory !== undefined) {
@@ -146,6 +149,10 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
       }
       let snapshot;
       try {
+        if (typeof taskPayload.planRef.runId === 'string' &&
+          (await algorithmRuns.detail(taskPayload.planRef.runId))?.parameters?.production) {
+          return res.status(409).json({ success: false, error: '该计划已绑定配方，请通过原配方规则创建仿真任务' });
+        }
         snapshot = await bindPlanRef({ algorithmRuns, planRef: taskPayload.planRef });
       } catch (error) {
         if (error instanceof PlanRefError) {
