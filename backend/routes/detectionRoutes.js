@@ -354,7 +354,7 @@ const detectHandler = async (req, _res, send) => {
     const selectedModel = isKnownModel ? model : 'yolo26'
     req.algorithmEffective = { model: selectedModel, conf, iou, max_det: maxDet, imgsz }
 
-    const weightResult = await resolveConfiguredWeight(
+    const weightResult = req.pinnedWeights?.detect ? {path:req.pinnedWeights.detect} : await resolveConfiguredWeight(
       'detection', selectedModel,
       (selectedModel === 'OARS-net' || selectedModel === 'XNet') ? 'IPRIS_WEIGHT_XNET' : 'IPRIS_WEIGHT_YOLO'
     );
@@ -472,10 +472,12 @@ const selectHandler = async (req, _res, send) => {
     const validStrategies = ['gray_centroid', 'center', 'largest', 'confidence']
     const strategy = validStrategies.includes(params.strategy) ? params.strategy : 'gray_centroid'
     const minConfidence = clampNumber(params.min_confidence, 0, 1, 0)
+    const showOtherBoxes = params.show_other_boxes === undefined ? true : Boolean(params.show_other_boxes)
+    const showTargetIndex = params.show_target_index === undefined ? true : Boolean(params.show_target_index)
 
     const isKnownModel = await modelModel.isValidDetectionModel(model)
     const selectedModel = isKnownModel ? model : 'yolo26'
-    req.algorithmEffective = { model: selectedModel, strategy, min_confidence: minConfidence }
+    req.algorithmEffective = { model: selectedModel, strategy, min_confidence: minConfidence, show_other_boxes: showOtherBoxes, show_target_index: showTargetIndex }
 
     const image = await resolveImageForRequest(req.body, req.algorithmOfflineImage)
     const localImagePath = image.imagePath
@@ -528,7 +530,9 @@ const selectHandler = async (req, _res, send) => {
     const stdinPayload = JSON.stringify({
       detections: detectionsToUse,
       model: selectedModel,
-      strategy
+      strategy,
+      show_other_boxes: showOtherBoxes,
+      show_target_index: showTargetIndex
     })
 
     const selectResult = await runPythonWithStdin(
@@ -540,7 +544,7 @@ const selectHandler = async (req, _res, send) => {
 
 
     if (!selectResult.success) {
-      throw new Error(selectResult.message || '目标选择失败')
+      throw new Error(selectResult.message || selectResult.error || '目标选择失败')
     }
 
     const duration =
@@ -644,13 +648,17 @@ router.post('/select-manual', tracedStep('select', async (req, _res, send) => {
 
     // 构建传递给Python的数据（通过stdin，避免命令行参数长度限制）
     const params = req.body.params || {}
-    req.algorithmEffective = { model: selectedModel, strategy: 'manual', selectedIndex, min_confidence: clampNumber(params.min_confidence, 0, 1, 0) }
+    const showOtherBoxes = params.show_other_boxes === undefined ? true : Boolean(params.show_other_boxes)
+    const showTargetIndex = params.show_target_index === undefined ? true : Boolean(params.show_target_index)
+    req.algorithmEffective = { model: selectedModel, strategy: 'manual', selectedIndex, min_confidence: clampNumber(params.min_confidence, 0, 1, 0), show_other_boxes: showOtherBoxes, show_target_index: showTargetIndex }
     const stdinPayload = JSON.stringify({
       detections,
       model: selectedModel,
       manual_index: selectedIndex,
       min_confidence: clampNumber(params.min_confidence, 0, 1, 0),
-      strategy: 'manual'
+      strategy: 'manual',
+      show_other_boxes: showOtherBoxes,
+      show_target_index: showTargetIndex
     })
 
     const selectResult = await runPythonWithStdin(
@@ -748,7 +756,7 @@ const segmentHandler = async (req, _res, send) => {
     const selectedMethod = validMethods.includes(method) ? method : 'SAM'
     req.algorithmEffective = { method: selectedMethod, sam_threshold: samThreshold, grabcut_iterations: grabcutIterations }
 
-    const samWeightResult = await resolveConfiguredWeight('segment', 'SAM', 'IPRIS_WEIGHT_SAM', 'SAM');
+    const samWeightResult = req.pinnedWeights ? {path:req.pinnedWeights.segment || ''} : await resolveConfiguredWeight('segment', 'SAM', 'IPRIS_WEIGHT_SAM', 'SAM');
     if (samWeightResult.error) {
       return send(400, { success: false, message: samWeightResult.error });
     }
@@ -776,12 +784,15 @@ const segmentHandler = async (req, _res, send) => {
     )
 
     if (!segmentResult.success) {
-      throw new Error(segmentResult.message || '目标分割失败')
+      throw new Error(segmentResult.message || segmentResult.error || '目标分割失败')
     }
 
     const duration =
       ((Date.now() - startTime) / 1000).toFixed(2) + 's'
 
+    if (req.internalPlan && segmentResult.applied_method !== selectedMethod) {
+      throw new Error('指定的分割方法未成功，自动验证已停止，请核对分割模型')
+    }
     const maskArtifact = segmentResult.mask_base64
       ? maskArtifactFromBase64(segmentResult.mask_base64, {
         captureId: image.captureId,

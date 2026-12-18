@@ -16,14 +16,6 @@ const fmtNum = (value: unknown, digits = 2) => {
   return Number.isFinite(n) ? n.toFixed(digits) : '—';
 };
 
-const fmtConfidence = (value: unknown) => {
-  if (value === undefined || value === null || value === '') return '—';
-  const n = Number(value);
-  if (!Number.isFinite(n)) return '—';
-  const pct = n > 1 && n <= 100 ? n : n * 100;
-  return `${pct.toFixed(1)}%`;
-};
-
 function StructuredOutput({ stage, output }: { stage: string; output: unknown }) {
   if (!output || typeof output !== 'object') return null;
 
@@ -37,9 +29,6 @@ function StructuredOutput({ stage, output }: { stage: string; output: unknown })
             <div key={idx} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs">
               <span className="truncate font-semibold text-[var(--text)]">
                 #{idx + 1} · 类别 {String(item.label ?? item.class ?? '目标')}
-              </span>
-              <span className="shrink-0 rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] text-indigo-600 dark:text-indigo-300">
-                置信度 {fmtConfidence(item.confidence)}
               </span>
             </div>
           ))}
@@ -246,7 +235,7 @@ export function ManualSelectModal({ run, busy, onSelect, onClose }: {
                   目标 #{idx + 1} · 类别 {String(item.label ?? item.class ?? '未知')}
                 </span>
                 <span className="shrink-0 font-mono text-xs text-indigo-600 dark:text-indigo-300">
-                  置信度 {fmtConfidence(item.confidence)} · 点击选中续跑
+                  点击选中续跑
                 </span>
               </button>
             ))}

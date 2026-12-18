@@ -42,49 +42,53 @@ class TargetSelector:
             # 如果全黑，返回几何中心
             return ((x1 + x2) / 2, (y1 + y2) / 2)
 
-    def _visualize_selection(self, image, selected, all_detections, selected_idx=None):
+    def _visualize_selection(self, image, selected, all_detections, selected_idx=None, show_other_boxes=True, show_target_index=True):
         """
         可视化选中目标（通用方法）
         selected: 选中的目标
         all_detections: 所有检测结果
         selected_idx: 选中的索引（用于标注编号）
+        show_other_boxes: 是否绘制其他未选中目标的检测框
+        show_target_index: 是否绘制目标编号（如 #1）
         """
         vis_img = image.copy()
         
-        # 先绘制所有未选中的目标（灰色边框）
-        for i, det in enumerate(all_detections):
-            if det is selected:
-                continue
-            if det["type"] == "box":
-                x1, y1, x2, y2 = map(int, det["coords"])
-                cv2.rectangle(vis_img, (x1, y1), (x2, y2), (128, 128, 128), 2)
-                # 标注编号
-                cv2.putText(vis_img, f"#{i+1}", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (128, 128, 128), 2)
-            else:
-                polygon_data = det.get("polygon") or det.get("coords")
-                pts = np.array(polygon_data).reshape(-1, 2).astype(np.int32)
-                cv2.polylines(vis_img, [pts], True, (128, 128, 128), 2)
-                cv2.putText(vis_img, f"#{i+1}", (int(pts[0][0]), int(pts[0][1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (128, 128, 128), 2)
+        # 可选：绘制所有未选中的目标（灰色边框）
+        if show_other_boxes:
+            for i, det in enumerate(all_detections):
+                if det is selected:
+                    continue
+                if det["type"] == "box":
+                    x1, y1, x2, y2 = map(int, det["coords"])
+                    cv2.rectangle(vis_img, (x1, y1), (x2, y2), (128, 128, 128), 2)
+                    # 可选：标注编号
+                    if show_target_index:
+                        cv2.putText(vis_img, f"#{i+1}", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (128, 128, 128), 2)
+                else:
+                    polygon_data = det.get("polygon") or det.get("coords")
+                    pts = np.array(polygon_data).reshape(-1, 2).astype(np.int32)
+                    cv2.polylines(vis_img, [pts], True, (128, 128, 128), 2)
+                    if show_target_index:
+                        cv2.putText(vis_img, f"#{i+1}", (int(pts[0][0]), int(pts[0][1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (128, 128, 128), 2)
         
-        # 绘制选中的目标（红色粗边框）
+        # 绘制选中的目标（红色粗边框，不绘制 SELECTED 文字；仅在开启显示编号时绘制 #序号）
         if selected["type"] == "box":
             x1, y1, x2, y2 = map(int, selected["coords"])
             cv2.rectangle(vis_img, (x1, y1), (x2, y2), (0, 0, 255), 3)
-            # 标注 "SELECTED"
-            label = "SELECTED" if selected_idx is None else f"#{selected_idx+1} SELECTED"
-            cv2.putText(vis_img, label, (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            if show_target_index and selected_idx is not None:
+                cv2.putText(vis_img, f"#{selected_idx+1}", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         else:
             polygon_data = selected.get("polygon") or selected.get("coords")
             pts = np.array(polygon_data).reshape(-1, 2).astype(np.int32)
             cv2.polylines(vis_img, [pts], True, (0, 0, 255), 3)
-            label = "SELECTED" if selected_idx is None else f"#{selected_idx+1} SELECTED"
-            cv2.putText(vis_img, label, (int(pts[0][0]), int(pts[0][1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            if show_target_index and selected_idx is not None:
+                cv2.putText(vis_img, f"#{selected_idx+1}", (int(pts[0][0]), int(pts[0][1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         
         _, buffer = cv2.imencode('.jpg', vis_img)
         img_base64 = base64.b64encode(buffer).decode('utf-8')
         return f"data:image/jpeg;base64,{img_base64}"
 
-    def select_target_from_detections(self, image_path, detections, manual_index=None, strategy='gray_centroid'):
+    def select_target_from_detections(self, image_path, detections, manual_index=None, strategy='gray_centroid', show_other_boxes=True, show_target_index=True):
         """
         基于已有的检测结果进行目标选择（不再重新检测）
         image_path: 图片路径
@@ -106,7 +110,7 @@ class TargetSelector:
             # 只有一个目标，直接选中
             selected = detections[0]
             selected["is_selected"] = True
-            visual_summary = self._visualize_selection(image, selected, detections, selected_idx=0)
+            visual_summary = self._visualize_selection(image, selected, detections, selected_idx=0, show_other_boxes=show_other_boxes, show_target_index=show_target_index)
             return {
                 "success": True,
                 "selected_target": selected,
@@ -123,7 +127,7 @@ class TargetSelector:
             
             selected = detections[manual_index]
             selected["is_selected"] = True
-            visual_summary = self._visualize_selection(image, selected, detections, selected_idx=manual_index)
+            visual_summary = self._visualize_selection(image, selected, detections, selected_idx=manual_index, show_other_boxes=show_other_boxes, show_target_index=show_target_index)
             return {
                 "success": True,
                 "selected_target": selected,
@@ -202,7 +206,7 @@ class TargetSelector:
         selected = detections[best_idx]
         selected["is_selected"] = True
 
-        visual_summary = self._visualize_selection(image, selected, detections, selected_idx=best_idx)
+        visual_summary = self._visualize_selection(image, selected, detections, selected_idx=best_idx, show_other_boxes=show_other_boxes, show_target_index=show_target_index)
 
         return {
             "success": True,
@@ -237,6 +241,8 @@ if __name__ == "__main__":
             detections = payload.get("detections", [])
             manual_index = payload.get("manual_index", None)
             strategy = payload.get("strategy") or ("manual" if manual_index is not None else "gray_centroid")
+            show_other_boxes = bool(payload.get("show_other_boxes", True))
+            show_target_index = bool(payload.get("show_target_index", True))
 
             if not detections:
                 sys.stdout.write(json.dumps({"success": False, "error": "检测结果为空"}))
@@ -247,6 +253,8 @@ if __name__ == "__main__":
                 detections,
                 manual_index=manual_index,
                 strategy=strategy,
+                show_other_boxes=show_other_boxes,
+                show_target_index=show_target_index,
             )
         elif len(sys.argv) >= 3:
             # 兼容旧方式：通过命令行参数传递

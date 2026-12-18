@@ -36,7 +36,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Task, RoleType, SystemMode } from '../types';
+import { RoleType, SystemMode } from '../types';
 import { RecipeMonitor } from './Production/RecipeMonitor';
 import { useProductionLinks, type Binding } from './Production/links';
 import type { TaskMode } from '../hooks/useMonitorLogic';
@@ -55,8 +55,6 @@ import RobotModel3D from './RobotModel3D';
 import ActiveModelsBar from './ActiveModelsBar';
 
 interface MonitorViewProps {
-  currentTask: Task | null;
-  history: Task[];
   systemStatus: {
     temp: number;
     cpu: number;
@@ -65,11 +63,6 @@ interface MonitorViewProps {
   username: string;
   systemMode: SystemMode;
   onModeChange: (mode: SystemMode) => void;
-  taskExecutionMode: 'idle' | 'executing' | 'paused';
-  onTaskComplete: (success: boolean, errorMsg?: string) => void;
-  onTaskPause: () => void;
-  onTaskResume: () => void;
-  onTaskCancel: () => void;
   activeMonitorSub: 'video' | 'algorithm';
   onMonitorSubChange: (sub: 'video' | 'algorithm') => void;
   contentAreaRef: React.RefObject<HTMLDivElement>;
@@ -124,17 +117,11 @@ const readStoredCamera = (key: string): StoredCameraSelection | null => {
 };
 
 const MonitorView: React.FC<MonitorViewProps> = ({
-  currentTask,
   systemStatus,
   userRole,
   username,
   systemMode,
   onModeChange,
-  taskExecutionMode,
-  onTaskComplete,
-  onTaskPause,
-  onTaskResume,
-  onTaskCancel,
   activeMonitorSub,
   onMonitorSubChange,
   contentAreaRef,
@@ -147,7 +134,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   onExecutionBusy
 }) => {
   // 任务执行兼容旧参数快照；算法监控统一消费算子流编排发布版本，不再本地二次编辑参数
-  const { getParams, getExecutionParams } = useAlgorithmParams();
+  const { getParams } = useAlgorithmParams();
 
   const {
     isProcessing,
@@ -181,9 +168,9 @@ const MonitorView: React.FC<MonitorViewProps> = ({
   });
 
   useLayoutEffect(() => {
-    onExecutionBusy(isProcessing || isWaitingManualSelect || taskExecutionMode === 'executing');
+    onExecutionBusy(isProcessing || isWaitingManualSelect);
     return () => onExecutionBusy(false);
-  }, [isProcessing, isWaitingManualSelect, taskExecutionMode, onExecutionBusy]);
+  }, [isProcessing, isWaitingManualSelect, onExecutionBusy]);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const showAlgorithmDrawer = isDrawerOpen;
@@ -341,7 +328,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
         const rows = json.rows || [];
         const active = rows.find((task: any) => ['running', 'queued', 'pausing', 'paused', 'cancelling'].includes(task.status));
         const latest = [...rows].sort((a: any, b: any) => Number(b.id) - Number(a.id))[0];
-        const target = active || latest;
+        const target = json.running || active || latest;
         if (!target) {
           if (!cancelled) { setLiveTask(null); setLiveTaskSteps([]); }
           return;
@@ -427,131 +414,13 @@ const MonitorView: React.FC<MonitorViewProps> = ({
     selectedGlobalCamera, selectedGlobalCameraType, selectedGlobalCameraSerial,
     selectedLocalCamera, selectedLocalCameraType, selectedLocalCameraSerial
   ]);
-  const getTaskInput = useCallback((): AlgorithmInput | undefined => {
-    const global = getCameraPayload('global');
-    if (global) return { kind: 'live', camera: global, channel: 'global' };
-    const local = getCameraPayload('local');
-    return local ? { kind: 'live', camera: local, channel: 'local' } : undefined;
-  }, [getCameraPayload]);
   const imageInput = useAlgorithmInput(activeMonitorSub === 'algorithm', username);
   const algorithmCamera = getCameraPayload(imageInput.channel);
   const manualInput: AlgorithmInput | undefined = imageInput.choice === 'live'
     ? algorithmCamera ? { kind: 'live', camera: algorithmCamera, channel: imageInput.channel } : undefined
     : imageInput.offlineInput;
-  const inputLocked = isProcessing || isWaitingManualSelect || taskExecutionMode !== 'idle';
+  const inputLocked = isProcessing || isWaitingManualSelect || liveTask?.status === 'running';
   const cameraLabel = (camera?: CameraPayload) => camera ? findCamera(camera.index, camera.type, camera.serial)?.label || `${camera.type} #${camera.index}` : null;
-
-  // 任务执行状态
-  const [currentStep, setCurrentStep] = useState<'idle' | 'detect' | 'select' | 'segment' | 'execute' | 'complete'>('idle');
-  const [stepProgress, setStepProgress] = useState(0);
-  const [taskExecuting, setTaskExecuting] = useState(false);
-  const [taskError, setTaskError] = useState<string | null>(null);
-
-  // 任务执行 ref（用于 useEffect 依赖）
-  const currentTaskRef = useRef(currentTask);
-  currentTaskRef.current = currentTask;
-  const taskExecModeRef = useRef(taskExecutionMode);
-  taskExecModeRef.current = taskExecutionMode;
-  // 防止任务完成回调触发 effect 重入
-  const pipelineActiveRef = useRef(false);
-
-  // 任务执行：调用真实算法链路（检测→选择→分割），以真实结果决定任务成败
-  const executeTaskPipeline = useCallback(async () => {
-    const task = currentTaskRef.current;
-    if (!task || taskExecModeRef.current !== 'executing' || pipelineActiveRef.current) return;
-
-    pipelineActiveRef.current = true;
-    setTaskExecuting(true);
-    setCurrentStep('detect');
-    setStepProgress(5);
-    setTaskError(null); // 重置错误状态
-
-    try {
-      // 更新后端任务状态为执行中
-      try {
-        await fetch(`/api/tasks/${task.id}/progress`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ progress: 0, status: 'running' })
-        });
-      } catch (e) {
-        console.error('更新任务状态失败:', e);
-      }
-
-      // 通过 options 显式传入执行模式，避免闭包读到旧的 taskMode
-      const result = await handleStartSystem(selectedDetectionModel, {
-        taskMode: '目标分割',
-        selectionMode: 'auto',
-        source: 'task-monitor',
-        input: getTaskInput(),
-        params: getExecutionParams(),
-        onStage: (stage) => {
-          if (stage === 'done') {
-            setStepProgress(100);
-            setCurrentStep('complete');
-            return;
-          }
-          setCurrentStep(stage);
-          setStepProgress(stage === 'detect' ? 10 : stage === 'select' ? 45 : 80);
-        }
-      });
-
-      if (result.success) {
-        setStepProgress(100);
-        setCurrentStep('complete');
-        try {
-          await fetch(`/api/tasks/${task.id}/complete`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-          });
-        } catch (e) {
-          console.error('更新任务完成状态失败:', e);
-        }
-        // onTaskComplete 会让 App 把 taskExecutionMode 置为 idle、清空 currentTask，
-        // 随后由下面的 effect 统一复位 taskExecuting，避免再次触发流水线
-        onTaskComplete(true);
-        setTimeout(() => {
-          setCurrentStep('idle');
-          setStepProgress(0);
-        }, 1500);
-      } else {
-        const message = result.error || '执行失败';
-        setTaskError(message);
-        try {
-          await fetch(`/api/tasks/${task.id}/fail`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ error_msg: message })
-          });
-        } catch (e) {
-          console.error('更新任务失败状态失败:', e);
-        }
-        onTaskComplete(false, message);
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '执行失败';
-      setTaskError(message);
-      onTaskComplete(false, message);
-    } finally {
-      pipelineActiveRef.current = false;
-    }
-  }, [handleStartSystem, selectedDetectionModel, getTaskInput, getExecutionParams, onTaskComplete]);
-
-  // 任务执行模式 effects：触发自动执行
-  useEffect(() => {
-    if (taskExecutionMode === 'executing' && currentTask && !taskExecuting) {
-      executeTaskPipeline();
-    } else if (taskExecutionMode === 'idle') {
-      setTaskExecuting(false);
-      setCurrentStep('idle');
-      setStepProgress(0);
-      setTaskError(null);
-    }
-  }, [taskExecutionMode, currentTask, taskExecuting, executeTaskPipeline]);
-
-  // 说明：执行步骤与任务完成状态由 executeTaskPipeline 根据真实结果驱动，
-  // 不再使用固定定时器伪造进度。
 
   // 已知的虚拟相机关键词（专门过滤第三方软件虚拟相机）
   const VIRTUAL_CAMERA_PATTERNS = [
@@ -883,91 +752,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
 
   return (
     <div className={`ds-page ds-page-wide flex min-w-0 flex-col ${activeMonitorSub === 'algorithm' ? 'algorithm-results-page gap-3 px-1 sm:px-2' : 'ds-page-fill gap-6 px-6'}`}>
-      {/* 任务执行状态横幅 */}
-      {taskExecutionMode !== 'idle' && currentTask && (
-        <div className="shrink-0 bg-gradient-to-r from-indigo-600 to-violet-600 p-4 rounded-2xl text-white shadow-lg">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-                {taskExecutionMode === 'paused' ? <PauseCircle size={20} /> : <Activity size={20} />}
-              </div>
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-black text-indigo-200 uppercase tracking-widest">
-                    {taskExecutionMode === 'executing' ? '执行中' : '已暂停'}
-                  </span>
-                  <span className="px-2 py-0.5 bg-white/20 rounded text-xs font-bold">
-                    {currentTask.type === 'grasp' ? '🔧 抓取任务' :
-                     currentTask.type === 'place' ? '📦 堆叠任务' :
-                     currentTask.type === 'inspect' ? '🔍 扫描任务' : '⏱️ 循环任务'}
-                  </span>
-                </div>
-                <p className="text-sm font-bold">{currentTask.name}</p>
-              </div>
-            </div>
-
-            {/* 执行步骤指示器 */}
-            <div className="flex items-center gap-6">
-              {['检测', '选择', '分割', '执行'].map((step, i) => {
-                const stepKey = ['detect', 'select', 'segment', 'execute'][i];
-                const isActive = currentStep === stepKey;
-                const isPast = ['detect', 'select', 'segment', 'execute'].indexOf(currentStep) > i;
-                return (
-                  <div key={step} className="flex items-center gap-2">
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                      isActive ? 'bg-white text-indigo-600' :
-                      isPast ? 'bg-emerald-400 text-white' :
-                      'bg-white/30 text-white/70'
-                    }`}>
-                      {isPast ? <Check size={12} /> : i + 1}
-                    </div>
-                    <span className={`text-xs font-medium ${isActive ? 'text-white' : 'text-indigo-200'}`}>
-                      {step}
-                    </span>
-                    {i < 3 && <ChevronRight size={12} className="text-indigo-300 ml-2" />}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* 控制按钮 */}
-            <div className="flex items-center gap-2">
-              {taskExecutionMode === 'executing' ? (
-                <button
-                  onClick={onTaskPause}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
-                >
-                  <PauseCircle size={14} /> 暂停
-                </button>
-              ) : (
-                <button
-                  onClick={onTaskResume}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
-                >
-                  <Play size={14} /> 继续
-                </button>
-              )}
-              <button
-                onClick={() => { cancelExecution(); onTaskCancel(); }}
-                className="px-4 py-2 bg-rose-500 hover:bg-rose-600 rounded-xl font-bold text-xs flex items-center gap-2 transition-colors"
-              >
-                <X size={14} /> 取消
-              </button>
-            </div>
-          </div>
-
-          {/* 进度条 */}
-          <div className="mt-3 h-1.5 bg-white/20 rounded-full overflow-hidden">
-            <motion.div
-              className="h-full bg-white rounded-full"
-              initial={{ width: 0 }}
-              animate={{ width: `${stepProgress}%` }}
-              transition={{ duration: 0.3 }}
-            />
-          </div>
-        </div>
-      )}
-
       {activeMonitorSub === 'algorithm' && (
         <>
         {userRole !== 'operator' && <RecipeMonitor binding={binding} busy={inputLocked} mode={recipeMode}
@@ -1022,7 +806,7 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                           : imageInput.choice === 'live' ? '启动实时测试' : '启动离线测试'}
             </button>
 
-            {isProcessing && !taskExecuting && <button type="button" onClick={cancelExecution}
+            {isProcessing && <button type="button" onClick={cancelExecution}
               className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50">取消本次执行</button>}
 
             <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
@@ -1916,9 +1700,6 @@ const MonitorView: React.FC<MonitorViewProps> = ({
                             hoveredDetection === idx ? 'text-amber-300' : 'text-white'
                           }`}>
                             {det.label || `目标 #${idx + 1}`}
-                          </span>
-                          <span className="text-xs text-slate-500 block mt-0.5">
-                            置信度: {det.confidence ? `${(det.confidence * 100).toFixed(1)}%` : 'N/A'}
                           </span>
                         </div>
                         <MousePointerClick size={14} className={

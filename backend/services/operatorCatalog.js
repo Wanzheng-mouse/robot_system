@@ -43,10 +43,14 @@ export const OPERATOR_CATALOG = Object.freeze([
     impls: [
       impl('auto', '自动选择', [
         select('strategy', '选择策略', ['gray_centroid', 'center', 'largest', 'confidence'], 'confidence'),
-        range('min_confidence', '最低置信度', 0, 1, 0.05, 0.4)
+        range('min_confidence', '最低置信度', 0, 1, 0.05, 0.4),
+        toggle('show_other_boxes', '显示其他检测框', true),
+        toggle('show_target_index', '显示目标编号', true)
       ]),
       impl('manual', '人工选择', [
-        num('min_confidence', '最低置信度', 0, 1, 0.05, 0)
+        num('min_confidence', '最低置信度', 0, 1, 0.05, 0),
+        toggle('show_other_boxes', '显示其他检测框', true),
+        toggle('show_target_index', '显示目标编号', true)
       ], { selectionMode: 'manual' })
     ]
   },

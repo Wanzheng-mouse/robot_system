@@ -99,8 +99,8 @@ def detect_yolov8(model, image_path, options=None):
                     "label": model.names[int(classes[i])]
                 })
 
-    # 可视化
-    vis_img = results[0].plot()
+    # 可视化（仅展示类别标签，不展示置信度；confidence 仍保留在 detections 数据中）
+    vis_img = results[0].plot(conf=False)
 
     success, buffer = cv2.imencode(".jpg", vis_img)
 
@@ -139,8 +139,8 @@ def detect_faster_rcnn(model, image_path, options=None):
                     "label": model.names[int(classes[i])]
                 })
 
-    # 可视化
-    vis_img = results[0].plot()
+    # 可视化（仅展示类别标签，不展示置信度；confidence 仍保留在 detections 数据中）
+    vis_img = results[0].plot(conf=False)
 
     success, buffer = cv2.imencode(".jpg", vis_img)
 

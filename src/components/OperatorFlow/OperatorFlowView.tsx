@@ -1643,7 +1643,7 @@ export default function OperatorFlowView({
                           </div>
                           <ParamField
                             param={param}
-                            value={selected.params[param.key]}
+                            value={selected.params[param.key] ?? param.default}
                             disabled={isOldVersion}
                             options={flowOptions}
                             onChange={value => updateParam(param.key, value)}
