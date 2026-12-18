@@ -5,7 +5,8 @@ import { useProductionLinks, type RunBinding } from './links';
 
 interface Plan { runId: string; objectId: string; captureId?: string; hasTarget: boolean; endedAt: number; scene: { id: string }; production?: RunBinding }
 
-export function RecipeTask({ recipe, parts, initialRun, initialPart, onCreated }: {
+export function RecipeTask({ delegated, recipe, parts, initialRun, initialPart, onCreated }: {
+  delegated?: boolean;
   onCreated?: (id: number) => void;
   recipe: Recipe; parts: Part[]; initialRun?: string; initialPart?: number;
 }) {
@@ -69,9 +70,9 @@ export function RecipeTask({ recipe, parts, initialRun, initialPart, onCreated }
       </select></label>
     {part && rule && <div className="flex gap-2 flex-wrap items-center">
       <span>{recipe.spec.source} → {rule.destination} · [{rule.position.join(', ')}] mm</span>
-      <button type="button" className="ds-btn ds-btn-secondary ds-btn-sm" onClick={() => go({tab:'monitor', binding:{ recipe, part }})}>去验证此规则</button>
+      {!delegated && <button type="button" className="ds-btn ds-btn-secondary ds-btn-sm" onClick={() => go({tab:'monitor', binding:{ recipe, part }})}>去验证此规则</button>}
     </div>}
-    {choices?.length === 0 && <p role="status">暂无可用计划。请先在算法监控完成此规则的{recipe.spec.mode}。</p>}
+    {choices?.length === 0 && <p role="status">暂无可用计划。请由管理员或工程师完成{recipe.spec.mode}。</p>}
     {!!choices?.length && <>
       <label className="block"><span className="ds-label">验证计划</span>
         <select className="ds-select" value={run} onChange={e => {
@@ -119,12 +120,12 @@ export function TaskRecipeSnapshot({ payload }: { payload: string }) {
   </section>;
 }
 
-export function TaskRecipePicker({ onOpenRecipes, onCreated }: { onOpenRecipes: () => void; onCreated: (id:number) => void }) {
+export function TaskRecipePicker({ delegated, onOpenRecipes, onCreated }: { delegated?:boolean; onOpenRecipes: () => void; onCreated: (id:number) => void }) {
   const [rows, setRows] = useState<Entry[]>();
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => { request<Entry[]>('').then(setRows).catch(e => setError(message(e))); }, []);
-  const recipes = rows?.filter((r): r is Recipe => r.kind === 'recipes' && r.status === 'published');
+  const recipes = rows?.filter((r): r is Recipe => r.kind === 'recipes' && r.status === 'published' && (!delegated || !!r.spec.allowOperator));
   const recipe = recipes?.find(r => r.id === selected);
   return <div className="space-y-3 text-sm break-words">
     <label className="block"><span className="ds-label">从工艺配方创建仿真任务</span>
@@ -133,7 +134,7 @@ export function TaskRecipePicker({ onOpenRecipes, onCreated }: { onOpenRecipes: 
         {recipes?.map(r => <option value={r.id} key={r.id}>{reference(r)}</option>)}
       </select>
     </label>
-    {recipe && <RecipeTask key={recipe.id} recipe={recipe} onCreated={onCreated} parts={rows!.filter((r): r is Part => r.kind === 'workpieces')}/>}
+    {recipe && <RecipeTask delegated={delegated} key={recipe.id} recipe={recipe} onCreated={onCreated} parts={rows!.filter((r): r is Part => r.kind === 'workpieces')}/>}
     <button className="ds-btn ds-btn-ghost ds-btn-sm" type="button" onClick={onOpenRecipes}>管理工艺配方 →</button>
   </div>;
 }

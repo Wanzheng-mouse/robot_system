@@ -172,4 +172,14 @@ test('配方接口按会话鉴权，任务仅接受人工核对过的有效计�
   await catalog.transition(active.id, 'archive', 'tester');
   assert.equal((await call(path, 'admin', body)).status, 409);
   assert.equal(tasks.length, 2);
+  assert.equal((await call(path,'operator',body)).status,403);
+  const draft=await catalog.save('recipes',{...recipe(first.id),code:'GRANT'},'admin');
+  const granted=await call('/versions/'+draft.id+'/publish','admin',{allowOperator:true});
+  assert.equal(granted.status,200);
+  detail.parameters.production=(await catalog.resolveRule(draft.id,first.id)).production;
+  const delegated='/recipes/'+draft.id+'/tasks';
+  assert.equal((await call(delegated,'operator',{...body,objectId:fallback.data[0].objectId})).status,200);
+  assert.equal(tasks[2].payload.executionMode,'sim');
+  await catalog.transition(draft.id,'archive','admin');
+  assert.equal((await call(delegated,'operator',body)).status,403);
 });

@@ -1,3 +1,4 @@
+import {syncMappings,modelSnapshot} from '../services/productionConfig.js';
 import { createHash } from 'node:crypto';
 import { normalizeImage } from '../services/algorithmImageInputs.js';
 
@@ -101,8 +102,8 @@ async function recipeSpec(spec, parts, getFlow) {
   };
 }
 
-const decode = row => ({ ...row, spec: JSON.parse(row.spec) });
-export function createProductionModel(db, getFlow = async (_id) => null) {
+const decode = row => ({ ...row, ...(row.kind==='workpieces' ? {workpieceId:row.code} : {}), spec: JSON.parse(row.spec) });
+export function createProductionModel(db, getFlow = async (_id) => null, getModels = async () => []) {
   const all = (sql, ...args) => new Promise((resolve, reject) =>
     db.all(sql, args, (err, rows) => err ? reject(err) : resolve(rows)));
   const run = (sql, ...args) => new Promise((resolve, reject) =>
@@ -116,6 +117,10 @@ export function createProductionModel(db, getFlow = async (_id) => null) {
       status TEXT NOT NULL DEFAULT 'draft', author TEXT NOT NULL, createdAt INTEGER NOT NULL,
       publishedBy TEXT, publishedAt INTEGER, archivedBy TEXT, archivedAt INTEGER,
       UNIQUE(kind, code, version)
+    );
+    CREATE TABLE IF NOT EXISTS model_workpieces (
+      model_id INTEGER NOT NULL, label TEXT NOT NULL, class_id INTEGER NOT NULL, workpiece_id TEXT NOT NULL,
+      PRIMARY KEY(model_id,label)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS catalog_active ON catalog_versions(kind, code) WHERE status='published';
     CREATE INDEX IF NOT EXISTS catalog_status ON catalog_versions(kind,status);
@@ -147,7 +152,23 @@ export function createProductionModel(db, getFlow = async (_id) => null) {
   };
   return {
     ready,
-    list: () => locked(async () => (await all('SELECT * FROM catalog_versions ORDER BY id DESC')).map(decode)),
+    list: () => locked(async () => {
+      const entries = (await all('SELECT * FROM catalog_versions ORDER BY id DESC')).map(decode);
+      const mappings = await syncMappings(all,run,await getModels());
+      for (const entry of entries) if (entry.kind==='workpieces') {
+        entry.models = mappings.filter(m=>m.workpieceId===entry.code);
+      }
+      return entries;
+    },true),
+    bindTraining: (model,parts) => locked(()=>syncMappings(all,run,[model],parts),true),
+    configuration: (flow,part) => locked(async()=>{
+      const models = await getModels();
+      const mappings = await syncMappings(all,run,models);
+      const selected = modelSnapshot(models,mappings,flow?.recipe?.runOptions?.model);
+      return {models:selected,workpieceId:part?.code,flow:flow && {id:flow.id,name:flow.name,
+        version:flow.version,recipe:flow.recipe}};
+    },true),
+    getFlow,
     image: id => locked(async () => {
       const [row] = await all('SELECT data FROM workpiece_images WHERE id=?', id);
       return row?.data;
@@ -185,12 +206,15 @@ export function createProductionModel(db, getFlow = async (_id) => null) {
       return get(id);
       }, true);
     },
-    transition: (id, action, actor) => locked(async () => {
+    transition: (id, action, actor, allowOperator = false) => locked(async () => {
       const row = await get(id);
       if (action === 'publish') {
         check(row.status === 'draft', '仅最新草稿可发布，请刷新', 409);
         if (row.kind === 'workpieces') partSpec(row.spec);
-        if (row.kind === 'recipes') await recipeSpec(row.spec, await active('workpieces'), getFlow);
+        if (row.kind === 'recipes') {
+          await recipeSpec(row.spec, await active('workpieces'), getFlow);
+          await run('UPDATE catalog_versions SET spec=? WHERE id=?', JSON.stringify({...row.spec,allowOperator}),id);
+        }
         await run("UPDATE catalog_versions SET status='superseded' WHERE kind=? AND code=? AND status='published'", row.kind, row.code);
         await run("UPDATE catalog_versions SET status='published',publishedBy=?,publishedAt=? WHERE id=?", actor, Date.now(), id);
       } else {
@@ -211,10 +235,18 @@ export function createProductionModel(db, getFlow = async (_id) => null) {
       const rule = recipe.spec.rules.find(item => item.partId === partId);
       check(rule, '请选择配方内的工件');
       const part = await get(partId);
+      const visual = recipe.spec.visualFlow;
+      let detectionLabel = part.spec.label;
+      if (visual) {
+        const models=await getModels();
+        const current=modelSnapshot(models,await syncMappings(all,run,models),visual.model).detection;
+        const match=current?.mappings.filter(row=>row.workpieceId===part.code);
+        if (match?.length===1) detectionLabel=match[0].label;
+      }
       const production = {
         recipeId: recipe.id, recipeCode: recipe.code, recipeName: recipe.name, recipeVersion: recipe.version,
-        partId: part.id, partCode: part.code, partName: part.name, partVersion: part.version,
-        label: part.spec.label, source: recipe.spec.source, destination: rule.destination, minScore: rule.minScore,
+        workpieceId: part.code, partId: part.id, partCode: part.code, partName: part.name, partVersion: part.version,
+        label: detectionLabel, source: recipe.spec.source, destination: rule.destination, minScore: rule.minScore,
         scene: recipe.spec.scene, gripperMaxWidthMm: rule.gripperMaxWidthMm ?? 80
       };
       return { recipe, part, rule, production };

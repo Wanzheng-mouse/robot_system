@@ -100,7 +100,8 @@ class TargetSegmenter:
         # ---------------------------
         # GrabCut 方法
         # ---------------------------
-        if method == 'GrabCut' or mask2 is None:
+        applied_method = 'GrabCut' if method == 'GrabCut' or mask2 is None else 'SAM'
+        if applied_method == 'GrabCut':
 
             mask = np.zeros(image.shape[:2], np.uint8)
 
@@ -184,6 +185,7 @@ class TargetSegmenter:
             "mode": "目标分割",
             "result": "分割成功",
             "method": method,
+            "applied_method": applied_method,
             "mask_area": int(np.sum(mask2)),
             "metric": f"Mask面积: {int(np.sum(mask2))} px | 方法: {method}",
             "visual_summary": f"data:image/jpeg;base64,{img_base64}",

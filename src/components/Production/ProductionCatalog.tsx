@@ -3,6 +3,7 @@ import { Archive, ArrowRight, Check, Copy, ListTree, Package, Pencil, Plus, Refr
 import { RoleType, TabKey } from '../../types';
 import { Entry, Kind, Part, Recipe, message, reference, request, statuses, time } from './catalog';
 import VersionEditor from './VersionEditor';
+import { AutomaticPlan } from './AutomaticPlan';
 import { RecipeTask } from './RecipeTask';
 import { useProductionLinks } from './links';
 import { scenes } from './catalog';
@@ -61,6 +62,12 @@ function Details({ item, parts, recipes, writable }: { item: Entry; parts: Part[
             <div key={k}><dt>{k}</dt><dd className={v === '待填写' ? 'wp-missing' : ''}>{v}</dd></div>)}
         </dl>
       </div>
+      {!!item.models?.length && <details className="wp-fold">
+        <summary>关联模型 · {item.models.length}</summary>
+        {item.models.map(m=><p className="break-all" key={m.modelId+'-'+m.classId}>
+          {m.modelName}{m.active?'（已激活）':''} · #{m.classId} {m.label}
+        </p>)}
+      </details>}
       {spec.grasp && <p>抓取要求 · {spec.grasp}</p>}
       {used.length > 0 && <details className="wp-fold"><summary>关联配方 · {used.length}</summary>
         {used.map(r => {
@@ -102,6 +109,7 @@ export default function ProductionCatalog({ kind, role, navigate, editing, maint
   const isPart = kind === 'workpieces';
   const name = isPart ? '工件' : '配方';
   const Icon = isPart ? Package : ListTree;
+  const [grantId,setGrantId] = useState<number>();
   const writable = role !== 'operator';
   const [rows, setRows] = useState<Entry[]>([]);
   const [selected, setSelected] = useState<number | undefined>(initial?.id);
@@ -194,7 +202,7 @@ export default function ProductionCatalog({ kind, role, navigate, editing, maint
     const hint = publish
       ? '发布 ' + reference(row) + '？' + (isPart ? '发布后可用于模型训练。' : published ? '将替代已发布的 v' + published.version + '，历史任务保持原快照。' : '发布只校验配置，不会启动任务。')
       : '归档 ' + reference(row) + '？归档后将停止接受新引用，历史数据保留。';
-    if (window.confirm(hint)) void mutate('/versions/' + row.id + (publish ? '/publish' : '/archive'), publish ? '发布' : '归档');
+    if (window.confirm(hint)) void mutate('/versions/' + row.id + (publish ? '/publish' : '/archive'), publish ? '发布' : '归档', {allowOperator:publish && role==='admin' && grantId===row.id});
   }
   return <div className={'ds-page production-page shrink-0 space-y-4' + (isPart ? ' wp-page' : '')} tabIndex={-1} ref={root}>
     <header className="ds-page-header">
@@ -248,6 +256,9 @@ export default function ProductionCatalog({ kind, role, navigate, editing, maint
           </div>
           {!isPart && published && published.id !== current.id && <button className="text-[var(--primary)] font-semibold" onClick={() => setSelected(published.id)}>当前生效 v{published.version} · 查看 →</button>}
           {writable && <fieldset disabled={busy} className="flex flex-wrap gap-2 min-w-0">
+            {current.kind==='recipes' && current.status==='draft' && role==='admin' &&
+              <label className="inline-flex items-center gap-1 text-xs"><input type="checkbox" checked={grantId===current.id}
+                onChange={e=>setGrantId(e.target.checked ? current.id : undefined)}/>允许操作员创建仿真任务</label>}
             {current.status === 'draft' && <PublishAction item={current} publish={() => transition(current, true)}
               complete={() => {
                 edit(current, history[0]);
@@ -263,6 +274,7 @@ export default function ProductionCatalog({ kind, role, navigate, editing, maint
             </>}
             {['draft','published'].includes(current.status) && <button title="归档" aria-label="归档" className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => transition(current, false)}><Archive size={14}/>{!isPart && '归档'}</button>}
           </fieldset>}
+          {current.kind==='recipes' && current.status==='published' && writable && <AutomaticPlan recipe={current} canReview={role==='admin' && !maintenance}/>}
           <Details item={current} parts={parts} recipes={recipes} writable={writable}/>
           <details className="wp-fold" open={!isPart || undefined}>
             <summary>{isPart ? '工件档案' : '配方档案 · v' + current.version}</summary>
@@ -274,9 +286,9 @@ export default function ProductionCatalog({ kind, role, navigate, editing, maint
             {current.archivedAt && <p>{time(current.archivedAt)} · {current.archivedBy} 归档</p>}
           </div>
           </details>
-          {current.kind === 'recipes' && current.status === 'published' && role === 'admin' &&
+          {current.kind === 'recipes' && current.status === 'published' && (role === 'admin' || (role==='operator' && current.spec.allowOperator)) &&
             (maintenance ? <p className="production-muted">维护模式下暂停创建仿真任务。</p> :
-              <RecipeTask recipe={current} parts={parts} initialPart={link?.id === current.id ? link.partId : undefined}
+              <RecipeTask delegated={role==='operator'} recipe={current} parts={parts} initialPart={link?.id === current.id ? link.partId : undefined}
                 initialRun={link?.id === current.id ? link.runId : undefined}/>)}
           {current.kind === 'workpieces' && current.status === 'published' &&
             <div className="flex gap-2 flex-wrap">

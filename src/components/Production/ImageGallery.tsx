@@ -1,5 +1,8 @@
 import React, { useRef, useState } from 'react';
 
+import { Crop } from 'lucide-react';
+import { ImageCrop, type Region } from './ImageCrop';
+
 const src = (id: string) => id.startsWith('data:image/') ? id : '/api/production/images/' + id;
 
 async function photo(file: File) {
@@ -7,18 +10,22 @@ async function photo(file: File) {
     throw Error('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片');
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    return encode(bitmap, { x: 0, y: 0, w: bitmap.width, h: bitmap.height });
+  } finally { bitmap.close(); }
+}
+
+function encode(bitmap: CanvasImageSource, { x, y, w, h }: Region) {
+    const scale = Math.min(1, 1600 / Math.max(w, h));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,x,y,w,h,0,0,canvas.width,canvas.height);
     const data = canvas.toDataURL('image/jpeg', 0.88);
     if (!data.startsWith('data:image/jpeg') || data.length > 4200000) throw Error('图片过大，请缩小后重试');
     return data;
-  } finally { bitmap.close(); }
 }
 
 interface Props {
@@ -31,6 +38,8 @@ interface Props {
 export function ImageGallery({ images, change, processing, setProcessing }: Props) {
   const [selected, select] = useState('');
   const [error, setError] = useState('');
+  const [cropping, setCropping] = useState(false);
+  const originals = useRef(new Map<string, File>());
   const picker = useRef<HTMLInputElement>(null);
   const current = images.includes(selected) ? selected : images[0];
   const index = images.indexOf(current);
@@ -46,6 +55,7 @@ export function ImageGallery({ images, change, processing, setProcessing }: Prop
         if (list.includes(data)) throw Error('请勿重复添加同一张示意图');
         list.push(data);
       }
+      files.forEach((file, i) => originals.current.set(list[images.length + i], file));
       change(list);
       select(list[images.length]);
     } catch (e) { setError(e instanceof DOMException ? '图片无法读取，请更换文件' : (e as Error).message); }
@@ -83,9 +93,22 @@ export function ImageGallery({ images, change, processing, setProcessing }: Prop
       <div className="flex gap-2 items-center flex-wrap text-xs">
         <span>{index === 0 ? '封面' : '示意图 ' + (index + 1)} · {index + 1} / {images.length}</span>
         {change ? <>
+          <button type="button" className="ds-btn ds-btn-secondary ds-btn-sm"
+            onClick={() => { setError(''); setCropping(true); }}><Crop size={14}/>裁剪</button>
+          {cropping && <ImageCrop source={originals.current.get(current) ?? src(current)}
+            cancel={() => setCropping(false)}
+            apply={(image, region) => {
+              const data = encode(image, region);
+              if (rest.includes(data)) throw Error('裁剪结果与已有示意图重复');
+              originals.current.delete(current);
+              change(images.map((id, i) => i === index ? data : id));
+              select(data);
+              setCropping(false);
+            }} />}
           {index > 0 && <button type="button" className="ds-btn ds-btn-secondary ds-btn-sm"
             onClick={() => change([current,...rest])}>设为封面</button>}
           <button type="button" className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => {
+            originals.current.delete(current);
             setError(''); select(rest[Math.min(index, rest.length - 1)] ?? ''); change(rest);
           }}>移除图片</button>
         </> : <a className="text-indigo-600" target="_blank" rel="noopener noreferrer" href={src(current)}>查看大图 ↗</a>}

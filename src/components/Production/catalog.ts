@@ -13,6 +13,8 @@ interface Version {
   archivedBy?: string;
 }
 export interface Part extends Version {
+  workpieceId?: string;
+  models?: {modelId:number;modelName:string;label:string;classId:number;active:boolean}[];
   kind: 'workpieces';
   spec: {
     images?: string[];
@@ -36,6 +38,7 @@ export interface Rule {
 export interface Recipe extends Version {
   kind: 'recipes';
   spec: {
+    allowOperator?: boolean;
     sceneType?: 'simple' | 'complex';
     scene: 'empty_workspace' | 'single_obstacle' | 'side_barrier';
     visualFlow?: { id: string; version: number; name: string; model: string };

@@ -16,7 +16,7 @@ export const PLAN_REF_ERROR_CODES = Object.freeze([
   'PLAN_REF_RUN_MODE_INVALID', 'PLAN_REF_PATH_MISSING', 'PLAN_REF_NOT_CONSUMABLE',
   'PLAN_REF_HASH_MISMATCH', 'PLAN_REF_TARGET_MISMATCH', 'PLAN_REF_SCENE_REQUIRED',
   'PLAN_REF_SCENE_MISMATCH', 'PLAN_REF_MODEL_MISMATCH', 'PLAN_REF_EXPIRED',
-  'PLAN_REF_CONSUME_REJECTED', 'PLAN_REF_OBJECT_MISMATCH'
+  'PLAN_REF_CONSUME_REJECTED', 'PLAN_REF_OBJECT_MISMATCH', 'PLAN_REF_EVIDENCE_MISMATCH'
 ]);
 
 export class PlanRefError extends Error {
@@ -176,7 +176,42 @@ export async function bindPlanRef({ algorithmRuns, planRef, now = Date.now(), pl
     fail('PLAN_REF_CONSUME_REJECTED', `轨迹未通过消费侧门控：${consumed?.reason || 'CONSUME_FAILED'}`);
   }
 
+  const production = detail.parameters?.production;
+  const auto = production?.automatic;
+  if (auto) {
+    const outputOf = stage => detail.steps.find(s=>s.stage===stage && s.status==='succeeded')?.output;
+    const selected = outputOf('select');
+    const mask = outputOf('segment');
+    const grasp = outputOf('grasp_plan');
+    const capture = auto.observation?.captureId;
+    const box = item => item?.coords?.length ? item.coords : item?.polygon;
+    const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+    if (detail.mode==='多视角计划验证') {
+      const second = auto.second;
+      const child = second?.runId && await algorithmRuns.detail(second.runId);
+      const evidence = child?.parameters?.production?.automatic;
+      const alignment = detail.parameters.steps?.['视角对齐'];
+      if (child?.status!=='succeeded' || child.owner!==detail.owner || evidence?.parentRunId!==detail.id ||
+          child.parameters.production.partId!==production.partId || !second.mask?.checksum ||
+          !same(second.mask,evidence.mask) || !same(second.selected,evidence.selected) ||
+          !same(second.observation,evidence.observation) || second.observation.captureId===capture ||
+          alignment?.secondCaptureId!==second.observation.captureId || alignment.secondMaskArtifactId!==second.mask.id)
+        fail('PLAN_REF_EVIDENCE_MISMATCH','第二视角证据与计划不一致');
+    }
+    if (!capture || detail.capture_id!==capture || auto.parentRunId || production.scene!==scene.id ||
+        !selected || !same(selected,auto.selected) || !box(selected)?.length ||
+        !outputOf('detect')?.some(d=>d.class===selected.class && d.label===selected.label &&
+          d.confidence===selected.confidence && same(box(d),box(selected))) ||
+        !auto.rules?.some(r=>r.partId===production.partId && r.label===selected.label &&
+          r.classId===selected.class && same(r.rule,auto.rule)) ||
+        auto.rule?.destination!==production.destination || !auto.mask?.checksum ||
+        mask?.captureId!==capture || mask.maskArtifactId!==auto.mask.id || !(mask.maskArea>0) ||
+        grasp?.maskArtifactId!==auto.mask.id || grasp.observation?.captureId!==capture ||
+        grasp.observation.calibrationId!==auto.observation.calibrationId || !grasp.candidates?.length)
+      fail('PLAN_REF_EVIDENCE_MISMATCH','自动验证的目标、规则或同帧掩膜证据不一致');
+  }
   return {
+    ...(auto ? {productionEvidence:production} : {}),
     version: PLAN_REF_VERSION,
     runId: detail.id,
     runMode: detail.mode,

@@ -61,7 +61,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: '生产',
     icon: ClipboardList,
     items: [
-      { key: 'task', label: '任务管理', icon: ListChecks, roles: ['admin', 'operator'], hint: '任务队列与执行详情' },
+      { key: 'task', label: '任务管理', icon: ListChecks, roles: ['admin', 'operator', 'engineer'], hint: '任务队列与执行详情' },
       { key: 'workpieces', label: '工件库', icon: Package, roles: ['admin', 'operator', 'engineer'], hint: '工件规格与识别标签' },
       { key: 'recipes', label: '工艺配方', icon: ListTree, roles: ['admin', 'operator', 'engineer'], hint: '分拣规则与配方版本' }
     ]

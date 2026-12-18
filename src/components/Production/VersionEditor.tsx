@@ -119,11 +119,11 @@ export default function VersionEditor({ kind, original, base, parts, busy, save,
         <label className="block">
           <span className="ds-label">已发布视觉算子流（选填）</span>
           <select className="ds-select" value={flowKey} onChange={e => setFlowKey(e.target.value)}>
-            <option value="">仅验证 RGB-D 抓取计划</option>
+            <option value="">内置自动流程（激活模型）</option>
             {flowKey && !visual && <option value={flowKey} disabled>原版本不可用，请重新选择</option>}
             {flows.map(f => <option key={f.id} value={f.id + '@' + f.version}>{f.name} · v{f.version} · {String(f.recipe?.runOptions?.model || 'yolo26')}</option>)}
           </select>
-          <span className="production-muted">视觉测试按工件标签筛选。支持自动检测、选择及可选分割，抓取计划另用已标定的 RGB-D 观测。</span>
+          <span className="production-muted">未绑定时按置信度选取配方目标，使用 GrabCut 分割。</span>
         </label>
         <div><h3 className="font-bold">分拣规则</h3><p className="production-muted">每个识别标签仅使用一次。放置点按基座坐标系 X、Y、Z 填写。</p></div>
         {lines.map(({ key, rule }, i) => {

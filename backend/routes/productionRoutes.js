@@ -1,6 +1,7 @@
+import { startAutomaticPlan } from '../services/automaticPlan.js';
 import express from 'express';
 import { CatalogError } from '../db/productionModel.js';
-import { requireAdminRole, requireControlRole } from '../middleware/permissions.js';
+import { requireRole, requireControlRole } from '../middleware/permissions.js';
 import { bindPlanRef, DEFAULT_PLAN_REF_MAX_AGE_MS, PLAN_REF_PLAN_MODES, PlanRefError, summarizePlanRef } from '../services/planRefService.js';
 
 const route = action => async (req, res, next) => {
@@ -32,7 +33,7 @@ function planInfo(detail) {
   };
 }
 
-export function productionRoutes({ catalog, algorithmRuns, taskModel, logService, recentCaptures = async () => [], planning = undefined }) {
+export function productionRoutes({ automatic, catalog, algorithmRuns, taskModel, logService, recentCaptures = async () => [], planning = undefined }) {
   const router = express.Router();
   router.get('/images/:id', async (req, res, next) => {
     try {
@@ -43,12 +44,36 @@ export function productionRoutes({ catalog, algorithmRuns, taskModel, logService
   });
   router.get('/', route(() => catalog.list()));
   router.get('/captures', requireControlRole, route(() => recentCaptures()));
+  router.post('/recipes/:id/auto-plan', requireControlRole, route(async req => {
+    const run = await startAutomaticPlan({ ...automatic, catalog, algorithmRuns }, req.user, Number(req.params.id), req.body);
+    return { runId:run.id };
+  }));
+  router.get('/auto-plans/:runId', requireControlRole, route(async req => {
+    const detail = await algorithmRuns.detail(req.params.runId);
+    const production = detail?.parameters?.production;
+    if (!production?.automatic || production.automatic.parentRunId || detail.owner!==String(req.user.id))
+      throw new CatalogError('自动验证记录不可用',404);
+    const result = { status:detail.status, stage:detail.steps.at(-1)?.stage, reason:detail.reason,
+      partId:production.partId, part:production.partName, destination:production.destination, confidence:production.automatic.selected?.confidence };
+    if (detail.status!=='succeeded') return result;
+    const ref = planInfo(detail);
+    if (!ref) throw new CatalogError('没有可用的验证计划',422);
+    await catalog.resolveRule(production.recipeId,production.partId);
+    return {...result, planRef:summarizePlanRef(await bindPlanRef({ algorithmRuns, planRef:ref, planning }))};
+  }));
   router.post('/:kind/drafts', requireControlRole, route(req => catalog.save(req.params.kind, req.body, req.user.username)));
   for (const action of ['publish', 'archive']) {
     router.post('/versions/:id/' + action, requireControlRole, route(req =>
-      catalog.transition(Number(req.params.id), action, req.user.username)));
+      catalog.transition(Number(req.params.id), action, req.user.username, req.user.role==='admin' && req.body?.allowOperator===true)));
   }
-  router.get('/plans', requireAdminRole, route(async req => {
+  const recipeAccess = requireRole('admin','operator');
+  const checkAccess = async (req,id) => {
+    if (req.user.role!=='operator') return;
+    const recipe=(await catalog.list()).find(r=>r.id===id && r.kind==='recipes');
+    if (!recipe?.spec.allowOperator || recipe.status!=='published') throw new CatalogError('该配方未授权操作员使用',403);
+  };
+  router.get('/plans', recipeAccess, route(async req => {
+    await checkAccess(req, Number(req.query.recipeId));
     const mode = req.query.mode;
     if (!PLAN_REF_PLAN_MODES.includes(mode)) throw new CatalogError('计划类型无效');
     const { rows } = req.query.runId
@@ -66,8 +91,9 @@ export function productionRoutes({ catalog, algorithmRuns, taskModel, logService
     }
     return plans;
   }));
-  router.post('/recipes/:id/tasks', requireAdminRole, route(async req => {
+  router.post('/recipes/:id/tasks', recipeAccess, route(async req => {
     const id = Number(req.params.id);
+    await checkAccess(req,id);
     const { partId, runId, objectId, confirmed } = req.body ?? {};
     if (confirmed !== true || typeof runId !== 'string' || !runId || !objectId) throw new CatalogError('请核对观测目标与工件');
     if (Object.keys(req.body).some(k => !['partId','runId','objectId','confirmed'].includes(k))) throw new CatalogError('配方任务不允许覆盖执行参数');
@@ -79,13 +105,21 @@ export function productionRoutes({ catalog, algorithmRuns, taskModel, logService
       throw new CatalogError('计划未绑定当前配方版本、工件或场景，请从当前规则重新验证', 409);
     }
     const plan = await bindPlanRef({ algorithmRuns, planRef: ref, planning });
+    const visual = recipe.spec.visualFlow;
+    const flow = visual && await catalog.getFlow(visual.id);
+    if (visual && (!flow?.published || !flow.recipeValid || flow.version!==visual.version))
+      throw new CatalogError('绑定的算子流已变更，请重新验证配方',409);
+    const configuration = ref.production.automatic
+      ? {...ref.production.automatic.configuration,workpieceId:part.code}
+      : await catalog.configuration(flow,part);
     // Recheck after the asynchronous plan verification, immediately before enqueueing a pending task.
     await catalog.resolveRule(id, partId);
     const name = recipe.name + ' · ' + part.name + ' → ' + rule.destination;
     const operator = req.user.username;
     const result = await taskModel.createTask({
+      configuration:{...configuration, captureId:ref.captureId, parameters:detail.parameters, scene:ref.scene, robotModel:ref.robotModel},
       name, operator, type: 'grasp', target: rule.destination, max_retries: 0, timeout_sec: recipe.spec.timeoutSec,
-      description: recipe.code + ' v' + recipe.version + ' / ' + part.code + ' v' + part.version + ' · 仿真',
+      description: recipe.code + ' v' + recipe.version + ' / ' + part.code + ' · 仿真',
       payload: {
         executionMode: 'sim', planRef: summarizePlanRef(plan), runMode: 'single',
         sceneType: recipe.spec.sceneType || 'complex', targetClass: part.spec.label, sourceZone: recipe.spec.source,
