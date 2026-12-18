@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity, AlertCircle, CheckCircle2, ClipboardCheck, Copy,
-  Download, HeartPulse, Loader2, RefreshCw, ShieldAlert,
-  Stethoscope, XCircle
+  Download, HardDrive, HeartPulse, Loader2, RefreshCw, Save, ShieldAlert,
+  Stethoscope, Trash2, XCircle
 } from 'lucide-react';
 import { RoleType } from '../types';
 
@@ -23,6 +23,46 @@ interface CheckResult {
   deep: boolean;
   items: CheckItem[];
 }
+
+interface CachePolicy {
+  autoCleanEnabled: boolean;
+  debugCacheDays: number;
+  vlmResumeCacheDays: number;
+  artifactRetentionDays: number;
+  tmpRetentionDays: number;
+  maxArtifactMb: number;
+}
+
+interface CacheCategoryStat {
+  key: string;
+  label: string;
+  description: string;
+  ttlDays: number;
+  policyField: keyof CachePolicy;
+  totalBytes: number;
+  fileCount: number;
+  expiredBytes: number;
+  expiredCount: number;
+}
+
+interface CacheUsageData {
+  policy: CachePolicy;
+  totalBytes: number;
+  totalFiles: number;
+  expiredBytes: number;
+  expiredFiles: number;
+  categories: CacheCategoryStat[];
+  protectedAssets: string[];
+  lastCleanup: { ranAt: string; deletedFiles: number; freedBytes: number } | null;
+}
+
+const formatBytes = (bytes: number) => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+};
 
 interface SystemMaintenanceViewProps {
   userRole: RoleType;
@@ -69,12 +109,87 @@ const formatTime = (iso: string) => {
 
 const SystemMaintenanceView: React.FC<SystemMaintenanceViewProps> = ({ userRole }) => {
   const canRun = userRole === 'admin' || userRole === 'engineer';
+  const isAdmin = userRole === 'admin';
   const [result, setResult] = useState<CheckResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [deepRunning, setDeepRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | CheckStatus>('all');
+
+  // 缓存生命周期管理状态
+  const [cacheData, setCacheData] = useState<CacheUsageData | null>(null);
+  const [policyDraft, setPolicyDraft] = useState<CachePolicy | null>(null);
+  const [cacheLoading, setCacheLoading] = useState(false);
+  const [cacheSaving, setCacheSaving] = useState(false);
+  const [cacheCleaning, setCacheCleaning] = useState(false);
+
+  const fetchCacheUsage = async () => {
+    if (!canRun) return;
+    setCacheLoading(true);
+    try {
+      const res = await fetch('/api/system/cache');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || '读取缓存统计失败');
+      setCacheData(json.data);
+      setPolicyDraft(json.data.policy);
+    } catch (err: any) {
+      setError(err.message || '读取缓存统计失败');
+    } finally {
+      setCacheLoading(false);
+    }
+  };
+
+  const handleSaveCachePolicy = async () => {
+    if (!isAdmin || !policyDraft || cacheSaving) return;
+    setCacheSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/system/cache/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(policyDraft)
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || '保存缓存策略失败');
+      setCacheData(json.data);
+      setPolicyDraft(json.data.policy);
+      setNotice('缓存保留策略已保存并生效');
+    } catch (err: any) {
+      setError(err.message || '保存缓存策略失败');
+    } finally {
+      setCacheSaving(false);
+    }
+  };
+
+  const handleRunCacheCleanup = async (categories?: string[]) => {
+    if (!canRun || cacheCleaning) return;
+    setCacheCleaning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/system/cache/cleanup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categories })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || '清理过期缓存失败');
+      setCacheData(json.data);
+      setPolicyDraft(json.data.policy);
+      const r = json.result;
+      setNotice(
+        r.deletedFiles > 0
+          ? `已清理 ${r.deletedFiles} 个过期缓存文件，释放 ${formatBytes(r.freedBytes)}`
+          : '当前没有超过保留期限的过期缓存文件'
+      );
+    } catch (err: any) {
+      setError(err.message || '清理过期缓存失败');
+    } finally {
+      setCacheCleaning(false);
+    }
+  };
 
   const runCheck = async (deep: boolean) => {
     if (!canRun || loading) return;
@@ -99,6 +214,7 @@ const SystemMaintenanceView: React.FC<SystemMaintenanceViewProps> = ({ userRole 
 
   useEffect(() => {
     if (!canRun) return;
+    void fetchCacheUsage();
     const timer = setTimeout(() => runCheck(false), 800);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -355,6 +471,169 @@ const SystemMaintenanceView: React.FC<SystemMaintenanceViewProps> = ({ userRole 
           <summary className="cursor-pointer font-semibold">查看自检报告</summary>
           <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{reportJson}</pre>
         </details>
+      )}
+
+      {/* 存储与缓存生命周期管理 */}
+      {canRun && (
+        <section className="ds-card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <HardDrive size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-slate-800">存储与缓存生命周期管理</h3>
+                <p className="text-xs text-slate-500">
+                  分级设定临时缓存保留天数，每日自动清理过期文件（跳过运行中任务，永不删除原始图像与已注册模型）
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void fetchCacheUsage()}
+                disabled={cacheLoading}
+                className="ds-btn ds-btn-secondary ds-btn-sm"
+              >
+                <RefreshCw size={13} className={cacheLoading ? 'animate-spin' : ''} /> 刷新统计
+              </button>
+              {isAdmin && policyDraft && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveCachePolicy()}
+                  disabled={cacheSaving}
+                  className="ds-btn ds-btn-secondary ds-btn-sm"
+                >
+                  {cacheSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} 保存策略
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleRunCacheCleanup()}
+                disabled={cacheCleaning || !cacheData}
+                className="ds-btn ds-btn-primary ds-btn-sm"
+              >
+                {cacheCleaning ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} 立即清理过期缓存
+              </button>
+            </div>
+          </div>
+
+          {cacheData && policyDraft ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
+                  <div className="text-[11px] font-semibold text-slate-500">当前缓存总占用</div>
+                  <div className="text-base font-black text-slate-800 mt-0.5">
+                    {formatBytes(cacheData.totalBytes)}
+                    <span className="text-xs font-medium text-slate-400 ml-1.5">({cacheData.totalFiles} 个文件)</span>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 px-3.5 py-2.5">
+                  <div className="text-[11px] font-semibold text-amber-700">当前可回收过期缓存</div>
+                  <div className="text-base font-black text-amber-800 mt-0.5">
+                    {formatBytes(cacheData.expiredBytes)}
+                    <span className="text-xs font-medium text-amber-600 ml-1.5">({cacheData.expiredFiles} 个文件)</span>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500">自动定时清理</div>
+                    <div className="text-xs text-slate-600 mt-0.5">
+                      {cacheData.lastCleanup ? `上次：${formatTime(cacheData.lastCleanup.ranAt)}` : '启动及每日巡检'}
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={policyDraft.autoCleanEnabled}
+                      disabled={!isAdmin}
+                      onChange={e => setPolicyDraft(prev => prev ? { ...prev, autoCleanEnabled: e.target.checked } : prev)}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>{policyDraft.autoCleanEnabled ? '已启用' : '已关闭'}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                {cacheData.categories.map(cat => (
+                  <div
+                    key={cat.key}
+                    className="rounded-xl border border-slate-200/80 bg-white px-4 py-3 flex flex-col gap-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-slate-800">{cat.label}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{cat.description}</div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="text-xs font-bold text-slate-800">{formatBytes(cat.totalBytes)}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {cat.fileCount} 文件 · 过期 {cat.expiredCount}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <span>保留天数：</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          disabled={!isAdmin}
+                          value={Number(policyDraft[cat.policyField] ?? cat.ttlDays)}
+                          onChange={e => {
+                            const v = Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 1));
+                            setPolicyDraft(prev => prev ? { ...prev, [cat.policyField]: v } : prev);
+                          }}
+                          className="w-16 px-2 py-0.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-center font-mono disabled:opacity-60"
+                        />
+                        <span>天</span>
+                      </label>
+                      {cat.key === 'artifacts' && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                          <span>空间上限：</span>
+                          <input
+                            type="number"
+                            min={64}
+                            max={10240}
+                            step={64}
+                            disabled={!isAdmin}
+                            value={policyDraft.maxArtifactMb}
+                            onChange={e => {
+                              const v = Math.max(64, Math.min(10240, parseInt(e.target.value, 10) || 64));
+                              setPolicyDraft(prev => prev ? { ...prev, maxArtifactMb: v } : prev);
+                            }}
+                            className="w-20 px-2 py-0.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-center font-mono disabled:opacity-60"
+                          />
+                          <span>MB</span>
+                        </label>
+                      )}
+                      {cat.expiredCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRunCacheCleanup([cat.key])}
+                          disabled={cacheCleaning}
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:opacity-40"
+                        >
+                          仅清此类过期 ({formatBytes(cat.expiredBytes)})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                受保护资产（永不自动删除）：{cacheData.protectedAssets.join('、')}。
+              </p>
+            </>
+          ) : (
+            <div className="py-6 text-center text-xs text-slate-400">
+              {cacheLoading ? '正在扫描缓存占用…' : '暂无缓存统计数据'}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

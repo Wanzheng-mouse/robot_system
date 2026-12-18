@@ -10,7 +10,9 @@ import { listenOnBackendPort, resolveBackendPort } from '../config/backendPort.m
 
 import userRoutes from './routes/userRoutes.js';
 import detectionRoutes from './routes/detectionRoutes.js';
-import algorithmRunRoutes, { algorithmRuns, initAlgorithmRuns } from './routes/algorithmRunRoutes.js';
+import algorithmRunRoutes, { algorithmRuns, tracedStep, initAlgorithmRuns } from './routes/algorithmRunRoutes.js';
+import { getCapture } from './services/captureService.js';
+import { artifactStore } from './services/artifactService.js';
 import { productionRoutes } from './routes/productionRoutes.js';
 import { createProductionModel } from './db/productionModel.js';
 import { createDatabase } from './db/database.js';
@@ -110,7 +112,7 @@ async function startServer() {
     console.error(' [DB] seedRegistry 失败:', err.message);
   }
   await modelModel.init();
-  taskModel.init();
+  await taskModel.init();
   trainingModel.init();
   configModel.init();
   visionModel.init();
@@ -158,11 +160,14 @@ async function startServer() {
   app.use('/api', userRoutes);
   app.use('/api/algorithm-runs', requireAuth, algorithmRunRoutes);
   app.use('/api/operator-flows', requireAuth, operatorFlowRoutes);
-  const catalog = createProductionModel(createDatabase(process.env.IPRIS_PRODUCTION_DB || 'production.db'), id => operatorFlows.get(id));
+  const catalog = createProductionModel(createDatabase(process.env.IPRIS_PRODUCTION_DB || 'production.db'), id => operatorFlows.get(id), modelModel.getAllModels);
   await catalog.ready;
+  await catalog.list(); // Backfill unambiguous mappings for existing published parts.
   app.locals.productionCatalog = catalog;
   const { logService } = await import('./services/logService.js');
   app.use('/api/production', requireAuth, productionRoutes({ catalog, algorithmRuns, taskModel, logService,
+    automatic: { tracedStep, getFrame:getCapture, getModel:modelModel.getModelById,
+      getCalibration:visionModel.getActiveCalibration, getArtifact:id=>artifactStore.getArtifact(id) },
     recentCaptures: visionModel.recentPlanningCaptures }));
   app.use('/api', requireAuth, detectionRoutes);
   app.use('/api', requireAuth, systemRoutes);
@@ -198,6 +203,24 @@ async function startServer() {
 
   // B1：常驻机器人服务（命令队列 + 状态广播 + 看门狗）
   await robotService.init(server);
+
+  // 缓存生命周期：启动延迟巡检 + 每日定时清理过期临时缓存（跳过运行中标注批次）
+  const { startCacheCleanupScheduler } = await import('./services/cacheLifecycleService.js');
+  const { getActiveAnnotationBatches } = await import('./routes/trainingRoutes.js');
+  startCacheCleanupScheduler({
+    getActiveBatches: getActiveAnnotationBatches,
+    onComplete: (trigger, result) => {
+      if (result.deletedFiles > 0) {
+        logService.writeSystem(
+          'info',
+          '系统',
+          `自动缓存清理（${trigger}）：删除 ${result.deletedFiles} 个过期文件，释放 ${(result.freedBytes / (1024 * 1024)).toFixed(2)} MB`,
+          result,
+          'system'
+        ).catch(() => {});
+      }
+    }
+  });
   console.log('[Server] 常驻机器人服务已启动');
 
   // C1：后端任务引擎（DB 队列 + worker + 步骤落库 + 事件 WS）
