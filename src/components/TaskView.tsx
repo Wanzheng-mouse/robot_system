@@ -18,9 +18,6 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import ActiveModelsBar from './ActiveModelsBar';
 
 interface TaskViewProps {
-  currentTask?: any;
-  history?: any[];
-  onStartTask?: (task: any) => void;
   userRole: RoleType;
   systemMode: SystemMode;
   username?: string;
@@ -166,6 +163,8 @@ const TaskView: React.FC<TaskViewProps> = ({
 }) => {
   const isAdmin = userRole === 'admin';
   const canCreate = userRole === 'admin' || userRole === 'engineer';
+  const canControlTask = (task:TaskItem) => canCreate || (task.operator===username &&
+    !!parseTaskPayload(task.payload).recipeSnapshot?.recipe?.spec?.allowOperator);
   const canConfirmUnknown = userRole === 'admin' || userRole === 'engineer';
   const isMaintenance = systemMode === 'MAINTENANCE';
   const { target: linked, go } = useProductionLinks();
@@ -317,14 +316,14 @@ const TaskView: React.FC<TaskViewProps> = ({
 
   // 后台自动刷新进行中任务
   useEffect(() => {
-    const hasActive = tasks.some(t => ['queued', 'running', 'pausing', 'paused', 'cancelling'].includes(t.status));
+    const hasActive = !!currentTask || tasks.some(t => ['queued', 'running', 'pausing', 'paused', 'cancelling'].includes(t.status));
     if (!hasActive) return;
     const timer = window.setInterval(() => {
       void fetchTasksRef.current({ status: statusForTab(tab), keyword: keywordInput.trim(), page: queryParams.page }, true);
       void fetchStats();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [tasks, tab, statusForTab, keywordInput, queryParams.page, fetchStats]);
+  }, [tasks, currentTask, tab, statusForTab, keywordInput, queryParams.page, fetchStats]);
 
   const detailRequest = useRef(0);
   const fetchDetail = useCallback(async (id: number) => {
@@ -476,9 +475,9 @@ const TaskView: React.FC<TaskViewProps> = ({
 
   const handleStart = async (id: number) => {
     setFeedback(null);
-    const ok = await startTask(id, username);
-    if (!ok) {
-      setFeedback({ type: 'error', text: '任务启动失败，可能存在未确认运动命令冻结或任务已在队列中' });
+    const error = await startTask(id, username);
+    if (error) {
+      setFeedback({ type: 'error', text: error });
     }
     await refreshAll();
     if (detailOpen && detailTask?.id === id) await fetchDetail(id);
@@ -689,18 +688,13 @@ const TaskView: React.FC<TaskViewProps> = ({
         {/* 左侧：任务编排与下发工作台 */}
         <div className="ds-card min-w-0 overflow-hidden">
           {!canCreate ? (
-            <div className="flex items-center gap-3 p-5">
-              <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center shrink-0">
-                <Lock size={16} className="text-slate-400" />
-              </div>
-              <div>
-                <p className="font-bold text-slate-700 text-sm">任务编排与下发</p>
-                <p className="text-xs text-slate-400 mt-0.5">当前角色为只读观察员，仅管理员或技术工程师可创建和调度任务。</p>
-              </div>
-            </div>
+            <div className="p-4">{isMaintenance ? '维护模式下暂停创建仿真任务' :
+              <TaskRecipePicker delegated onOpenRecipes={()=>go({tab:'recipes'})} onCreated={id=>{
+                setTab('all'); setKeywordInput(''); void refreshAll(); void openDetail(id);
+              }}/>}</div>
           ) : (
             <>
-            {!isMaintenance && <div className="border-b border-[var(--border)] p-4">
+            {isAdmin && !isMaintenance && <div className="border-b border-[var(--border)] p-4">
               <TaskRecipePicker onOpenRecipes={() => go({tab:'recipes'})} onCreated={id => {
                 setTab('all'); setKeywordInput('');
                 void fetchTasksRef.current({status:'',keyword:'',page:1});
@@ -1155,7 +1149,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
+                      {canControlTask(currentTask) && <><button
                         type="button"
                         onClick={() => void handleTaskAction('pause', currentTask.id)}
                         className="px-2.5 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1"
@@ -1168,7 +1162,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                         className="px-2.5 py-1 rounded-lg bg-rose-500/90 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1"
                       >
                         <XCircle size={12} /> 取消
-                      </button>
+                      </button></>}
                       <button
                         type="button"
                         onClick={() => void openDetail(currentTask.id)}
@@ -1490,7 +1484,7 @@ const TaskView: React.FC<TaskViewProps> = ({
 
                         {/* 操作按钮区 */}
                         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                          {isPending && canCreate && (
+                          {isPending && canControlTask(task) && (
                             <button
                               type="button"
                               onClick={() => void handleStart(task.id)}
@@ -1499,7 +1493,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                               <PlayCircle size={12} /> 启动
                             </button>
                           )}
-                          {isRunningLike && canCreate && (
+                          {isRunningLike && canControlTask(task) && (
                             <>
                               <button
                                 type="button"
@@ -1517,7 +1511,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                               </button>
                             </>
                           )}
-                          {(isPaused || isResumable) && canCreate && (
+                          {(isPaused || isResumable) && canControlTask(task) && (
                             <button
                               type="button"
                               onClick={() => void handleTaskAction('resume', task.id)}
@@ -1756,6 +1750,28 @@ const TaskView: React.FC<TaskViewProps> = ({
                   })()}
 
                   <TaskRecipeSnapshot payload={detailTask.payload} />
+                  {(() => {
+                    const config = parseTaskPayload(detailTask.config_snapshot);
+                    const cycles = detailTask.cycles ?? [];
+                    if (!config.schema && !cycles.length) return null;
+                    return <details className="rounded-xl border border-slate-200 p-3 text-xs break-words">
+                      <summary className="cursor-pointer font-bold">配置快照与执行轮次 · 已完成 {cycles.filter((c:any)=>c.status==='completed').length} 轮</summary>
+                      {config.schema && <div className="mt-2 space-y-1">
+                        <p>目标区 {config.target} · 超时 {config.timeoutSec} 秒 · 重试上限 {config.maxRetries}</p>
+                        {config.workpieceId && <p>工件 {config.workpieceId}</p>}
+                        {config.flow && <p>算子流 {config.flow.name} v{config.flow.version}</p>}
+                        {config.models?.detection && <p>创建时检测模型 #{config.models.detection.id} {config.models.detection.name}</p>}
+                        {config.models?.segment && <p>创建时分割模型 #{config.models.segment.id} {config.models.segment.name}</p>}
+                      </div>}
+                      <ol className="max-h-44 overflow-y-auto divide-y mt-2" tabIndex={0} aria-label="执行轮次">
+                        {cycles.map((cycle:any)=><li key={cycle.attempt} className="py-2">
+                          第 {cycle.cycle_no} 轮 · 执行 #{cycle.attempt} · {getStatusInfo(cycle.status).label}
+                          {cycle.plan_run_id && <span className="break-all"> · {cycle.plan_run_id}</span>}
+                          {cycle.error_msg && <p className="text-rose-700">{cycle.error_msg}</p>}
+                        </li>)}
+                      </ol>
+                    </details>;
+                  })()}
                   {detailTask.error_msg && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold break-words">
                       {detailTask.error_msg}
@@ -1854,13 +1870,13 @@ const TaskView: React.FC<TaskViewProps> = ({
                 </div>
 
                 <div className="shrink-0 px-6 py-3.5 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2 bg-slate-50/50">
-                  {detailTask.status === 'pending' && canCreate && (
+                  {detailTask.status === 'pending' && canControlTask(detailTask) && (
                     <button type="button" onClick={() => void handleStart(detailTask.id)} className="ds-btn ds-btn-primary ds-btn-sm">启动</button>
                   )}
-                  {(detailTask.status === 'running' || detailTask.status === 'queued') && canCreate && (
+                  {(detailTask.status === 'running' || detailTask.status === 'queued') && canControlTask(detailTask) && (
                     <button type="button" onClick={() => void handleTaskAction('pause', detailTask.id)} className="ds-btn ds-btn-warning ds-btn-sm">暂停</button>
                   )}
-                  {(detailTask.status === 'paused' || detailTask.status === 'interrupted') && canCreate && (
+                  {(detailTask.status === 'paused' || detailTask.status === 'interrupted') && canControlTask(detailTask) && (
                     <button type="button" onClick={() => void handleTaskAction('resume', detailTask.id)} className="ds-btn ds-btn-success ds-btn-sm">
                       {detailTask.status === 'interrupted' ? '恢复执行' : '继续'}
                     </button>
@@ -1868,7 +1884,7 @@ const TaskView: React.FC<TaskViewProps> = ({
                   {['failed', 'cancelled'].includes(detailTask.status) && canCreate && !hasUnconfirmedCommand(detailTask) && (
                     <button type="button" onClick={() => void handleTaskAction('retry', detailTask.id)} className="ds-btn ds-btn-primary ds-btn-sm">重试</button>
                   )}
-                  {['queued', 'running', 'paused', 'pausing'].includes(detailTask.status) && canCreate && (
+                  {['queued', 'running', 'paused', 'pausing'].includes(detailTask.status) && canControlTask(detailTask) && (
                     <button type="button" onClick={() => void handleTaskAction('cancel', detailTask.id)} className="ds-btn ds-btn-danger ds-btn-sm">取消</button>
                   )}
                   <button type="button" onClick={() => setDetailOpen(false)} className="ds-btn ds-btn-secondary ds-btn-sm">关闭</button>

@@ -1,4 +1,5 @@
 
+import { cycleSchema } from './taskCycles.js';
 import { createDatabase } from './database.js';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -90,7 +91,8 @@ export const init = () => new Promise((resolve, reject) => {
     )
   `);
   db.run('CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id)');
-  db.run('SELECT 1', err => err ? reject(err) : resolve());
+  ensureColumn('tasks','config_snapshot',"config_snapshot TEXT NOT NULL DEFAULT '{}'");
+  db.exec(cycleSchema, err => err ? reject(err) : resolve());
   });
 });
 
@@ -100,8 +102,8 @@ export const init = () => new Promise((resolve, reject) => {
 export const createTask = (data) => {
   return new Promise((resolve, reject) => {
     const sql = `
-      INSERT INTO tasks (name, type, target, priority, status, progress, operator, description, payload, max_retries, timeout_sec, plan_ref_json, plan_run_id, object_ref)
-      VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tasks (name, type, target, priority, status, progress, operator, description, payload, max_retries, timeout_sec, plan_ref_json, plan_run_id, object_ref, config_snapshot)
+      VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     db.run(sql, [
       data.name || '未命名任务',
@@ -115,7 +117,10 @@ export const createTask = (data) => {
       Number.isFinite(Number(data.timeout_sec)) ? Number(data.timeout_sec) : 180,
       data.plan_ref_json || '',
       data.plan_run_id || '',
-      data.object_ref || ''
+      data.object_ref || '',
+      JSON.stringify({ schema:1, createdAt:Date.now(), payload:data.payload || {},
+        timeoutSec:Number(data.timeout_sec ?? 180), maxRetries:Number(data.max_retries ?? 0),
+        target:data.target || 'Zone-A', ...data.configuration })
     ], function (err) {
       if (err) reject(err);
       else resolve({ id: this.lastID });
@@ -170,6 +175,19 @@ export const getTasks = ({ page = 1, pageSize = 20, status = '', keyword = '' })
 /**
  * 获取单个任务详情（包含步骤）
  */
+export const runningTask = () => new Promise((resolve,reject)=>db.get(
+  "SELECT id,name,type,status,target,current_step,progress,operator,payload FROM tasks WHERE status='running' ORDER BY id LIMIT 1",
+  (err,row)=>err?reject(err):resolve(row ?? null)));
+
+export const retriesInCycle = id => new Promise((resolve,reject)=>db.get(
+  `SELECT COUNT(*) AS count FROM task_cycles WHERE task_id=? AND status='failed'
+    AND cycle_no=(SELECT MAX(cycle_no) FROM task_cycles WHERE task_id=?)`,[id,id],
+  (err,row)=>err?reject(err):resolve(row.count)));
+
+export const cyclesFor = id => new Promise((resolve,reject)=>db.all(
+  'SELECT * FROM task_cycles WHERE task_id=? ORDER BY attempt DESC', [id],
+  (err,rows)=>err?reject(err):resolve(rows)));
+
 export const getTaskById = (id) => {
   return new Promise((resolve, reject) => {
     db.get('SELECT * FROM tasks WHERE id = ?', [id], (err, row) => {
@@ -355,7 +373,9 @@ export const claimNextTask = (workerId) => {
           if (!row) { db.run('COMMIT'); return resolve(null); }
           db.run(
             `UPDATE tasks SET status='running', worker_id=?,
-              attempts = attempts + CASE WHEN resume_pending = 1 THEN 0 ELSE 1 END,
+              attempts = attempts + CASE WHEN resume_pending = 1 AND attempts>0
+                AND NOT EXISTS (SELECT 1 FROM task_cycles WHERE task_id=tasks.id AND attempt=tasks.attempts
+                  AND status IN ('completed','failed','cancelled')) THEN 0 ELSE 1 END,
               resume_pending = 0,
               heartbeat_at=datetime('now'), started_at=COALESCE(started_at, datetime('now'))
              WHERE id=?`,
@@ -561,7 +581,7 @@ export const resetTaskForRetry = (id) => {
       `UPDATE tasks SET status='queued', progress=0, error_msg='', error_code='',
         current_step=0, paused=0, cancel_requested=0, resume_pending=0, worker_id='',
         started_at=NULL, completed_at=NULL,
-        attempts=COALESCE((SELECT MAX(attempt) FROM task_steps WHERE task_id = tasks.id), 0)
+        attempts=MAX(attempts,COALESCE((SELECT MAX(attempt) FROM task_steps WHERE task_id = tasks.id), 0))
        WHERE id=?`,
       [id],
       function (err) {

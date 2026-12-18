@@ -218,6 +218,7 @@ router.post('/:id/continue', handle(async (req, res) => {
   const id = idOf(req);
   const detail = await algorithmRuns.detail(id);
   if (!detail) throw new RunError(404, '执行记录不存在');
+  if (detail.parameters?.production?.automatic) throw new RunError(409,'自动验证不能手动续跑');
   if (detail.owner !== owner(req)) throw new RunError(403, '无权继续执行该记录');
   if (!['running', 'awaiting_selection'].includes(detail.status)) throw new RunError(409, '该执行已结束，无法续跑');
   const mode = detail.execution_mode ?? 'validation';
@@ -238,7 +239,7 @@ export const tracedStep = (stage, handler, manual = false) => handle(async (req,
   if (run_id !== undefined) {
     if (!req.user || !['admin', 'operator', 'engineer'].includes(req.user.role)) throw new RunError(403, '无权执行此操作');
     if (!isId(run_id) || !isId(step_request_id)) throw new RunError(400, '执行或步骤编号无效');
-    step = await algorithmRuns.beginStep(run_id, owner(req), stage, step_request_id, manual);
+    step = await algorithmRuns.beginStep(run_id, owner(req), stage, step_request_id, manual, req.internalPlan===true);
     // Neither the frame nor intermediate results can be substituted by a different run.
     const mode = STAGE_LABELS[stage];
     const params = step.parameters.steps?.[mode] ?? {};
@@ -267,7 +268,7 @@ export const tracedStep = (stage, handler, manual = false) => handle(async (req,
       const failed = status >= 400 || body.success === false;
       const code = failed ? body.errorCode ?? body.code ?? null : null;
       await algorithmRuns.finishStep(run_id, step.stepId, {
-      ok: !failed,
+      ok: !failed, autoPatch: req.autoPatch,
       status: failed && stage === 'grasp_plan' && GRASP_INPUT_ERRORS.includes(code) ? 'blocked' : undefined,
       error: failed ? String(body.message ?? '步骤执行失败').slice(0, 800) : null,
       errorCode: code,

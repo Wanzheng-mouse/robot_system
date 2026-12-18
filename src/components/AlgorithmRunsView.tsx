@@ -175,14 +175,17 @@ export default function AlgorithmRunsView({ recordKey, onSelect }: { recordKey: 
 function RunDetails({ visible }: { visible: RunDetail }) {
   const { go } = useProductionLinks();
   const production = visible.parameters.production;
+  const auto = (production as {automatic?:{observation:{captureId:string},method:string,mask?:{area:number},selected?:{confidence:number}}})?.automatic;
   return <>
     {production && <section className="production-section space-y-2 text-sm">
       <p className="font-bold">{production.recipeName} · {production.recipeCode} v{production.recipeVersion}</p>
-      <p>{production.partName} · {production.partCode} · {production.label} · {production.source} → {production.destination}</p>
+      {auto && <p className="break-all">自动验证 · {auto.observation.captureId} · {auto.method}
+        {auto.mask && ' · '+auto.mask.area+' px'}{auto.selected && ' · 置信度 '+(auto.selected.confidence*100).toFixed(1)+'%'}</p>}
+      {production.partId ? <p>{production.partName} · {production.partCode} · {production.label} · {production.source} → {production.destination}</p> : <p>尚未匹配工件</p>}
       <div className="flex flex-wrap gap-2">
         <button className={button} onClick={() => go({tab:'recipes',id:production.recipeId, partId:production.partId,
           runId: visible.status === 'succeeded' && visible.plan.includes('path_plan') ? visible.id : undefined})}>查看来源配方</button>
-        <button className={button} onClick={() => go({tab:'workpieces', id:production.partId})}>查看工件档案</button>
+        <button disabled={!production.partId} className={button} onClick={() => go({tab:'workpieces', id:production.partId})}>查看工件档案</button>
       </div>
     </section>}
     <div className="flex flex-wrap items-center gap-2"><h4 className="font-bold">{runName(visible)}</h4><Status status={visible.status} /></div>

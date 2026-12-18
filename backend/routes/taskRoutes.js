@@ -40,7 +40,7 @@ router.get('/tasks', async (req, res) => {
       status,
       keyword
     });
-    res.json({ success: true, ...result });
+    res.json({ success: true, ...result, running: await taskModel.runningTask() });
   } catch (error) {
     console.error('获取任务列表失败:', error);
     res.status(500).json({ success: false, error: '获取任务列表失败' });
@@ -107,7 +107,7 @@ router.get('/tasks/:id', async (req, res) => {
     if (!task) {
       return res.status(404).json({ success: false, error: '任务不存在' });
     }
-    res.json({ success: true, data: task });
+    res.json({ success: true, data: { ...task, cycles:await taskModel.cyclesFor(task.id) } });
   } catch (error) {
     console.error('获取任务详情失败:', error);
     res.status(500).json({ success: false, error: '获取任务详情失败' });
@@ -126,6 +126,8 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
     }
 
     const taskPayload = payload || {};
+    if (typeof taskPayload !== 'object' || Array.isArray(taskPayload) || 'completedCycles' in taskPayload || taskPayload.config_snapshot || taskPayload.configuration)
+      return res.status(400).json({ success:false,error:'任务计数与快照由服务端生成' });
     if (taskPayload.recipeSnapshot !== undefined) {
       return res.status(400).json({ success: false, error: '配方快照只能由已发布配方生成' });
     }
@@ -140,6 +142,7 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
 
     let planRefColumns = {};
     let storedPayload = taskPayload;
+    let configFlow;
     if (taskPayload.planRef) {
       if (taskPayload.executionMode !== 'sim') {
         return res.status(400).json({
@@ -185,6 +188,7 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
           error: `算子流「${flow.name}」尚未通过编译校验并发布，请先在算子流编排页发布后再下发任务`
         });
       }
+      configFlow=flow;
       const stages = Array.isArray(flow.recipe.steps) ? flow.recipe.steps.map(s => s.stage) : [];
       const flowModel = flow.recipe.runOptions?.model || 'yolo26';
       storedPayload = {
@@ -210,7 +214,8 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
       target: target || 'Zone-A',
       priority: priority || 'normal',
       description: description || '',
-      operator: operator || req.body.operator || '未知',
+      operator: req.user.username,
+      configuration:await req.app.locals.productionCatalog?.configuration(configFlow),
       payload: storedPayload,
       max_retries,
       timeout_sec,
@@ -239,7 +244,23 @@ router.post('/tasks', requireRole('admin', 'engineer'), async (req, res) => {
 /**
  * PUT /api/tasks/:id/start — 启动任务
  */
-router.put('/tasks/:id/start', async (req, res) => {
+// Operators can control only their own explicitly delegated simulation tasks.
+async function allowControl(req,res,next) {
+  if (req.user.role==='admin' || req.user.role==='engineer') return next();
+  try {
+    const task=await taskModel.getTaskById(req.params.id);
+    const payload=JSON.parse(task?.payload || '{}');
+    const approved=payload.recipeSnapshot?.recipe;
+    if (req.user.role==='operator' && task?.operator===req.user.username &&
+        task.plan_ref_json && payload.executionMode==='sim' && approved?.spec?.allowOperator) {
+      if (req.path.endsWith('/cancel') || req.path.endsWith('/pause')) return next();
+      const entries=await req.app.locals.productionCatalog.list();
+      if (entries.some(r=>r.id===approved.id && r.status==='published' && r.spec.allowOperator)) return next();
+    }
+    return res.status(403).json({success:false,error:'仅可操作本人创建且已授权的配方仿真任务'});
+  } catch (error) { next(error); }
+}
+router.put('/tasks/:id/start', allowControl, async (req, res) => {
   try {
     const task = await taskModel.getTaskById(req.params.id);
     if (!task) {
@@ -248,8 +269,8 @@ router.put('/tasks/:id/start', async (req, res) => {
     if (await queueBlocked(task)) {
       return res.status(409).json({ success: false, error: '设备实际状态未确认，禁止入队；请先确认未确认命令' });
     }
-    if (task.status === 'running' || task.status === 'queued') {
-      return res.status(400).json({ success: false, error: '任务已在运行或排队中' });
+    if (task.status !== 'pending') {
+      return res.status(400).json({ success: false, error: '仅待执行任务可启动，请按任务状态选择继续或重试' });
     }
 
     await taskModel.updateTaskFields(task.id, {
@@ -269,7 +290,7 @@ router.put('/tasks/:id/start', async (req, res) => {
       sub_type: 'manage',
       level: 'info',
       message: `任务入队: ${task.name} (ID: ${req.params.id})`,
-      operator: req.body.operator || req.user?.username || '未知'
+      operator: req.user.username
     });
 
     res.json({ success: true, status: 'queued' });
@@ -280,7 +301,7 @@ router.put('/tasks/:id/start', async (req, res) => {
 });
 
 /** POST /api/tasks/:id/pause — 暂停（步骤边界生效） */
-router.post('/tasks/:id/pause', async (req, res) => {
+router.post('/tasks/:id/pause', allowControl, async (req, res) => {
   try {
     const task = await taskModel.getTaskById(req.params.id);
     if (!task) return res.status(404).json({ success: false, error: '任务不存在' });
@@ -300,7 +321,7 @@ router.post('/tasks/:id/pause', async (req, res) => {
 });
 
 /** POST /api/tasks/:id/resume — 从暂停/中断处继续 */
-router.post('/tasks/:id/resume', async (req, res) => {
+router.post('/tasks/:id/resume', allowControl, async (req, res) => {
   try {
     const task = await taskModel.getTaskById(req.params.id);
     if (!task) return res.status(404).json({ success: false, error: '任务不存在' });
@@ -325,7 +346,7 @@ router.post('/tasks/:id/resume', async (req, res) => {
 });
 
 /** POST /api/tasks/:id/cancel — 取消（运行中会中止当前机器人命令） */
-router.post('/tasks/:id/cancel', async (req, res) => {
+router.post('/tasks/:id/cancel', allowControl, async (req, res) => {
   try {
     const task = await taskModel.getTaskById(req.params.id);
     if (!task) return res.status(404).json({ success: false, error: '任务不存在' });
@@ -353,7 +374,7 @@ router.post('/tasks/:id/cancel', async (req, res) => {
 });
 
 /** POST /api/tasks/:id/retry — 失败/中断/取消后重新入队 */
-router.post('/tasks/:id/retry', async (req, res) => {
+router.post('/tasks/:id/retry', requireRole('admin','engineer'), async (req, res) => {
   try {
     const task = await taskModel.getTaskById(req.params.id);
     if (!task) return res.status(404).json({ success: false, error: '任务不存在' });
@@ -418,80 +439,9 @@ router.get('/tasks/:id/events', async (req, res) => {
 /**
  * PUT /api/tasks/:id/progress — 更新任务进度
  */
-router.put('/tasks/:id/progress', async (req, res) => {
-  try {
-    const { progress, status } = req.body;
-    await taskModel.updateTaskStatus(req.params.id, { progress, status });
-    res.json({ success: true });
-  } catch (error) {
-    console.error('更新任务进度失败:', error);
-    res.status(500).json({ success: false, error: '更新任务进度失败' });
-  }
-});
+router.put(['/tasks/:id/progress','/tasks/:id/complete','/tasks/:id/fail'], (_req,res) =>
+  res.status(409).json({success:false,error:'进度与执行结果由任务引擎写入'}));
 
-/**
- * PUT /api/tasks/:id/complete — 完成任务
- */
-router.put('/tasks/:id/complete', async (req, res) => {
-  try {
-    const task = await taskModel.getTaskById(req.params.id);
-    if (!task) {
-      return res.status(404).json({ success: false, error: '任务不存在' });
-    }
-
-    await taskModel.updateTaskStatus(req.params.id, {
-      status: 'completed',
-      progress: 100
-    });
-
-    await logService.writeTyped({
-      event_type: 'task',
-      sub_type: 'manage',
-      level: 'success',
-      message: `完成任务: ${task.name} (ID: ${req.params.id})`,
-      operator: req.body.operator || '未知'
-    });
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('完成任务失败:', error);
-    res.status(500).json({ success: false, error: '完成任务失败' });
-  }
-});
-
-/**
- * PUT /api/tasks/:id/fail — 标记任务失败
- */
-router.put('/tasks/:id/fail', async (req, res) => {
-  try {
-    const task = await taskModel.getTaskById(req.params.id);
-    if (!task) {
-      return res.status(404).json({ success: false, error: '任务不存在' });
-    }
-
-    await taskModel.updateTaskStatus(req.params.id, {
-      status: 'failed',
-      error_msg: req.body.error_msg || '未知错误'
-    });
-
-    await logService.writeTyped({
-      event_type: 'task',
-      sub_type: 'manage',
-      level: 'error',
-      message: `任务失败: ${task.name} (ID: ${req.params.id}) — ${req.body.error_msg || '未知错误'}`,
-      operator: req.body.operator || '未知'
-    });
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('标记任务失败失败:', error);
-    res.status(500).json({ success: false, error: '操作失败' });
-  }
-});
-
-/**
- * DELETE /api/tasks/batch — 批量清理终态历史任务（仅限 admin，自动保护未确认命令任务）
- */
 router.delete('/tasks/batch', requireRole('admin'), async (req, res) => {
   try {
     const statuses = Array.isArray(req.body?.statuses) ? req.body.statuses : ['failed', 'cancelled'];

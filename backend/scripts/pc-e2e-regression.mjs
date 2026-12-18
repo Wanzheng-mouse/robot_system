@@ -846,6 +846,10 @@ try {
   await alignSimStart(linkedPath.trajectory);
   await startTask(recipeTask.id);
   const completedRecipe = await pollTask(recipeTask.id);
+  const savedRecipe = (await api('/api/tasks/' + recipeTask.id)).data.data;
+  check(savedRecipe.cycles?.length===1 && savedRecipe.cycles[0].status==='completed'
+    && savedRecipe.cycles[0].plan_run_id===linkedRun.id
+    && parseField(savedRecipe.config_snapshot).workpieceId===piece.code, '单件任务快照与轮次关联',savedRecipe.cycles);
   check(completedRecipe.status === 'completed' && stepOf(completedRecipe, 'place_verify')?.status === 'completed',
     '配方仿真抓放与放置验证完成', completedRecipe);
 

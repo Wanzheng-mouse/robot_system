@@ -36,8 +36,11 @@ export function decodeEvidence(raw) {
 const SUMMARY = 'id, mode, status, operator, source, model, camera, started_at, ended_at, reason, rule_version, plan_json, blocked_stage, image_input_json, execution_mode, flow_id, flow_version';
 const stageCandidates = (results, parameters) => {
   const min = Math.min(1, Math.max(0, Number(parameters.steps?.['目标选择']?.min_confidence) || 0));
+  const routing = parameters.production?.automatic?.rules;
   const label = parameters.production?.label?.trim().toLowerCase();
   return (Array.isArray(results) ? results : []).filter(item => Number(item?.confidence ?? 1) >= min
+    && (!routing || (Number.isFinite(item?.confidence) && item.confidence<=1 &&
+      routing.some(r=>r.classId===item.class && r.label===item.label)))
     && (!label || String(item?.label ?? '').trim().toLowerCase() === label));
 };
 export { stageCandidates };
@@ -162,6 +165,7 @@ export function createAlgorithmRunModel(db, now = Date.now) {
       } else {
         if (!Object.hasOwn(RUN_PLANS, data.mode)) throw new RunError(400, '执行模式无效');
         plan = RUN_PLANS[data.mode];
+        if (data.production?.automatic && plan.includes('grasp_plan')) plan=['detect','select','segment',...plan];
       }
       // Only a server-resolved rule may label a run, including on legacy and flow entry points.
       const parameters = { ...data.parameters, production: data.production };
@@ -175,8 +179,10 @@ export function createAlgorithmRunModel(db, now = Date.now) {
       if (result.rule_version !== TRACE_RULE_VERSION) throw new RunError(409, '这次请求属于旧版执行，请重新发起');
       return result;
     }),
-    beginStep: (id, owner, stage, requestId, manual) => transaction(async () => {
+    beginStep: (id, owner, stage, requestId, manual, internal = false) => transaction(async () => {
       const row = await owned(id, owner);
+      if (JSON.parse(row.parameters).production?.automatic && !internal)
+        throw new RunError(409,'自动验证不接受外部步骤');
       const stages = JSON.parse(row.plan_json);
       const index = stages.indexOf(stage);
       if (index < 0) throw new RunError(409, '该步骤不属于本次执行');
@@ -255,6 +261,12 @@ export function createAlgorithmRunModel(db, now = Date.now) {
       if (evidence) await run('INSERT INTO algorithm_run_evidence (step_id, mime, bytes) VALUES (?, ?, ?)', [stepId, evidence.mime, evidence.bytes]);
       const row = await get('SELECT status, stop_as, reason, plan_json, parameters, orchestrated FROM algorithm_runs WHERE id = ?', [id]);
       const plan = JSON.parse(row.plan_json);
+      if (outcome.ok && outcome.autoPatch && row.status==='running') {
+        const parameters=JSON.parse(row.parameters);
+        if (!parameters.production?.automatic) throw new RunError(409,'运行未绑定自动验证');
+        await run('UPDATE algorithm_runs SET parameters=? WHERE id=?',
+          [JSON.stringify({...parameters,...outcome.autoPatch}),id]);
+      }
       if (outcome.ok && step.stage === 'detect') {
         await run('UPDATE algorithm_runs SET capture_id = ? WHERE id = ?', [outcome.captureId ?? null, id]);
       }
@@ -271,7 +283,7 @@ export function createAlgorithmRunModel(db, now = Date.now) {
         if (step.stage === 'detect' && plan.includes('select') && Array.isArray(outcome.output)
           && !stageCandidates(outcome.output, JSON.parse(row.parameters)).length) {
           const label = JSON.parse(row.parameters).production?.label;
-          const reason = label ? '没有满足置信度要求且标签为「' + label + '」的工件，已停止选择'
+          const reason = JSON.parse(row.parameters).production?.automatic ? (outcome.output.length ? '没有符合配方类别及置信度的目标' : '没有检测到目标，请核对模型与观测') : label ? '没有满足置信度要求且标签为「' + label + '」的工件，已停止选择'
             : outcome.output.length ? '检测已完成，但没有满足置信度要求的候选，未执行目标选择' : '检测已完成，但目标数量为 0，未执行目标选择';
           await finalize(id, 'failed', reason, 'select');
         } else if (step.stage === 'select' && plan.includes('segment') && outcome.output !== undefined
@@ -287,7 +299,7 @@ export function createAlgorithmRunModel(db, now = Date.now) {
       if (!OPEN.includes(row.status) || row.status === 'cancelling') return { id, status: row.status };
       const active = await get("SELECT id FROM algorithm_run_steps WHERE run_id = ? AND status = 'running'", [id]);
       if (status === 'awaiting_selection') {
-        if (active || !plan.includes('select') || (await latest(id, 'detect'))?.status !== 'succeeded'
+        if (JSON.parse(row.parameters).production?.automatic || active || !plan.includes('select') || (await latest(id, 'detect'))?.status !== 'succeeded'
           || (await latest(id, 'select'))?.status === 'succeeded') throw new RunError(409, '当前执行不能等待选点');
         await run('UPDATE algorithm_runs SET status = ?, updated_at = ? WHERE id = ?', [status, now(), id]);
       } else if (['cancelled', 'failed', 'interrupted'].includes(status)) {

@@ -119,7 +119,7 @@ export class TaskEngine {
           await this.emitEvent(task.id, 'status', { status: 'interrupted', reason: 'ROBOT_UNCONFIRMED' });
           return;
         }
-        const payload = parseJson(task.payload, {});
+        const payload = parseJson(task.config_snapshot, {}).payload ?? parseJson(task.payload, {});
         let mode;
         try {
           mode = this.resolveTaskMode(payload);
@@ -157,7 +157,9 @@ export class TaskEngine {
   }
 
   async runTask(task, mode) {
-    const payload = parseJson(task.payload, {});
+    const live = parseJson(task.payload, {});
+    const frozen = parseJson(task.config_snapshot, {});
+    const payload = frozen.schema === 1 ? {...frozen.payload, completedCycles:live.completedCycles ?? 0} : live;
     const attempt = Number(task.attempts) || 1;
 
     await taskModel.updateTaskFields(task.id, {
@@ -375,23 +377,22 @@ export class TaskEngine {
         }
       }
 
+      let completedPayload;
       // 循环执行支持（非 planRef 静态快照）：完成本轮抓放后检查是否继续下一轮
       if (payload.runMode === 'loop' && !planRefSnapshot) {
         const completedCycles = (Number(payload.completedCycles) || 0) + 1;
         const targetCycles = Math.max(0, Number(payload.loopCount) || 0);
         const nextPayload = { ...payload, completedCycles };
-        const latestState = await taskModel.getTaskById(task.id).catch(() => null);
-        const shouldContinue = (targetCycles === 0 || completedCycles < targetCycles)
-          && Number(latestState?.cancel_requested) !== 1
-          && Number(latestState?.paused) !== 1
-          && !(await taskModel.hasUnconfirmedCommands().catch(() => true));
-
-        if (shouldContinue) {
+        if (targetCycles === 0 || completedCycles < targetCycles) {
+          const latestState = await taskModel.getTaskById(task.id);
+          const blocked = await taskModel.hasUnconfirmedCommands().catch(() => true);
+          const nextStatus = latestState.cancel_requested ? 'cancelled' :
+            (latestState.paused || blocked) ? 'paused' : 'queued';
           const cycleProgress = targetCycles > 0
             ? Math.min(99, Math.round((completedCycles / targetCycles) * 100))
             : 0;
           await taskModel.updateTaskFields(task.id, {
-            status: 'queued',
+            status: nextStatus,
             progress: cycleProgress,
             current_step: 0,
             resume_pending: 0,
@@ -402,7 +403,7 @@ export class TaskEngine {
             error_code: ''
           });
           await this.emitEvent(task.id, 'status', {
-            status: 'queued',
+            status: nextStatus,
             reason: 'next_cycle',
             completedCycles,
             loopCount: targetCycles
@@ -410,13 +411,12 @@ export class TaskEngine {
           await this.broadcastTask(task.id);
           return;
         }
-        await taskModel.updateTaskFields(task.id, {
-          payload: JSON.stringify(nextPayload)
-        });
+        completedPayload = JSON.stringify(nextPayload);
       }
 
       await taskModel.updateTaskFields(task.id, {
         status: 'completed',
+        ...(completedPayload ? {payload:completedPayload} : {}),
         progress: 100,
         completed_at: now(),
         heartbeat_at: now(),
@@ -482,7 +482,7 @@ export class TaskEngine {
 
     const attempts = Number(state?.attempts || task.attempts || 1);
     const maxRetries = Number(state?.max_retries || 0);
-    if (attempts <= maxRetries) {
+    if (maxRetries > 0 && (await taskModel.retriesInCycle(task.id)) < maxRetries) {
       await taskModel.updateTaskFields(task.id, {
         status: 'queued',
         progress: 0,

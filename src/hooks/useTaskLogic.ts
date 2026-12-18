@@ -105,10 +105,7 @@ interface UseTaskLogicReturn {
     timeout_sec?: number;
     autoStart?: boolean;
   }) => Promise<{ success: boolean; id?: number; error?: string }>;
-  startTask: (id: number, operator?: string) => Promise<boolean>;
-  completeTask: (id: number, operator?: string) => Promise<boolean>;
-  failTask: (id: number, errorMsg: string, operator?: string) => Promise<boolean>;
-  updateProgress: (id: number, progress: number) => Promise<boolean>;
+  startTask: (id: number, operator?: string) => Promise<string | null>;
   deleteTask: (id: number, operator?: string) => Promise<boolean>;
   batchDeleteTasks: (statuses: string[]) => Promise<{ success: boolean; deletedCount: number; message?: string; error?: string }>;
   fetchPlanCandidates: () => Promise<PlanCandidate[]>;
@@ -203,7 +200,7 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
         }
 
         // 如果有正在运行的任务，设为 currentTask
-        const running = (data.rows || []).find((t: any) => t.status === 'running');
+        const running = data.running;
         setCurrentTask(running ? { ...running, created_at: formatDate(parseDate(running.created_at)) } : null);
       }
     } catch (err) {
@@ -253,11 +250,16 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
       const data = await res.json();
       if (res.ok && data.success) {
         if (autoStart && data.id) {
-          await fetch(`/api/tasks/${data.id}/start`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ operator: username || body.operator || '未知' })
-          }).catch(() => {});
+          let reason = '';
+          try {
+            const start = await fetch(`/api/tasks/${data.id}/start`, {method:'PUT',headers:{'Content-Type':'application/json'},body:'{}'});
+            const state = await start.json();
+            if (!start.ok || !state.success) reason = state.error || state.message || '未能入队';
+          } catch { reason = '入队状态未知，请刷新核对'; }
+          if (reason) {
+            await Promise.all([fetchTasks({page:1}),fetchStats()]);
+            return {success:false,id:data.id,error:`任务 #${data.id} 已创建，${reason}`};
+          }
         }
         await fetchTasks({ page: 1 });
         await fetchStats();
@@ -273,7 +275,7 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
   }, [fetchTasks, fetchStats, username]);
 
   // 启动任务
-  const startTask = useCallback(async (id: number, operator?: string): Promise<boolean> => {
+  const startTask = useCallback(async (id: number, operator?: string): Promise<string | null> => {
     try {
       const res = await fetch(`/api/tasks/${id}/start`, {
         method: 'PUT',
@@ -284,74 +286,14 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
       if (data.success) {
         await fetchTasks();
         await fetchStats();
-        return true;
+        return null;
       }
-      console.error('[useTaskLogic] 启动任务失败:', data.error);
-      return false;
-    } catch (err) {
-      console.error('[useTaskLogic] 启动任务异常:', err);
-      return false;
+      return data.error || data.message || '任务未能入队';
+    } catch {
+      return '入队状态未知，请刷新核对';
     }
   }, [fetchTasks, fetchStats, username]);
 
-  // 完成任务
-  const completeTask = useCallback(async (id: number, operator?: string): Promise<boolean> => {
-    try {
-      const res = await fetch(`/api/tasks/${id}/complete`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operator: operator || username || '未知' })
-      });
-      const data = await res.json();
-      if (data.success) {
-        await fetchTasks();
-        await fetchStats();
-        return true;
-      }
-      console.error('[useTaskLogic] 完成任务失败:', data.error);
-      return false;
-    } catch (err) {
-      console.error('[useTaskLogic] 完成任务异常:', err);
-      return false;
-    }
-  }, [fetchTasks, fetchStats, username]);
-
-  // 标记失败
-  const failTask = useCallback(async (id: number, errorMsg: string, operator?: string): Promise<boolean> => {
-    try {
-      const res = await fetch(`/api/tasks/${id}/fail`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ error_msg: errorMsg, operator: operator || username || '未知' })
-      });
-      const data = await res.json();
-      if (data.success) {
-        await fetchTasks();
-        await fetchStats();
-        return true;
-      }
-      return false;
-    } catch (err) {
-      console.error('[useTaskLogic] 标记任务失败:', err);
-      return false;
-    }
-  }, [fetchTasks, fetchStats, username]);
-
-  // 更新进度
-  const updateProgress = useCallback(async (id: number, progress: number): Promise<boolean> => {
-    try {
-      const res = await fetch(`/api/tasks/${id}/progress`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ progress, status: 'running' })
-      });
-      const data = await res.json();
-      return data.success;
-    } catch (err) {
-      console.error('[useTaskLogic] 更新进度异常:', err);
-      return false;
-    }
-  }, []);
 
   // 删除任务
   const deleteTask = useCallback(async (id: number, operator?: string): Promise<boolean> => {
@@ -443,9 +385,6 @@ export default function useTaskLogic(username?: string): UseTaskLogicReturn {
     fetchStats,
     createTask,
     startTask,
-    completeTask,
-    failTask,
-    updateProgress,
     deleteTask,
     batchDeleteTasks,
     fetchPlanCandidates,

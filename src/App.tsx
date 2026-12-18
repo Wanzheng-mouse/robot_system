@@ -20,7 +20,7 @@ import {
   AlertTriangle,
   Server
 } from 'lucide-react';
-import { TabKey, Task, User, SystemMode, ConfigSubKey, MonitorSubKey } from './types';
+import { TabKey, User, SystemMode, ConfigSubKey, MonitorSubKey } from './types';
 import Sidebar from './components/Sidebar';
 import MonitorView from './components/MonitorView';
 import OperatorFlowView from './components/OperatorFlow/OperatorFlowView';
@@ -194,9 +194,6 @@ const AppContent: React.FC<AppContentProps> = ({
   const toast = useToast();
   const mc = useMessageCenterController();
   const [systemMode, setSystemMode] = useState<SystemMode>('PRODUCTION');
-  const [currentTask, setCurrentTask] = useState<Task | null>(null);
-  const [taskHistory, setTaskHistory] = useState<Task[]>([]);
-  const [taskExecutionMode, setTaskExecutionMode] = useState<'idle' | 'executing' | 'paused'>('idle');
   const [systemStatus, setSystemStatus] = useState({
     health: 'healthy',
     connectivity: 100,
@@ -374,52 +371,6 @@ const AppContent: React.FC<AppContentProps> = ({
     return () => clearInterval(interval);
   }, [user]);
 
-  const handleCreateTask = (newTask: Task) => {
-    setCurrentTask(newTask);
-    setTaskHistory(prev => [newTask, ...prev]);
-  };
-
-  const handleStartTask = (task: Task) => {
-    // 启动任务执行：切换到 MonitorView 开始执行流程
-    setCurrentTask(task);
-    setTaskExecutionMode('executing');
-    setActiveTab('monitor');
-  };
-
-  const handleCompleteTask = (success: boolean = true, errorMsg?: string) => {
-    if (currentTask) {
-      const updatedTask: Task = {
-        ...currentTask,
-        status: success ? 'completed' : 'failed',
-        error_msg: errorMsg || ''
-      };
-      setCurrentTask(null);
-      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
-      setTaskExecutionMode('idle');
-    }
-  };
-
-  const handlePauseTask = () => {
-    setTaskExecutionMode('paused');
-  };
-
-  const handleResumeTask = () => {
-    setTaskExecutionMode('executing');
-  };
-
-  const handleCancelTask = () => {
-    if (currentTask) {
-      const updatedTask: Task = {
-        ...currentTask,
-        status: 'failed',
-        error_msg: '用户取消'
-      };
-      setCurrentTask(null);
-      setTaskHistory(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
-      setTaskExecutionMode('idle');
-    }
-  };
-
   const handleGlobalEstop = async () => {
     if (!window.confirm('确定执行紧急停止吗？所有运动将立即中止。')) return;
     try {
@@ -454,18 +405,11 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'monitor':
         return (
           <MonitorView
-            currentTask={currentTask}
-            history={taskHistory}
             systemStatus={systemStatus}
             userRole={user.role}
             username={user.username}
             systemMode={systemMode}
             onModeChange={setSystemMode}
-            taskExecutionMode={taskExecutionMode}
-            onTaskComplete={handleCompleteTask}
-            onTaskPause={handlePauseTask}
-            onTaskResume={handleResumeTask}
-            onTaskCancel={handleCancelTask}
             activeMonitorSub={activeMonitorSub}
             onMonitorSubChange={setActiveMonitorSub}
             contentAreaRef={contentAreaRef}
@@ -501,12 +445,9 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'task':
         return (
           <TaskView
-            currentTask={currentTask}
-            history={taskHistory}
             userRole={user.role}
             systemMode={systemMode}
             username={user.username}
-            onStartTask={handleStartTask}
             onOpenModelManagement={() => { setActiveConfigSub('model'); setActiveTab('config'); }}
             onOpenTrace={openTrace}
             onOpenFlow={user.role !== 'operator' ? openFlowEditor : undefined}
@@ -534,7 +475,7 @@ const AppContent: React.FC<AppContentProps> = ({
   const allowedTabs = {
     admin: ['monitor', 'trace', 'teach', 'config', 'task', 'log', 'maintenance', 'flow', 'workpieces', 'recipes'],
     operator: ['monitor', 'trace', 'task', 'workpieces', 'recipes'],
-    engineer: ['monitor', 'trace', 'teach', 'config', 'log', 'maintenance', 'flow', 'workpieces', 'recipes']
+    engineer: ['monitor', 'trace', 'task', 'teach', 'config', 'log', 'maintenance', 'flow', 'workpieces', 'recipes']
   };
 
   const currentAllowedTabs = allowedTabs[user.role] || [];
