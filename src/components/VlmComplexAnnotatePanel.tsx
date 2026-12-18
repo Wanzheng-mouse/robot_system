@@ -1,4 +1,5 @@
-import { TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
+import VlmRoundPreview, { type RoundImage } from './VlmRoundPreview';
+import { useBatchTargets, TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -69,6 +70,8 @@ interface VlmReport {
 }
 
 interface VlmProgress {
+  completed_rounds?: RoundImage[][];
+  preview_run?: string;
   status: 'running' | 'completed' | 'failed' | 'stopped';
   phase: string;
   current: number;
@@ -143,10 +146,12 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
   const [connBanner, setConnBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // 标注参数状态
-  const [choices,setChoices] = useState<Choice[]>([]);
-  useEffect(()=>setChoices([]),[selectedBatch?.folder]);
+  const [choices,setChoices] = useBatchTargets(selectedBatch);
   const classNamesInput = labels(choices);
-  const refCount = choices.reduce((n,c)=>n+c.images.length,0);
+  const [mosaic,setMosaic] = useState(false);
+  useEffect(()=>setMosaic(false),[selectedBatch?.folder]);
+  const selectedRefs = choices.reduce((n,c)=>n+c.images.length,0);
+  const refCount = mosaic && selectedRefs ? 1 : selectedRefs;
   const capacity = 5 - refCount;
   const [sceneHint, setSceneHint] = useState('');
   const [roundSize, setRoundSize] = useState(5);
@@ -172,6 +177,8 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
   const [confirmClearAnnotations, setConfirmClearAnnotations] = useState(false);
   const [cacheBust, setCacheBust] = useState(() => Date.now());
 
+  const activeFolder=useRef(selectedBatch?.folder);
+  activeFolder.current=selectedBatch?.folder;
   const pollTimerRef = useRef<number | null>(null);
   const closeReviewModal = useCallback(() => {
     if (!reviewBusy) setReviewingItem(null);
@@ -211,6 +218,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
       report: VlmReport | null;
       error?: string;
     }>(`/api/training/vlm/status/${encodeURIComponent(batch)}`);
+    if (activeFolder.current!==batch) return;
     if (!res.ok || !res.data?.success) {
       if (res.rawError) setErrorMsg(res.rawError);
       return;
@@ -240,6 +248,10 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
       setRunning(false);
       return;
     }
+    setProgress(null);
+    setReport(null);
+    setReviewingItem(null);
+    setRunning(false);
     void fetchStatus(selectedBatch.folder);
   }, [selectedBatch?.folder]);
 
@@ -252,9 +264,13 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
       return;
     }
     const batchFolder = selectedBatch.folder;
+    let cancelled=false, pending=false;
     pollTimerRef.current = window.setInterval(async () => {
+      if(pending) return;
+      pending=true;
       const res = await safeJsonFetch<any>(`/api/training/vlm/status/${encodeURIComponent(batchFolder)}`);
-      if (!res.ok || !res.data?.success) return;
+      pending=false;
+      if (cancelled || !res.ok || !res.data?.success) return;
       setRunning(res.data.running);
       setCacheCount(res.data.cacheCount || 0);
       setProgress(res.data.progress);
@@ -271,6 +287,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
       }
     }, 1500);
     return () => {
+      cancelled=true;
       if (pollTimerRef.current) {
         window.clearInterval(pollTimerRef.current);
         pollTimerRef.current = null;
@@ -345,6 +362,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
           ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
           classNames: classNamesInput,
           workpieces: binding(choices),
+          referenceMosaic: mosaic,
           sceneHint,
           roundSize: Math.min(roundSize,capacity),
           maxSide,
@@ -361,6 +379,9 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
       setErrorMsg(res.data?.error || res.rawError || '启动复杂场景标注失败');
       return;
     }
+    if (activeFolder.current!==selectedBatch.folder) return;
+    setProgress(null);
+    setReport(null);
     setRunning(true);
     await fetchStatus(selectedBatch.folder);
   };
@@ -641,7 +662,7 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
               </div>
             )}
 
-            <TrainingParts references value={choices} change={setChoices} disabled={running || starting} />
+            <TrainingParts references mosaic={mosaic} setMosaic={setMosaic} value={choices} change={setChoices} disabled={running || starting} />
             {/* 参数配置表单 */}
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5 space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -857,8 +878,11 @@ const VlmComplexAnnotatePanel: React.FC<VlmComplexAnnotatePanelProps> = ({
               </div>
             )}
 
+            {progress && <VlmRoundPreview key={selectedBatch.folder+'-'+(progress.preview_run || 'legacy')}
+              batch={selectedBatch} progress={progress}/>}
+
             {/* 标注结果汇总与复核画廊 */}
-            {report ? (
+            {!running && !starting && report ? (
               <div className="space-y-3">
                 {/* 汇总统计条 */}
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 flex flex-wrap items-center justify-between gap-3">

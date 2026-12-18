@@ -20,6 +20,22 @@ test('resolve catalog identity and restrict references',async()=>{
     await assert.rejects(resolveParts(catalog,picks,true),PartError);
   await assert.rejects(resolveParts(catalog,[row]),PartError);
 });
+test('Agnes mosaic uses one slot and validates every source', async()=>{
+  const images=Array.from({length:17},(_,i)=>String(i));
+  const rows=Array.from({length:4},(_,i)=>({kind:'workpieces',id:i,status:'published',
+    spec:{label:'part'+i,images:images.slice(i*5,i*5+5)}}));
+  const catalog={list:()=>rows,image:()=>Buffer.from('png')};
+  const picks=rows.map(r=>({id:r.id,images:r.spec.images}));
+  await assert.rejects(resolveParts(catalog,picks,true,true),PartError);
+  picks[3].images=['15'];
+  const {refs}=await resolveParts(catalog,picks,true,true);
+  assert.equal(refs.length,1);
+  assert.equal(refs[0].tiles.length,16);
+  assert.equal(refs[0].tiles[5].label,'part1');
+  for(const bad of [['0','0'],['5'],['unknown']])
+    await assert.rejects(resolveParts(catalog,[{id:0,images:bad}],true,true),PartError);
+});
+
 test('class IDs are local to batches and source annotations remain unchanged',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'part-test-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

@@ -1,4 +1,4 @@
-import { TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
+import { useBatchTargets, TrainingParts, binding, labels, type Choice } from './Production/TrainingParts';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -108,8 +108,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
     rotationDeg: 30,
     exportPngAssets: false
   });
-  const [choices,setChoices] = useState<Choice[]>([]);
-  useEffect(()=>setChoices([]),[selectedBatch?.folder]);
+  const [choices,setChoices] = useBatchTargets(selectedBatch);
   const groups=selectedBatch?.classGroups ?? [];
   const matching = groups.map(g=>choices.find(c=>c.part.spec.label===g.className));
   const aligned = groups.length===choices.length && matching.every(Boolean);
@@ -307,6 +306,7 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
         return;
       }
       wasRunningRef.current = true;
+      setReport(null);
       setRunning(true);
       setProgress({
         status: 'running',
@@ -1308,6 +1308,68 @@ const Sam3AnnotateWorkspace: React.FC<Sam3AnnotateWorkspaceProps> = ({
                   <ArrowRight size={13} />
                 </button>
               </div>
+            </div>
+          ) : running ? (
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/25 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={14} className="text-indigo-600 animate-pulse" />
+                  <span className="text-xs font-bold text-slate-800">实时分割预览流</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">
+                    {progress?.live_previews?.length ? `最新 ${progress.live_previews.length} 张 · 全部分割完毕后统一执行 IQR 质检` : '正在加载权重并生成首张分割结果…'}
+                  </span>
+                </div>
+                {progress?.latest_preview && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    #{progress.latest_preview.index ?? progress.current} · {progress.latest_preview.class_name || '目标'} · 面积 {((progress.latest_preview.norm_area || 0) * 100).toFixed(1)}%
+                  </span>
+                )}
+              </div>
+
+              {progress?.latest_preview ? (
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-3 items-start">
+                  <div className="rounded-xl border border-indigo-200 bg-white overflow-hidden shadow-sm">
+                    <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-slate-700 truncate">
+                        当前最新：{progress.latest_preview.rel_path || progress.latest_preview.filename}
+                      </span>
+                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                        {progress.latest_preview.class_name || '目标'}
+                      </span>
+                    </div>
+                    <img
+                      src={`/api/training/auto-annotate/preview/${encodeURIComponent(batchName)}/debug/${encodeURIComponent(progress.latest_preview.debug_file)}?live=${progress.current}`}
+                      alt={progress.latest_preview.filename}
+                      className="w-full max-h-64 object-contain bg-slate-950/90"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-0.5">
+                    {(progress.live_previews || []).map(item => (
+                      <div
+                        key={`${item.debug_file}-${item.index ?? ''}`}
+                        className="rounded-lg border border-slate-200 bg-white overflow-hidden"
+                      >
+                        <img
+                          src={`/api/training/auto-annotate/preview/${encodeURIComponent(batchName)}/debug/${encodeURIComponent(item.debug_file)}?live=${item.index ?? progress.current}`}
+                          alt={item.filename}
+                          loading="lazy"
+                          className="w-full h-20 object-cover bg-slate-900"
+                        />
+                        <div className="px-1.5 py-1 flex items-center justify-between gap-1 text-[10px] text-slate-600">
+                          <span className="truncate font-medium">{item.class_name || '目标'}</span>
+                          <span className="shrink-0 font-mono text-slate-400">#{item.index ?? ''}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <Loader2 size={20} className="animate-spin text-indigo-500" />
+                  <span>正在初始化 SAM3 模型并处理首张图像，首张分割完成后将在此实时刷新展示…</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-8 text-center">

@@ -1,3 +1,4 @@
+import { registerDatasetPreview } from './datasetPreview.js';
 import express from 'express';
 import { resolveParts, PartError, preparePartDataset } from '../services/trainingParts.js';
 import multer from 'multer';
@@ -80,6 +81,36 @@ function resolveBatchDir(batchName) {
   const full = path.resolve(root, batchName);
   if (!full.startsWith(root + path.sep)) return null;
   return full;
+}
+
+const RAW_IMG_EXTS = ['.jpg', '.jpeg', '.png', '.bmp', '.webp'];
+
+function batchHasAnyImages(dirPath) {
+  if (!dirPath || !fs.existsSync(dirPath)) return false;
+  try {
+    const entries = fs.readdirSync(dirPath);
+    for (const entry of entries) {
+      if (entry.startsWith('_') || entry.startsWith('.')) continue;
+      const full = path.join(dirPath, entry);
+      const stat = fs.statSync(full);
+      if (stat.isFile() && RAW_IMG_EXTS.includes(path.extname(entry).toLowerCase())) {
+        return true;
+      }
+      if (stat.isDirectory()) {
+        const subEntries = fs.readdirSync(full);
+        for (const sub of subEntries) {
+          if (sub.startsWith('_') || sub.startsWith('.')) continue;
+          const sf = path.join(full, sub);
+          if (fs.statSync(sf).isFile() && RAW_IMG_EXTS.includes(path.extname(sub).toLowerCase())) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function readJsonSafe(filePath) {
@@ -419,11 +450,28 @@ function makeClassSubgroupDirName(classId, className) {
   return `cls_${classId}_${asciiSlug || `c${classId}`}`;
 }
 
-/**
- * POST /api/training/upload-class - 形态一：向已有批次添加指定类别的简单场景图片子组
- * query: targetFolder=<batch>&partId=<工件ID>&basePartId=<原图工件ID>
- * 若目标批次原本为平铺单类别图片，会自动将原有根图片归入 cls_0_<原类别>/，再创建新类别子组
- */
+// 保存混合图片批次的标注目标，不迁移图片或改写已有类别编号。
+router.put('/training/batch-targets/:folder', async (req,res,next) => {
+  try {
+    const folder = req.params.folder;
+    const dir = resolveBatchDir(folder);
+    if (!dir || !fs.existsSync(dir) || !fs.lstatSync(dir).isDirectory())
+      throw new PartError('批次不存在，请刷新');
+    const choices = req.body?.workpieces;
+    const parts = Array.isArray(choices) && !choices.length ? [] :
+      (await resolveParts(req.app.locals.productionCatalog,choices)).parts;
+    if (sam3Jobs.has(folder) || vlmJobs.has(folder)) throw new PartError('该批次正在标注');
+    if (getBatchSubgroups(dir).length) throw new PartError('已有独立图片子组，请在标注区按子组管理类别');
+    // Target membership is independent of the numeric IDs of existing annotations.
+    writeJsonAtomic(path.join(dir,'_batch_targets'),parts.map(p=>p.code));
+    res.json({success:true});
+  } catch (error) {
+    if (error instanceof PartError) return res.status(400).json({success:false,error:error.message});
+    next(error);
+  }
+});
+
+// 可选的单类图片追加，首次使用会将原有单类图片归入独立子组。
 router.post('/training/upload-class', async (req, res, next) => {
   try {
     const targetFolder = String(req.query.targetFolder || '').trim();
@@ -453,6 +501,9 @@ router.post('/training/upload-class', async (req, res, next) => {
           && !/^mosaic_/i.test(f);
       });
       if (rootRawImgs.length > 0) {
+        const codes = readJsonSafe(path.join(batchDir,'_batch_targets'));
+        if (Array.isArray(codes) && codes.length && (codes.length>1 || codes[0]!==parts[1]?.code))
+          throw new PartError('批次目标与单类图片分组不一致，请先核对并保存类别');
         if (!baseClassName) throw new PartError('请选择原有图片对应的已发布工件');
         const classesPath = path.join(batchDir,'classes.txt');
         if (fs.existsSync(classesPath) && fs.readFileSync(classesPath,'utf8').split(/\r?\n/).filter(s=>s.trim()).length>1) {
@@ -520,7 +571,11 @@ router.post('/training/upload-class', async (req, res, next) => {
       }
     }
     const batchDir = resolveBatchDir(req.uploadFolderName);
-    if (batchDir) syncBatchClassesTxt(batchDir);
+    if (batchDir) {
+      syncBatchClassesTxt(batchDir);
+      const targets=path.join(batchDir,'_batch_targets');
+      if (fs.existsSync(targets)) fs.unlinkSync(targets);
+    }
 
     res.json({
       success: true,
@@ -640,7 +695,11 @@ router.delete('/training/class/:folder/:subgroup', async (req, res) => {
       return res.status(404).json({ success: false, error: '类别子组不存在' });
     }
     fs.rmSync(subDir, { recursive: true, force: true });
-    syncBatchClassesTxt(batchDir);
+    if (!batchHasAnyImages(batchDir)) {
+      fs.rmSync(batchDir, { recursive: true, force: true });
+    } else {
+      syncBatchClassesTxt(batchDir);
+    }
     res.json({ success: true, message: `已删除类别子组 ${subgroup}` });
   } catch (error) {
     console.error('[多类别删除] 失败:', error);
@@ -660,6 +719,8 @@ router.get('/training/images', async (req, res) => {
     const allowedExts = ['.jpg', '.jpeg', '.png', '.bmp', '.webp'];
     const batches = [];
 
+    const catalog = req.app.locals.productionCatalog;
+    const published = catalog ? (await catalog.list()).filter(p=>p.kind==='workpieces' && p.status==='published') : [];
     // 读取所有批次文件夹（忽略 _ 开头内部目录）
     const subDirs = fs.readdirSync(TRAINING_DATA_DIR).filter(f => {
       if (f.startsWith('_')) return false;
@@ -768,8 +829,14 @@ router.get('/training/images', async (req, res) => {
             }
           : null;
 
+        const codes = readJsonSafe(path.join(dirPath,'_batch_targets'));
+        const targets = classGroups.length
+          ? classGroups.map(g=>published.find(p=>p.spec.label===g.className))
+          : Array.isArray(codes) ? codes.map(code=>published.find(p=>p.code===code)) : [];
         batches.push({
           folder: dir,
+          targetParts: targets.filter(Boolean),
+          missingTargets: targets.some(p=>!p),
           images,
           annotations,
           classGroups,
@@ -1474,6 +1541,9 @@ router.post('/training/start', async (req, res) => {
                   num_classes: resultData.classes?.length || 0
                 });
                 registeredId = regResult.id;
+                await req.app.locals.productionCatalog.bindTraining({
+                  id:registeredId,type:'detection',class_names:resultData.classes || []
+                }, parts);
                 console.log(`[训练] 模型管理记录已创建: ${modelName}, id=${registeredId}`);
               } catch (regErr) {
                 console.error('[训练] 注册模型管理失败:', regErr);
@@ -2951,7 +3021,7 @@ router.post('/training/vlm/start', async (req, res) => {
       return res.status(400).json({ success: false, error: '请先在上方配置并保存 Agnes API Key 后再启动标注' });
     }
 
-    const {parts,refs} = await resolveParts(req.app.locals.productionCatalog,req.body.workpieces,true);
+    const {parts,refs} = await resolveParts(req.app.locals.productionCatalog,req.body.workpieces,true,req.body.referenceMosaic === true);
     const classNames = parts.map(p=>p.label);
     const roundSize = Math.max(1, Math.min(5 - refs.length, Math.floor(Number(req.body?.roundSize ?? saved.roundSize) || 5)));
     const maxSide = Math.max(320, Math.min(2048, Number(req.body?.maxSide ?? saved.maxSide ?? 1024)));
@@ -3231,7 +3301,11 @@ router.patch('/training/batches/:folder/rename', async (req, res) => {
     }
     const newDir = path.join(TRAINING_DATA_DIR, cleaned);
     if (fs.existsSync(newDir)) {
-      return res.status(409).json({ success: false, error: `批次名称「${cleaned}」已存在` });
+      if (!batchHasAnyImages(newDir) && !sam3Jobs.has(cleaned) && !vlmJobs.has(cleaned)) {
+        fs.rmSync(newDir, { recursive: true, force: true });
+      } else {
+        return res.status(409).json({ success: false, error: `批次名称「${cleaned}」已存在` });
+      }
     }
     let renamed = false;
     let lastRenameErr = null;
@@ -3272,6 +3346,246 @@ router.patch('/training/batches/:folder/rename', async (req, res) => {
   } catch (error) {
     console.error('[训练] 重命名批次失败:', error);
     res.status(500).json({ success: false, error: '重命名批次失败: ' + error.message });
+  }
+});
+
+/**
+ * POST /api/training/batches/merge - 合并多个原始数据批次为一个新的原始批次（写入 training_data，可直接继续标注）
+ * Body:
+ *   batches: string[]                        // 至少 2 个源批次名
+ *   targetName?: string                      // 新批次名称（可选，留空自动编号 image_fileN）
+ *   mode?: 'flat' | 'by_class'               // flat=平铺到同一目录；by_class=按源批次拆分为多类别子组
+ *   classNames?: Record<string, string>      // mode='by_class' 时每个源批次对应的类别名称
+ *   deleteSources?: boolean                  // 合并完成后是否删除源批次（默认 false）
+ */
+router.post('/training/batches/merge', async (req, res) => {
+  let createdTargetDir = null;
+  try {
+    const rawBatches = Array.isArray(req.body?.batches) ? req.body.batches : [];
+    const sourceBatches = [...new Set(rawBatches.map(b => String(b || '').trim()).filter(Boolean))];
+    if (sourceBatches.length < 2) {
+      return res.status(400).json({ success: false, error: '请至少选择 2 个原始批次进行合并' });
+    }
+
+    const mode = req.body?.mode === 'by_class' ? 'by_class' : 'flat';
+    const deleteSources = Boolean(req.body?.deleteSources);
+    const customClassNames = req.body?.classNames && typeof req.body.classNames === 'object' ? req.body.classNames : {};
+
+    // 校验所有源批次存在且未在执行自动标注
+    const sourceInfos = [];
+    for (const batchName of sourceBatches) {
+      const dir = resolveBatchDir(batchName);
+      if (!dir || !fs.existsSync(dir)) {
+        return res.status(404).json({ success: false, error: `源批次「${batchName}」不存在` });
+      }
+      if (sam3Jobs.has(batchName) || vlmJobs.has(batchName)) {
+        return res.status(409).json({ success: false, error: `批次「${batchName}」正在执行自动标注，请先停止后再合并` });
+      }
+      sourceInfos.push({ batchName, dir });
+    }
+
+    // 确定目标批次名
+    const rawTarget = String(req.body?.targetName || '').trim();
+    let targetFolder = '';
+    if (rawTarget) {
+      const cleaned = rawTarget
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .replace(/\.\.+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60);
+      if (!cleaned || cleaned.startsWith('_')) {
+        return res.status(400).json({ success: false, error: '目标批次名称无效（不能为空或以下划线开头）' });
+      }
+      targetFolder = cleaned;
+    } else {
+      let idx = 1;
+      while (fs.existsSync(path.join(TRAINING_DATA_DIR, `image_file${idx}`))) {
+        idx += 1;
+      }
+      targetFolder = `image_file${idx}`;
+    }
+
+    const targetDir = resolveBatchDir(targetFolder);
+    if (!targetDir) {
+      return res.status(400).json({ success: false, error: '目标批次名称不合法' });
+    }
+    if (fs.existsSync(targetDir)) {
+      if (!batchHasAnyImages(targetDir) && !sam3Jobs.has(targetFolder) && !vlmJobs.has(targetFolder)) {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      } else {
+        return res.status(409).json({ success: false, error: `批次名称「${targetFolder}」已存在，请更换名称` });
+      }
+    }
+
+    fs.mkdirSync(targetDir, { recursive: true });
+    createdTargetDir = targetDir;
+
+    const allowedExts = ['.jpg', '.jpeg', '.png', '.bmp', '.webp'];
+    const annExts = ['.txt', '.json', '.xml'];
+
+    const listDirRawImages = (dirPath) => {
+      if (!fs.existsSync(dirPath)) return [];
+      return fs.readdirSync(dirPath).filter(f => {
+        if (f.startsWith('_') || f.startsWith('.')) return false;
+        if (/^mosaic_/i.test(f)) return false;
+        const fp = path.join(dirPath, f);
+        try {
+          return fs.statSync(fp).isFile() && allowedExts.includes(path.extname(f).toLowerCase());
+        } catch {
+          return false;
+        }
+      });
+    };
+
+    const copyImageWithAnnotations = (srcDir, imgName, dstDir, usedNames, prefix) => {
+      const parsed = path.parse(imgName);
+      const ext = parsed.ext;
+      let dstStem = parsed.name;
+      let dstName = `${dstStem}${ext}`;
+      if (usedNames.has(dstName.toLowerCase()) || fs.existsSync(path.join(dstDir, dstName))) {
+        dstStem = `${prefix}_${parsed.name}`;
+        dstName = `${dstStem}${ext}`;
+        let suffix = 1;
+        while (usedNames.has(dstName.toLowerCase()) || fs.existsSync(path.join(dstDir, dstName))) {
+          dstStem = `${prefix}_${parsed.name}_${suffix}`;
+          dstName = `${dstStem}${ext}`;
+          suffix += 1;
+        }
+      }
+      usedNames.add(dstName.toLowerCase());
+      fs.copyFileSync(path.join(srcDir, imgName), path.join(dstDir, dstName));
+
+      let copiedAnn = 0;
+      for (const aExt of annExts) {
+        const srcAnn = path.join(srcDir, `${parsed.name}${aExt}`);
+        if (fs.existsSync(srcAnn)) {
+          fs.copyFileSync(srcAnn, path.join(dstDir, `${dstStem}${aExt}`));
+          copiedAnn += 1;
+        }
+      }
+      return copiedAnn;
+    };
+
+    let totalImages = 0;
+    let totalAnnotations = 0;
+    const resultGroups = [];
+
+    if (mode === 'flat') {
+      const usedNames = new Set();
+      for (const { batchName, dir } of sourceInfos) {
+        const subgroups = getBatchSubgroups(dir);
+        if (subgroups.length > 0) {
+          for (const sg of subgroups) {
+            const imgs = listDirRawImages(sg.dirPath);
+            for (const imgName of imgs) {
+              totalAnnotations += copyImageWithAnnotations(sg.dirPath, imgName, targetDir, usedNames, `${batchName}_${sg.className}`);
+              totalImages += 1;
+            }
+          }
+        } else {
+          const imgs = listDirRawImages(dir);
+          for (const imgName of imgs) {
+            totalAnnotations += copyImageWithAnnotations(dir, imgName, targetDir, usedNames, batchName);
+            totalImages += 1;
+          }
+        }
+      }
+    } else {
+      // mode === 'by_class'：按源批次（或其内部子组）生成多类别子目录结构
+      const groupMap = new Map(); // lowerClassName -> { classId, className, subDir, subgroup, usedNames, count }
+      const ensureGroup = (rawClassName) => {
+        const cleanName = String(rawClassName || '').trim().slice(0, 40) || `class_${groupMap.size}`;
+        const key = cleanName.toLowerCase();
+        if (groupMap.has(key)) return groupMap.get(key);
+        const classId = groupMap.size;
+        const subgroup = makeClassSubgroupDirName(classId, cleanName);
+        const subDir = path.join(targetDir, subgroup);
+        fs.mkdirSync(subDir, { recursive: true });
+        writeJsonAtomic(path.join(subDir, '_class_meta.json'), { classId, className: cleanName });
+        const entry = { classId, className: cleanName, subDir, subgroup, usedNames: new Set(), count: 0 };
+        groupMap.set(key, entry);
+        return entry;
+      };
+
+      for (const { batchName, dir } of sourceInfos) {
+        const subgroups = getBatchSubgroups(dir);
+        if (subgroups.length > 0) {
+          for (const sg of subgroups) {
+            const imgs = listDirRawImages(sg.dirPath);
+            if (imgs.length === 0) continue;
+            const grp = ensureGroup(sg.className);
+            for (const imgName of imgs) {
+              totalAnnotations += copyImageWithAnnotations(sg.dirPath, imgName, grp.subDir, grp.usedNames, batchName);
+              grp.count += 1;
+              totalImages += 1;
+            }
+          }
+        } else {
+          const imgs = listDirRawImages(dir);
+          if (imgs.length === 0) continue;
+          const desiredName = String(customClassNames[batchName] || '').trim();
+          if (!desiredName) {
+            try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch {}
+            createdTargetDir = null;
+            return res.status(400).json({ success: false, error: `请为批次「${batchName}」选择工件库中对应的目标工件` });
+          }
+          const grp = ensureGroup(desiredName);
+          for (const imgName of imgs) {
+            totalAnnotations += copyImageWithAnnotations(dir, imgName, grp.subDir, grp.usedNames, batchName);
+            grp.count += 1;
+            totalImages += 1;
+          }
+        }
+      }
+
+      syncBatchClassesTxt(targetDir);
+      for (const grp of groupMap.values()) {
+        resultGroups.push({ classId: grp.classId, className: grp.className, subgroup: grp.subgroup, imageCount: grp.count });
+      }
+    }
+
+    if (totalImages === 0) {
+      try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch {}
+      createdTargetDir = null;
+      return res.status(400).json({ success: false, error: '所选批次中未找到可合并的原始图像文件' });
+    }
+
+    createdTargetDir = null; // 已成功落盘，不再回滚
+
+    const deletedSources = [];
+    const failedDeletes = [];
+    if (deleteSources) {
+      for (const { batchName, dir } of sourceInfos) {
+        try {
+          fs.rmSync(dir, { recursive: true, force: true });
+          deletedSources.push(batchName);
+        } catch {
+          failedDeletes.push(batchName);
+        }
+      }
+    }
+
+    const modeLabel = mode === 'by_class' ? `按类别拆分为 ${resultGroups.length} 个类别子组` : '平铺合并为单批次';
+    const extraMsg = deleteSources
+      ? (failedDeletes.length > 0 ? `；原批次已删除 ${deletedSources.length} 个（${failedDeletes.join('、')} 被占用未能删除）` : `；已删除 ${deletedSources.length} 个原批次`)
+      : '';
+
+    res.json({
+      success: true,
+      folder: targetFolder,
+      mode,
+      totalImages,
+      totalAnnotations,
+      classGroups: resultGroups,
+      deletedSources,
+      message: `已将 ${sourceBatches.length} 个批次合并为「${targetFolder}」（共 ${totalImages} 张图，${modeLabel}${extraMsg}）`
+    });
+  } catch (error) {
+    if (createdTargetDir && fs.existsSync(createdTargetDir)) {
+      try { fs.rmSync(createdTargetDir, { recursive: true, force: true }); } catch {}
+    }
+    console.error('[训练] 合并原始批次失败:', error);
+    res.status(500).json({ success: false, error: '合并原始批次失败: ' + error.message });
   }
 });
 
@@ -3435,6 +3749,7 @@ function normalizeYoloLineForMerge(line, localClassNames, globalClassIndex, targ
 /**
  * GET /api/training/datasets - 获取所有已合成的多批次数据集列表
  */
+registerDatasetPreview(router, MERGED_DATASETS_DIR);
 router.get('/training/datasets', async (_req, res) => {
   try {
     if (!fs.existsSync(MERGED_DATASETS_DIR)) {
@@ -3669,5 +3984,9 @@ router.delete('/training/datasets/:name', async (req, res) => {
     res.status(500).json({ success: false, error: '删除合成数据集失败: ' + error.message });
   }
 });
+
+export function getActiveAnnotationBatches() {
+  return new Set([...sam3Jobs.keys(), ...vlmJobs.keys()]);
+}
 
 export default router;

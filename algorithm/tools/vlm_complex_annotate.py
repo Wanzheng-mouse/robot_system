@@ -28,7 +28,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
@@ -102,6 +102,37 @@ def encode_image_base64(img_path: Path, max_side: int = 1024, quality: int = 85)
         im.save(buf, format="JPEG", quality=quality)
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         return f"data:image/jpeg;base64,{b64}", orig_w, orig_h
+
+
+def reference_mosaic(tiles, class_names):
+    if not 2 <= len(tiles) <= 16:
+        raise ValueError("拼图需要 2–16 张示意图")
+    cols = math.ceil(math.sqrt(len(tiles)))
+    rows = math.ceil(len(tiles) / cols)
+    side = 1536 // cols
+    sheet = Image.new("RGB", (cols * side, rows * side), "#e2e8f0")
+    draw = ImageDraw.Draw(sheet)
+    legend, keys = [], []
+    for i, tile in enumerate(tiles):
+        if tile["label"] not in class_names:
+            raise ValueError("拼图类别不在所选目标中")
+        x, y = i % cols * side, i // cols * side
+        with Image.open(io.BytesIO(base64.b64decode(tile["png"], validate=True))) as im:
+            im.thumbnail((side - 12, side - 48), Image.Resampling.LANCZOS)
+            sheet.paste(im.convert("RGB"), (x + (side - im.width) // 2, y + (side - 36 - im.height) // 2))
+        draw.rectangle((x + 2, y + side - 36, x + side - 3, y + side - 3), fill="#1e293b")
+        # Scale the built-in font without depending on installed system fonts.
+        number = Image.new("L", (24, 16))
+        ImageDraw.Draw(number).text((1, 0), str(i + 1), font=ImageFont.load_default(), fill=255)
+        stamp = number.resize((48, 32))
+        sheet.paste("white", (x + 10, y + side - 36, x + 58, y + side - 4), stamp)
+        legend.append(f"{i+1}={tile['label']}")
+        keys.append([tile["label"], tile["hash"]])
+    out = io.BytesIO()
+    sheet.save(out, format="JPEG", quality=92)
+    uri = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+    prompt = "【仅供参考，不输出检测框】下图为工件样例拼图，按从左到右、从上到下的格子编号对应类别：" + "；".join(legend)
+    return uri, prompt, ["mosaic-v1", keys]
 
 
 def build_prompt_text(class_names, scene_hint: str, image_ids):
@@ -565,6 +596,7 @@ def run_job(cfg: dict):
     images = collect_batch_images(batch_dir)
     total_images = len(images)
 
+    completed_rounds = []
     def write_progress(status, phase, current, total, current_round, total_rounds, message, detected_boxes=0):
         pct = round((current / total) * 100.0, 1) if total > 0 else 0.0
         atomic_write_json(progress_path, {
@@ -576,6 +608,8 @@ def run_job(cfg: dict):
             "current_round": current_round,
             "total_rounds": total_rounds,
             "round_size": round_size,
+            "completed_rounds": completed_rounds,
+            "preview_run": str(started_at),
             "detected_boxes": detected_boxes,
             "message": message,
             "model": model_name,
@@ -589,6 +623,12 @@ def run_job(cfg: dict):
 
     ref_items, ref_keys = [], []
     for ref in references:
+        if "tiles" in ref:
+            uri, prompt, key = reference_mosaic(ref["tiles"], class_names)
+            ref_keys.append(key)
+            ref_items.extend([{"type": "text", "text": prompt},
+                              {"type": "image_url", "image_url": {"url": uri}}])
+            continue
         if ref["label"] not in class_names:
             raise ValueError("参考图类别不在所选目标中")
         raw = base64.b64decode(ref["png"], validate=True)
@@ -751,6 +791,13 @@ def run_job(cfg: dict):
             "items": cache_map
         })
 
+        # Publish a read-only snapshot only after the round's debug files and cache are committed.
+        completed_rounds.append([
+            {key: cache_map[rel][key] for key in ("rel_path", "debug_file", "box_count", "status")}
+            for rel, _ in chunk
+        ])
+        write_progress("running", "round_ready", done_count, total_images, round_no, total_rounds,
+                       f"第 {round_no}/{total_rounds} 轮结果已就绪", total_boxes)
         if round_no < total_rounds and request_delay > 0 and not mock_mode:
             time.sleep(request_delay)
 

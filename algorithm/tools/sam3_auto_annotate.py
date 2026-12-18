@@ -855,6 +855,7 @@ def run_pipeline(config: dict):
     # 第一遍：逐张执行 SAM3 分割与边界框提取
     extracted = []
     failed_items = []
+    live_previews = []
     for idx, task in enumerate(image_tasks, start=1):
         img_path = task["img_path"]
         rel_path = task["rel_path"]
@@ -863,7 +864,8 @@ def run_pipeline(config: dict):
         t_cname = task["class_name"]
         write_progress(
             "running", "segmenting", idx - 1, total_images,
-            f"正在分割与提框 [{idx}/{total_images}]：{rel_path}"
+            f"正在分割与提框 [{idx}/{total_images}]：{rel_path}",
+            extra={"live_previews": live_previews[:16], "latest_preview": live_previews[0] if live_previews else None}
         )
         image = read_image_unicode(img_path)
         if image is None:
@@ -932,6 +934,32 @@ def run_pipeline(config: dict):
                     "instances": inst_entries,
                     "prompts": [],
                 })
+                # 逐张实时生成预览图，便于前端在分割进行中即时展示每一轮效果
+                try:
+                    live_dbg_name = f"{subgroup}__{img_path.stem}.jpg" if subgroup else f"{img_path.stem}.jpg"
+                    live_area = float(np.mean([x["norm_area"] for x in inst_entries]))
+                    live_tag = f"LIVE [{t_cid}:{t_cname}] n={len(inst_entries)} area={live_area:.3f}"
+                    live_img = draw_multi_debug_overlay(image, box_format, inst_entries, [], tag=live_tag)
+                    if write_image_unicode(debug_dir / live_dbg_name, live_img, ".jpg"):
+                        live_previews.insert(0, {
+                            "filename": img_path.name,
+                            "rel_path": rel_path,
+                            "class_id": t_cid,
+                            "class_name": t_cname,
+                            "debug_file": live_dbg_name,
+                            "norm_area": round(live_area, 5),
+                            "instance_count": len(inst_entries),
+                            "index": idx,
+                        })
+                        if len(live_previews) > 24:
+                            del live_previews[24:]
+                        write_progress(
+                            "running", "segmenting", idx, total_images,
+                            f"已完成分割 [{idx}/{total_images}]：{rel_path}",
+                            extra={"live_previews": live_previews[:16], "latest_preview": live_previews[0]}
+                        )
+                except Exception:
+                    pass
             else:
                 prompts, prompt_labels = build_prompts(w, h, prompt_mode)
                 mask = engine.segment(image, img_path, prompts, prompt_labels)
@@ -962,6 +990,35 @@ def run_pipeline(config: dict):
                         "label_line": label_line,
                     }],
                 })
+                # 逐张实时生成预览图，便于前端在分割进行中即时展示每一轮效果
+                try:
+                    live_dbg_name = f"{subgroup}__{img_path.stem}.jpg" if subgroup else f"{img_path.stem}.jpg"
+                    live_tag = f"LIVE [{t_cid}:{t_cname}] area={norm_area:.3f}"
+                    live_img = draw_debug_overlay(
+                        image, box_format, prompts,
+                        hbb_px=hbb_px, obb_px=obb_px, mask=mask,
+                        rejected=False, tag=live_tag,
+                    )
+                    if write_image_unicode(debug_dir / live_dbg_name, live_img, ".jpg"):
+                        live_previews.insert(0, {
+                            "filename": img_path.name,
+                            "rel_path": rel_path,
+                            "class_id": t_cid,
+                            "class_name": t_cname,
+                            "debug_file": live_dbg_name,
+                            "norm_area": round(norm_area, 5),
+                            "instance_count": 1,
+                            "index": idx,
+                        })
+                        if len(live_previews) > 24:
+                            del live_previews[24:]
+                        write_progress(
+                            "running", "segmenting", idx, total_images,
+                            f"已完成分割 [{idx}/{total_images}]：{rel_path}",
+                            extra={"live_previews": live_previews[:16], "latest_preview": live_previews[0]}
+                        )
+                except Exception:
+                    pass
         except Exception as exc:
             failed_items.append({
                 "filename": img_path.name,

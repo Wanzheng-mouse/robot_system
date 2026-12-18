@@ -88,6 +88,17 @@ export interface Sam3AutoConfig {
   exportPngAssets: boolean;
 }
 
+export interface Sam3LivePreviewItem {
+  filename: string;
+  rel_path?: string;
+  class_id?: number;
+  class_name?: string;
+  debug_file: string;
+  norm_area?: number;
+  instance_count?: number;
+  index?: number;
+}
+
 export interface Sam3Progress {
   status: 'running' | 'completed' | 'failed' | 'error' | 'stopped' | 'starting';
   phase: 'load_model' | 'loading_model' | 'segment' | 'segmenting' | 'extract_boxes' | 'iqr_filter' | 'filtering' | 'export_labels' | 'labeling' | 'mosaic' | 'completed' | 'error' | 'failed' | 'stopped';
@@ -98,6 +109,8 @@ export interface Sam3Progress {
   elapsed_sec?: number;
   error?: string;
   updated_at?: string;
+  latest_preview?: Sam3LivePreviewItem | null;
+  live_previews?: Sam3LivePreviewItem[];
 }
 
 export interface Sam3PerClassStat {
@@ -217,6 +230,8 @@ export interface TrainingClassGroup {
 }
 
 export interface TrainingBatch {
+  targetParts?: import('../components/Production/catalog').Part[];
+  missingTargets?: boolean;
   folder: string;
   totalImages: number;
   rawImages?: number;

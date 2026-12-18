@@ -1,3 +1,4 @@
+import DatasetPreview from './DatasetPreview';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -6,7 +7,7 @@ import {
   X, FolderOpen, TrendingUp, Clock, HardDrive,
   ChevronLeft, ChevronRight, Brain, ToggleRight, Cpu,
   AlertTriangle, SlidersHorizontal, Download, Sparkles, Eye, FileText, ArrowRight,
-  Pencil, Check, StickyNote, Plus, Database
+  Pencil, Check, StickyNote, Plus, Database, GitMerge
 } from 'lucide-react';
 import {
   TrainingSession, TrainedModel, TrainingBatch,
@@ -14,7 +15,8 @@ import {
 } from '../hooks/useTrainingLogic';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { PLACEHOLDER_IMAGE } from '../assets/placeholders';
-import { ClassPicker, TrainingParts, binding, type Choice } from './Production/TrainingParts';
+import { BatchTargets, TrainingParts, binding, type Choice } from './Production/TrainingParts';
+import { request as requestCatalog, type Entry as CatalogEntry, type Part as CatalogPart } from './Production/catalog';
 import Sam3AnnotateWorkspace from './Sam3AnnotateWorkspace';
 
 interface AlgorithmTrainingPanelProps {
@@ -130,6 +132,13 @@ const TextFilePreview: React.FC<{ url: string }> = ({ url }) => {
 };
 
 // 训练可视化图片组件
+function batchPhoto(folder: string, image: TrainingBatch['images'][number]) {
+  const name = image.subgroup ? image.subgroup + '/' + image.name : image.name;
+  const src = '/api/training/image/' + [folder, image.subgroup, image.name]
+    .filter(Boolean).map(part => encodeURIComponent(part!)).join('/');
+  return { folder, name, src };
+}
+
 const TrainingPreviewImage: React.FC<{
   src: string;
   label: string;
@@ -238,6 +247,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   const [savingBatchRename, setSavingBatchRename] = useState(false);
 
   // 多批次合成数据集管理与训练数据源选择
+  const [previewName,setPreviewName]=useState('');
   const [mergedDatasets, setMergedDatasets] = useState<MergedDatasetMeta[]>([]);
   const [loadingDatasets, setLoadingDatasets] = useState(false);
   const [selectedDatasetSource, setSelectedDatasetSource] = useState<string>('all'); // 'all' 或 'merged:<name>'
@@ -254,6 +264,101 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     if (!mergingDataset) setMergeModalOpen(false);
   }, [mergingDataset]);
   const mergeDialogRef = useDialogFocus<HTMLDivElement>(mergeModalOpen, closeMergeModal);
+
+  // 原始数据批次合并（将多个原始批次合并为一个新原始批次，可直接进入自动标注）
+  const [batchMergeOpen, setBatchMergeOpen] = useState(false);
+  const [batchMergeSelected, setBatchMergeSelected] = useState<string[]>([]);
+  const [batchMergeMode, setBatchMergeMode] = useState<'by_class' | 'flat'>('by_class');
+  const [batchMergeTargetName, setBatchMergeTargetName] = useState('');
+  const [batchMergeClassNames, setBatchMergeClassNames] = useState<Record<string, string>>({});
+  const [batchMergeDeleteSources, setBatchMergeDeleteSources] = useState(false);
+  const [mergingRawBatches, setMergingRawBatches] = useState(false);
+  const [batchMergeError, setBatchMergeError] = useState<string | null>(null);
+  const [publishedParts, setPublishedParts] = useState<CatalogPart[]>([]);
+  const [loadingPublishedParts, setLoadingPublishedParts] = useState(false);
+
+  const closeBatchMergeModal = useCallback(() => {
+    if (!mergingRawBatches) setBatchMergeOpen(false);
+  }, [mergingRawBatches]);
+  const batchMergeDialogRef = useDialogFocus<HTMLDivElement>(batchMergeOpen, closeBatchMergeModal);
+
+  const openBatchMergeModal = () => {
+    const allBatches = imageList.batches || [];
+    const allNames = allBatches.map(b => b.folder);
+    setBatchMergeSelected(allNames);
+    // 若批次此前已绑定单一已发布工件，自动回填其工件标签；否则留空让用户从工件库选择（不再用文件名当类别）
+    const initialMap: Record<string, string> = {};
+    for (const b of allBatches) {
+      if (b.targetParts && b.targetParts.length === 1 && !b.missingTargets) {
+        initialMap[b.folder] = b.targetParts[0].spec.label;
+      } else {
+        initialMap[b.folder] = '';
+      }
+    }
+    setBatchMergeClassNames(initialMap);
+    setBatchMergeTargetName('');
+    setBatchMergeMode('by_class');
+    setBatchMergeDeleteSources(false);
+    setBatchMergeError(null);
+    setBatchMergeOpen(true);
+    setLoadingPublishedParts(true);
+    requestCatalog<CatalogEntry[]>('')
+      .then(items => setPublishedParts(items.filter((p): p is CatalogPart => p.kind === 'workpieces' && p.status === 'published')))
+      .catch(() => setPublishedParts([]))
+      .finally(() => setLoadingPublishedParts(false));
+  };
+
+  const missingWorkpieceBatches = useMemo(() => {
+    if (batchMergeMode !== 'by_class') return [];
+    const byFolder = new Map((imageList.batches || []).map(b => [b.folder, b]));
+    return batchMergeSelected.filter(folder => {
+      const b = byFolder.get(folder);
+      const hasSubgroups = Array.isArray(b?.classGroups) && b!.classGroups!.length > 0;
+      if (hasSubgroups) return false;
+      return !String(batchMergeClassNames[folder] || '').trim();
+    });
+  }, [batchMergeMode, batchMergeSelected, batchMergeClassNames, imageList.batches]);
+
+  const handleMergeRawBatches = async () => {
+    if (batchMergeSelected.length < 2) {
+      setBatchMergeError('请至少勾选 2 个原始批次进行合并');
+      return;
+    }
+    if (batchMergeMode === 'by_class' && missingWorkpieceBatches.length > 0) {
+      setBatchMergeError(`请先为以下批次选择工件库中的目标工件：${missingWorkpieceBatches.join('、')}`);
+      return;
+    }
+    setMergingRawBatches(true);
+    setBatchMergeError(null);
+    try {
+      const res = await fetch('/api/training/batches/merge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batches: batchMergeSelected,
+          targetName: batchMergeTargetName.trim() || undefined,
+          mode: batchMergeMode,
+          classNames: batchMergeMode === 'by_class' ? batchMergeClassNames : undefined,
+          deleteSources: batchMergeDeleteSources
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setBatchMergeError(json.error || '合并批次失败');
+        return;
+      }
+      setBatchMergeOpen(false);
+      await fetchImages();
+      if (json.folder) {
+        setSelectedBatchFolder(json.folder);
+      }
+      setStageNotice(json.message || '原始批次合并完成，已自动选中新批次');
+    } catch {
+      setBatchMergeError('合并批次失败，请检查后端服务');
+    } finally {
+      setMergingRawBatches(false);
+    }
+  };
 
   const fetchMergedDatasets = useCallback(async () => {
     setLoadingDatasets(true);
@@ -350,11 +455,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // 形态一：同批次追加类别子组状态
   const [addingClassForBatch, setAddingClassForBatch] = useState<string | null>(null);
-  const [basePartId, setBasePartId] = useState('');
-  const [addedPartId, setAddedPartId] = useState('');
-  const [isUploadingClass, setIsUploadingClass] = useState(false);
   const [classUploadMsg, setClassUploadMsg] = useState<string | null>(null);
-  const classFileInputRef = useRef<HTMLInputElement>(null);
+
 
   // 阶段二：训练进度、历史会话可视化与模型管理状态
   const [activeRightTab, setActiveRightTab] = useState<'history' | 'models'>('history');
@@ -393,6 +495,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     src: string;
     folder: string;
     name: string;
+    photos?: TrainingBatch['images'];
     visType?: 'train_batch' | 'val_result' | 'predict_result';
     index?: number;
     sessionId?: number;
@@ -615,6 +718,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
       const result = await uploadImages(files, (loaded, total) => setUploadProgress({ loaded, total }), newBatchName);
       if (result.success && result.data?.folder) {
         setSelectedBatchFolder(result.data.folder);
+        setAddingClassForBatch(result.data.folder);
         setNewBatchName('');
       }
     } finally {
@@ -666,40 +770,6 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     } finally {
       setIsUploadingAnn(null);
       if (annotationInputRef.current) annotationInputRef.current.value = '';
-    }
-  };
-
-  // 形态一：向已有批次追加新类别的简单场景图片子组
-  const handleUploadClassFiles = async (e: React.ChangeEvent<HTMLInputElement>, folder: string) => {
-    const files = e.target.files;
-    const chosenPartId = addedPartId.trim();
-    if (!files || files.length === 0 || !chosenPartId) return;
-    setIsUploadingClass(true);
-    setClassUploadMsg(null);
-    try {
-      const fd = new FormData();
-      Array.from(files).forEach(f => fd.append('images', f));
-      const params = new URLSearchParams({ targetFolder: folder, partId: chosenPartId });
-      if (basePartId.trim()) {
-        params.set('basePartId', basePartId.trim());
-      }
-      const res = await fetch(`/api/training/upload-class?${params.toString()}`, { method: 'POST', body: fd });
-      const json = await res.json();
-      if (json.success) {
-        setClassUploadMsg(json.message || `类别图片已添加`);
-        setBasePartId('');
-        setAddedPartId('');
-        setAddingClassForBatch(null);
-        setSelectedBatchFolder(folder);
-        await fetchImages();
-      } else {
-        setClassUploadMsg(json.error || '添加类别图片失败');
-      }
-    } catch {
-      setClassUploadMsg('添加类别图片失败，请检查后端服务');
-    } finally {
-      setIsUploadingClass(false);
-      if (classFileInputRef.current) classFileInputRef.current.value = '';
     }
   };
 
@@ -797,6 +867,17 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     [imageList.batches]
   );
 
+  const photoIndex = previewImage?.index ?? 0;
+  const photoCount = previewImage?.photos?.length ?? 0;
+  function turnPhoto(delta: number) {
+    setPreviewImage(current => {
+      if (!current?.photos) return current;
+      const index = (current.index ?? 0) + delta;
+      const image = current.photos[index];
+      return image ? { ...current, ...batchPhoto(current.folder, image), index } : current;
+    });
+  }
+
   // 渲染大图弹窗内容
   const renderPreviewContent = () => {
     if (!previewImage) return null;
@@ -806,9 +887,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     }
     return (
       <img
+        key={previewImage.src}
         src={previewImage.src}
         alt={previewImage.name}
         className="max-w-[90vw] max-h-[82vh] rounded-xl shadow-2xl object-contain"
+        style={photoCount ? {maxHeight:'calc(100dvh - 152px)'} : undefined}
         onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
       />
     );
@@ -921,16 +1004,6 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={openMergeModal}
-                  disabled={(imageList.batches || []).length === 0}
-                  title="将多个已标注的原始批次合成为统一训练数据集"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-40 transition-colors"
-                >
-                  <Layers size={11} />
-                  合成数据集
-                </button>
-                <button
-                  type="button"
                   onClick={() => { void fetchImages(); void fetchMergedDatasets(); }}
                   title="刷新批次列表"
                   className="p-1 rounded-md hover:bg-slate-200/60 text-slate-500 transition-colors"
@@ -949,6 +1022,30 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* 批次合并与数据集合成快捷操作条 */}
+            <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/30 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={openBatchMergeModal}
+                disabled={totalBatches < 2}
+                title="将多个原始批次合并为一个新原始批次（可直接继续 SAM3 / Agnes 标注）"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-40 transition-colors"
+              >
+                <GitMerge size={12} />
+                合并批次
+              </button>
+              <button
+                type="button"
+                onClick={openMergeModal}
+                disabled={(imageList.batches || []).length === 0}
+                title="将多个已标注的原始批次合成为统一训练数据集"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-40 transition-colors"
+              >
+                <Layers size={12} />
+                合成数据集
+              </button>
             </div>
 
             {/* 上传图片入口（支持自定义新批次名称） */}
@@ -1168,9 +1265,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setBasePartId('');
+                            setSelectedBatchFolder(batch.folder);
                             setAddingClassForBatch(prev => prev === batch.folder ? null : batch.folder);
-                            setAddedPartId('');
                           }}
                           className="text-indigo-600 hover:text-indigo-700 font-semibold inline-flex items-center gap-0.5"
                         >
@@ -1198,57 +1294,34 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                         </label>
                       </div>
 
-                      {/* 形态一：行内添加类别图片表单 */}
-                      {addingClassForBatch === batch.folder && (
-                        <div className="px-2.5 py-2 border-t border-indigo-100 bg-indigo-50/40 space-y-1.5">
-                          <div className="text-[10px] text-indigo-700 font-semibold">
-                            选择已发布工件
-                          </div>
-                          {(!batch.classGroups || batch.classGroups.length === 0) && (
-                            <ClassPicker title="原有图片工件" value={basePartId} change={setBasePartId} exclude={addedPartId} disabled={isUploadingClass} />
-                          )}
-                          <div className="flex items-center gap-1.5">
-                            <ClassPicker title="新增类别工件" value={addedPartId} change={setAddedPartId} exclude={basePartId} disabled={isUploadingClass} />
-                            <label
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-white shrink-0 transition-colors ${
-                                addedPartId && (batch.classGroups?.length || basePartId) && !isUploadingClass
-                                  ? 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
-                                  : 'bg-slate-300 cursor-not-allowed'
-                              }`}
-                            >
-                              {isUploadingClass ? <Loader2 size={11} className="animate-spin" /> : <Upload size={11} />}
-                              选图上传
-                              <input
-                                ref={classFileInputRef}
-                                type="file"
-                                accept="image/jpeg,image/png,image/bmp,image/webp"
-                                multiple
-                                disabled={!addedPartId || (!batch.classGroups?.length && !basePartId) || isUploadingClass}
-                                onChange={e => handleUploadClassFiles(e, batch.folder)}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
+                      {addingClassForBatch === batch.folder ? (
+                        <BatchTargets batch={batch} saved={async msg=>{
+                          setClassUploadMsg(msg);
+                          setAddingClassForBatch(prev=>prev===batch.folder ? null : prev);
+                          await fetchImages();
+                        }}/>
+                      ) : !batch.classGroups?.length && (!!batch.targetParts?.length || batch.missingTargets) && (
+                        <div className="px-2.5 pb-2 text-xs break-words text-indigo-700">
+                          {batch.targetParts?.map(part=>part.name).join('、')}
+                          {batch.missingTargets && <p role="alert">有类别已失效，请重新选择</p>}
                         </div>
                       )}
 
                       {/* 展开的图片缩略图 */}
                       {isExpanded && (
                         <div className="p-2 border-t border-slate-100 bg-white grid grid-cols-4 gap-1.5 max-h-40 overflow-y-auto">
-                          {batch.images.slice(0, 24).map(img => {
-                            const imgUrl = img.subgroup
-                              ? `/api/training/image/${encodeURIComponent(batch.folder)}/${encodeURIComponent(img.subgroup)}/${encodeURIComponent(img.name)}`
-                              : `/api/training/image/${encodeURIComponent(batch.folder)}/${encodeURIComponent(img.name)}`;
+                          {batch.images.slice(0, 24).map((img,index) => {
+                            const photo = batchPhoto(batch.folder, img);
                             return (
                               <button
                                 key={img.subgroup ? `${img.subgroup}/${img.name}` : img.name}
                                 type="button"
-                                onClick={() => setPreviewImage({ src: imgUrl, folder: batch.folder, name: img.subgroup ? `${img.subgroup}/${img.name}` : img.name })}
+                                onClick={() => setPreviewImage({ ...photo, photos:batch.images, index })}
                                 className="aspect-square rounded-md overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100"
                                 title={img.className ? `[${img.classId}:${img.className}] ${img.name}` : img.name}
                               >
                                 <img
-                                  src={imgUrl}
+                                  src={photo.src}
                                   alt={img.name}
                                   className="w-full h-full object-cover"
                                   onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
@@ -1258,7 +1331,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                           })}
                           {batch.images.length > 24 && (
                             <div className="col-span-4 text-center text-[10px] text-slate-400 pt-1">
-                              仅预览前 24 张（共 {batch.images.length} 张）
+                              放大后可翻阅全部 {batch.images.length} 张
                             </div>
                           )}
                         </div>
@@ -1279,13 +1352,14 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                   </span>
                 </div>
                 <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+                  {previewName && <DatasetPreview name={previewName} close={()=>setPreviewName('')}/>}
                   {mergedDatasets.map(ds => (
                     <div
                       key={ds.name}
                       className="rounded-lg border border-indigo-200/80 bg-white px-2.5 py-2 space-y-1"
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-xs font-bold text-slate-800 truncate" title={ds.name}>{ds.name}</span>
+                        <button type="button" className="text-xs font-bold text-indigo-700 truncate hover:underline" title={ds.name} onClick={()=>setPreviewName(ds.name)}>{ds.name}</button>
                         <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0 uppercase">
                           {ds.box_format}
                         </span>
@@ -1302,6 +1376,7 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                           来源：{ds.source_batches.join(' + ')}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" className="rounded bg-indigo-50 px-2 py-1 text-xs text-indigo-700 font-semibold" onClick={()=>setPreviewName(ds.name)}>详情</button>
                           <button
                             type="button"
                             onClick={() => {
@@ -2362,6 +2437,11 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
           className="fixed inset-0 z-modal flex items-center justify-center bg-black/80 p-4"
           onClick={closePreviewModal}
           onKeyDown={e => {
+            if (photoCount && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+              e.preventDefault();
+              turnPhoto(e.key === 'ArrowLeft' ? -1 : 1);
+              return;
+            }
             if (!previewImage.visType || !previewImage.sessionId) return;
             const vt = previewImage.visType;
             const list = visualizationImages[vt] || [];
@@ -2393,8 +2473,8 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
             onClick={e => e.stopPropagation()}
             className="relative flex flex-col items-center justify-center max-w-[92vw]"
           >
-            <div className="mb-3 flex items-center gap-3 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-white text-xs">
-              <span>{previewImage.name}</span>
+            <div className="mb-3 flex max-w-full items-center gap-3 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-white text-xs">
+              <span className="truncate" title={previewImage.name}>{previewImage.name}</span>
               <button
                 type="button"
                 onClick={closePreviewModal}
@@ -2405,6 +2485,17 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
               </button>
             </div>
             {renderPreviewContent()}
+            {photoCount > 0 && (
+              <div className="mt-3 flex items-center gap-3 text-white text-sm">
+                <button type="button" aria-disabled={photoIndex === 0}
+                  className="inline-flex items-center rounded-full py-2 px-3 bg-white/15 hover:bg-white/25 aria-disabled:opacity-40"
+                  onClick={()=>turnPhoto(-1)}><ChevronLeft size={18}/>上一张</button>
+                <span aria-live="polite" className="tabular-nums">{photoIndex+1} / {photoCount}</span>
+                <button type="button" aria-disabled={photoIndex === photoCount-1}
+                  className="inline-flex items-center rounded-full py-2 px-3 bg-white/15 hover:bg-white/25 aria-disabled:opacity-40"
+                  onClick={()=>turnPhoto(1)}>下一张<ChevronRight size={18}/></button>
+              </div>
+            )}
           </div>
         </div>,
         document.body
@@ -2516,6 +2607,210 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
                 className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5"
               >
                 {isLoadingWeights ? <><Loader2 size={13} className="animate-spin" />加载中...</> : <><Download size={13} />确认加载</>}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 原始批次文件合并弹窗（Portal + Esc 关闭） */}
+      {batchMergeOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={e => { if (e.target === e.currentTarget) closeBatchMergeModal(); }}
+        >
+          <div
+            ref={batchMergeDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-merge-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <GitMerge size={16} className="text-emerald-600" />
+                <h3 id="batch-merge-modal-title" className="text-sm font-bold text-slate-800">
+                  合并原始批次文件
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeBatchMergeModal}
+                disabled={mergingRawBatches}
+                className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-500"
+                aria-label="关闭合并批次弹窗"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                将多个原始批次的图片合并为<span className="font-semibold text-slate-800">一个新的原始批次</span>，合并后自动出现在「原始数据批次」中，可直接执行 SAM3 自动分割或 Agnes 多目标标注。
+              </p>
+
+              {batchMergeError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                  {batchMergeError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">合并方式</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBatchMergeMode('by_class')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      batchMergeMode === 'by_class'
+                        ? 'border-emerald-400 bg-emerald-50/70 ring-1 ring-emerald-200'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-800">按批次作为独立类别</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                      每个源批次转为独立类别子组，适合简单场景多目标 SAM3 标注与同源合成
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchMergeMode('flat')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      batchMergeMode === 'flat'
+                        ? 'border-emerald-400 bg-emerald-50/70 ring-1 ring-emerald-200'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-800">平铺合并为单批次</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                      所有原图直接合并到同一目录（自动防重名），适合同类或复杂场景统一标注
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">新批次名称（可选）</label>
+                <input
+                  type="text"
+                  value={batchMergeTargetName}
+                  onChange={e => setBatchMergeTargetName(e.target.value)}
+                  maxLength={60}
+                  placeholder="例如：multi_parts_batch（留空自动编号 image_fileN）"
+                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    勾选要合并的原始批次（已选 {batchMergeSelected.length} / {(imageList.batches || []).length}）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const all = (imageList.batches || []).map(b => b.folder);
+                      setBatchMergeSelected(batchMergeSelected.length === all.length ? [] : all);
+                    }}
+                    className="text-[11px] font-semibold text-emerald-600 hover:underline"
+                  >
+                    {batchMergeSelected.length === (imageList.batches || []).length ? '取消全选' : '全选全部'}
+                  </button>
+                </div>
+                <div className="max-h-56 overflow-y-auto space-y-1.5 border border-slate-200 rounded-xl p-2 bg-slate-50/50">
+                  {(imageList.batches || []).map(batch => {
+                    const checked = batchMergeSelected.includes(batch.folder);
+                    const hasSubgroups = Array.isArray(batch.classGroups) && batch.classGroups.length > 0;
+                    return (
+                      <div
+                        key={batch.folder}
+                        className={`px-2.5 py-2 rounded-lg border transition-colors ${
+                          checked ? 'bg-emerald-50/70 border-emerald-300' : 'bg-white border-slate-200/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setBatchMergeSelected(prev => [...prev, batch.folder]);
+                                } else {
+                                  setBatchMergeSelected(prev => prev.filter(f => f !== batch.folder));
+                                }
+                              }}
+                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-300"
+                            />
+                            <span className="text-xs font-bold text-slate-800 truncate">{batch.folder}</span>
+                          </span>
+                          <span className="text-[11px] text-slate-500 shrink-0">
+                            {batch.totalImages} 图 · {batch.totalAnnotations} 标
+                          </span>
+                        </label>
+                        {checked && batchMergeMode === 'by_class' && !hasSubgroups && (
+                          <div className="mt-1.5 pl-6 flex items-center gap-2">
+                            <span className="text-[11px] text-slate-500 shrink-0">对应工件：</span>
+                            <select
+                              value={batchMergeClassNames[batch.folder] ?? ''}
+                              onChange={e => setBatchMergeClassNames(prev => ({ ...prev, [batch.folder]: e.target.value }))}
+                              disabled={loadingPublishedParts}
+                              className="flex-1 px-2 py-1 text-[11px] bg-white border border-emerald-200 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-300"
+                            >
+                              <option value="">
+                                {loadingPublishedParts
+                                  ? '正在读取工件库...'
+                                  : publishedParts.length === 0
+                                    ? '工件库暂无已发布工件（请先在工件库发布）'
+                                    : '请选择已发布工件（SAM3 将按其识别标签分割）'}
+                              </option>
+                              {publishedParts.map(p => (
+                                <option key={p.id} value={p.spec.label}>
+                                  {p.name} · {p.spec.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {checked && batchMergeMode === 'by_class' && hasSubgroups && (
+                          <div className="mt-1 pl-6 text-[10px] text-emerald-700">
+                            已含 {batch.classGroups!.length} 个类别子组，将自动保留原类别拆分
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={batchMergeDeleteSources}
+                  onChange={e => setBatchMergeDeleteSources(e.target.checked)}
+                  className="rounded border-slate-300 text-rose-600 focus:ring-rose-300"
+                />
+                <span>合并完成后删除原批次（默认关闭，保留原批次更安全）</span>
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeBatchMergeModal}
+                disabled={mergingRawBatches}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-100"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleMergeRawBatches()}
+                disabled={mergingRawBatches || batchMergeSelected.length < 2 || missingWorkpieceBatches.length > 0}
+                className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5"
+              >
+                {mergingRawBatches ? <><Loader2 size={13} className="animate-spin" />合并中...</> : <><GitMerge size={13} />确认合并批次</>}
               </button>
             </div>
           </div>

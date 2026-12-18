@@ -5,7 +5,7 @@ export class PartError extends Error {}
 function requirePart(ok, msg) { if (!ok) throw new PartError(msg); }
 
 // Resolve versions from the catalog. Never accept label text or arbitrary image paths from clients.
-export async function resolveParts(catalog, selections, allowImages = false) {
+export async function resolveParts(catalog, selections, allowImages = false, mosaic = false) {
   requirePart(Array.isArray(selections) && selections.length, '请先选择已发布工件');
   requirePart(Array.isArray(selections) && selections.length <= 100, '工件选择无效');
 
@@ -19,24 +19,29 @@ export async function resolveParts(catalog, selections, allowImages = false) {
     requirePart(selection.label == null || selection.label === label, '工件标签已变更，请刷新并重选');
     requirePart(!/[,，\r\n]/.test(label) && !seen.has(label.toLowerCase()), '工件识别标签不能重复或包含逗号、换行');
     seen.add(label.toLowerCase());
-    parts.push({id:p.id, code:p.code, version:p.version, label});
+    const history = rows.filter(x=>x.kind==='workpieces' && (x.publishedAt || x.status==='published'));
+    const aliases = [...new Set(history.filter(x=>x.code===p.code).map(x=>x.spec.label))]
+      .filter(name=>name!==label && !history.some(x=>x.code!==p.code && x.spec.label===name));
+    parts.push({id:p.id, workpieceId:p.code, code:p.code, version:p.version, label, aliases});
     const images = selection.images ?? [];
     requirePart(Array.isArray(images) && (allowImages || !images.length), '参考图仅可用于视觉标注');
     for (const hash of images) {
-      requirePart(refs.length < 4, '最多选择 4 张参考图，需保留一张待标注图');
+      requirePart(refs.length < (mosaic ? 16 : 4), mosaic ? '拼图最多选择 16 张示意图' : '最多选择 4 张参考图，需保留一张待标注图');
       requirePart(p.spec.images?.includes(hash) && !refs.some(r => r.hash === hash), '参考图重复或不属于所选工件');
       const bytes = await catalog.image(hash);
       requirePart(bytes, '参考图已不可用');
       refs.push({label, hash, png:bytes.toString('base64')});
     }
   }
-  return { parts, refs };
+  return { parts, refs: mosaic && refs.length > 1 ? [{ tiles: refs }] : refs };
 }
 
 // Select annotated samples by class name, never by a batch-local numeric ID.
 export function preparePartDataset(root, output, parts, obb) {
   requirePart(fs.existsSync(root), '训练数据目录不存在，请先上传图片和标注');
   const names = parts.map(p => p.label);
+  const index = new Map(names.map((label,i)=>[label,i]));
+  parts.forEach((p,i)=>{for (const alias of p.aliases ?? []) if (!index.has(alias)) index.set(alias,i);});
   const counts = names.map(() => 0);
   const files = [];
   const dirs = dir => fs.readdirSync(dir,{withFileTypes:true})
@@ -54,7 +59,7 @@ export function preparePartDataset(root, output, parts, obb) {
         for (const line of fs.readFileSync(ann,'utf8').split(/\r?\n/)) {
           const [cid,...coords] = line.trim().split(/\s+/);
           if (!/^\d+$/.test(cid)) continue;
-          const id = names.indexOf(labels[Number(cid)]);
+          const id = index.get(labels[Number(cid)]) ?? -1;
           if (id < 0 || coords.length !== (obb ? 8 : 4) || !coords.every(v=>Number.isFinite(+v))) continue;
           counts[id]++;
           lines.push([id,...coords].join(' '));
