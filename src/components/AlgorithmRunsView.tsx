@@ -172,6 +172,38 @@ export default function AlgorithmRunsView({ recordKey, onSelect }: { recordKey: 
   </section>;
 }
 
+function HardExampleButton({ runId, stepId }: { runId: string; stepId: number }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'err'>('idle');
+  const [msg, setMsg] = useState('');
+  const importHard = async () => {
+    if (state === 'busy') return;
+    setState('busy');
+    setMsg('');
+    try {
+      const res = await fetch('/api/training/hard-examples/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId, stepId, targetBatch: 'hard_examples' })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || '回流失败');
+      setState('done');
+      setMsg(json.message || '已回流至 hard_examples');
+    } catch (e: any) {
+      setState('err');
+      setMsg(e?.message || '回流失败');
+    }
+  };
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button type="button" className={button} disabled={state === 'busy'} onClick={() => void importHard()}>
+        {state === 'busy' ? '回流中…' : state === 'done' ? '已回流至难例批次' : '回流为难例（再标注）'}
+      </button>
+      {msg && <span className={`text-xs ${state === 'err' ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-300'}`}>{msg}</span>}
+    </div>
+  );
+}
+
 function RunDetails({ visible }: { visible: RunDetail }) {
   const { go } = useProductionLinks();
   const production = visible.parameters.production;
@@ -233,7 +265,10 @@ function RunDetails({ visible }: { visible: RunDetail }) {
               <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{(step.output as { candidates: unknown[] }).candidates.map((candidate, i) => `${i + 1}. ${JSON.stringify(candidate)}`).join('\n')}</pre>
             </details>
           )}
-          {step.has_image ? <Evidence url={runImage(visible.id, step.id)} /> : step.status !== 'running' && <p className="mt-1 text-xs text-[var(--text-muted)]">没有保存结果图</p>}
+          {step.has_image ? <>
+            <Evidence url={runImage(visible.id, step.id)} />
+            <HardExampleButton runId={visible.id} stepId={step.id} />
+          </> : step.status !== 'running' && <p className="mt-1 text-xs text-[var(--text-muted)]">没有保存结果图</p>}
         </div>)}
       </details>;
     })}

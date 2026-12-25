@@ -579,6 +579,19 @@ const AlgorithmTrainingPanel: React.FC<AlgorithmTrainingPanelProps> = ({
     await fetchTrainingVisualizations(session.id);
   };
 
+  // 若当前可视化标签无图而其他标签有图，自动切换至首个有图标签
+  useEffect(() => {
+    if (!activeVisSessionId) return;
+    if ((visualizationImages[activeVisType]?.length ?? 0) > 0) return;
+    const fallbackType = (['train_batch', 'val_result', 'predict_result'] as const).find(
+      t => (visualizationImages[t]?.length ?? 0) > 0
+    );
+    if (fallbackType && fallbackType !== activeVisType) {
+      setActiveVisType(fallbackType);
+      setActiveVisIndex(0);
+    }
+  }, [activeVisSessionId, activeVisType, visualizationImages]);
+
   // 保存训练历史备注
   const handleSaveSessionNote = async (sessionId: number) => {
     setSavingNote(true);

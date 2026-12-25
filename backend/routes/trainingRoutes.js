@@ -1053,6 +1053,73 @@ if (!fs.existsSync(TRAIN_OUTPUT_DIR)) {
   fs.mkdirSync(TRAIN_OUTPUT_DIR, { recursive: true });
 }
 
+function discoverSessionVisualizations(outputDir) {
+  const result = { train_batch: [], val_result: [], predict_result: [] };
+  if (!outputDir || !fs.existsSync(outputDir)) return result;
+
+  const progressFile = path.join(outputDir, 'training_progress.json');
+  const normList = (val) => {
+    const arr = Array.isArray(val) ? val : (val ? [val] : []);
+    return arr.filter(p => typeof p === 'string' && p.trim() && fs.existsSync(p));
+  };
+
+  if (fs.existsSync(progressFile)) {
+    try {
+      const progress = JSON.parse(fs.readFileSync(progressFile, 'utf-8'));
+      if (progress?.images) {
+        result.train_batch = normList(progress.images.train_batch);
+        result.val_result = normList(progress.images.val_result);
+        result.predict_result = normList(progress.images.predict_result);
+      }
+    } catch {}
+  }
+
+  // 若 training_progress.json 未记录或路径已移动，自动扫描 outputDir 及一级子目录中的 Ultralytics 可视化图
+  if (!result.train_batch.length || !result.val_result.length || !result.predict_result.length) {
+    const scanDirs = [outputDir];
+    try {
+      for (const ent of fs.readdirSync(outputDir, { withFileTypes: true })) {
+        if (ent.isDirectory() && !ent.name.startsWith('.') && ent.name !== 'weights') {
+          scanDirs.push(path.join(outputDir, ent.name));
+        }
+      }
+    } catch {}
+
+    const foundTrain = [];
+    const foundVal = [];
+    const foundPred = [];
+    for (const dir of scanDirs) {
+      let files = [];
+      try { files = fs.readdirSync(dir); } catch { continue; }
+      for (const f of files.sort()) {
+        if (!/\.(jpg|jpeg|png)$/i.test(f)) continue;
+        const full = path.join(dir, f);
+        try { if (!fs.statSync(full).isFile()) continue; } catch { continue; }
+        const lower = f.toLowerCase();
+        if (/^train_batch\d*\./i.test(lower)) {
+          foundTrain.push(full);
+        } else if (/^val_batch\d*_pred\./i.test(lower)) {
+          foundPred.push(full);
+        } else if (
+          /^val_batch\d*_labels\./i.test(lower)
+          || lower === 'results.png'
+          || /^confusion_matrix/i.test(lower)
+          || /curve\.png$/i.test(lower)
+          || /^labels(_correlogram)?\.jpg$/i.test(lower)
+        ) {
+          foundVal.push(full);
+        }
+      }
+    }
+
+    if (!result.train_batch.length) result.train_batch = foundTrain;
+    if (!result.val_result.length) result.val_result = foundVal;
+    if (!result.predict_result.length) result.predict_result = foundPred;
+  }
+
+  return result;
+}
+
 // --------------------------------------------------------
 // 训练可视化图片访问路由
 // GET /api/training/visualization/:sessionId/:imageType
@@ -1072,28 +1139,17 @@ router.get('/training/visualization/:sessionId/:imageType/:index?', async (req, 
       return res.status(404).json({ success: false, error: '训练会话不存在' });
     }
 
-    const progressFile = path.join(session.output_dir, 'training_progress.json');
-    let imagePath = null;
-
-    if (fs.existsSync(progressFile)) {
-      try {
-        const progress = JSON.parse(fs.readFileSync(progressFile, 'utf-8'));
-        const imageArray = progress?.images?.[imageType];
-        if (Array.isArray(imageArray) && imageArray.length > 0) {
-          const idx = index !== undefined ? parseInt(index) : 0;
-          imagePath = imageArray[idx] || imageArray[0];
-        } else if (typeof imageArray === 'string') {
-          imagePath = imageArray;
-        }
-      } catch {}
-    }
+    const images = discoverSessionVisualizations(session.output_dir);
+    const imageArray = images[imageType] || [];
+    const idx = index !== undefined ? parseInt(index, 10) : 0;
+    const imagePath = imageArray[idx] || imageArray[0] || null;
 
     if (!imagePath || !fs.existsSync(imagePath)) {
       return res.status(404).json({ success: false, error: '图片不存在或路径为空' });
     }
 
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Type', imagePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
     res.sendFile(imagePath);
   } catch (error) {
     console.error('获取训练可视化图片失败:', error);
@@ -1112,25 +1168,10 @@ router.get('/training/visualizations/:sessionId', async (req, res) => {
     const sessionsResult = await trainingModel.getSessions({ page: 1, pageSize: 1000, status: '' });
     const session = (sessionsResult.rows || []).find(s => String(s.id) === String(sessionId));
     if (!session || !session.output_dir) {
-      return res.json({ success: true, train_batch: null, val_result: null, predict_result: null, message: '训练会话不存在' });
+      return res.json({ success: true, train_batch: [], val_result: [], predict_result: [], message: '训练会话不存在' });
     }
 
-    const outputDir = session.output_dir;
-    const progressFile = path.join(outputDir, 'training_progress.json');
-
-    let images = { train_batch: [], val_result: [], predict_result: [] };
-    if (fs.existsSync(progressFile)) {
-      try {
-        const progress = JSON.parse(fs.readFileSync(progressFile, 'utf-8'));
-        if (progress?.images) {
-          images = {
-            train_batch: Array.isArray(progress.images.train_batch) ? progress.images.train_batch : (progress.images.train_batch ? [progress.images.train_batch] : []),
-            val_result: Array.isArray(progress.images.val_result) ? progress.images.val_result : (progress.images.val_result ? [progress.images.val_result] : []),
-            predict_result: Array.isArray(progress.images.predict_result) ? progress.images.predict_result : (progress.images.predict_result ? [progress.images.predict_result] : [])
-          };
-        }
-      } catch {}
-    }
+    const images = discoverSessionVisualizations(session.output_dir);
 
     res.json({
       success: true,
@@ -3982,6 +4023,54 @@ router.delete('/training/datasets/:name', async (req, res) => {
   } catch (error) {
     console.error('[数据集] 删除合成数据集失败:', error);
     res.status(500).json({ success: false, error: '删除合成数据集失败: ' + error.message });
+  }
+});
+
+/**
+ * POST /api/training/hard-examples/import - 难例一键回流（D6：从溯源记录复制步骤结果图至训练批次）
+ */
+router.post('/training/hard-examples/import', async (req, res) => {
+  try {
+    const runId = String(req.body?.runId || '').trim();
+    const stepId = Number(req.body?.stepId);
+    const rawTarget = String(req.body?.targetBatch || 'hard_examples').trim();
+    const targetBatch = rawTarget
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .replace(/\.\.+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 60) || 'hard_examples';
+
+    if (!runId || !Number.isInteger(stepId) || stepId <= 0) {
+      return res.status(400).json({ success: false, error: '缺少有效的 runId 或 stepId' });
+    }
+
+    const { createAlgorithmRunModel } = await import('../db/algorithmRunModel.js');
+    const runs = createAlgorithmRunModel();
+    const img = await runs.stepImage(runId, stepId);
+    if (!img || !img.buffer) {
+      return res.status(404).json({ success: false, error: '该步骤没有可回流的结果图像' });
+    }
+
+    const batchDir = resolveBatchDir(targetBatch);
+    if (!batchDir) {
+      return res.status(400).json({ success: false, error: '目标难例批次名称无效' });
+    }
+    fs.mkdirSync(batchDir, { recursive: true });
+
+    const ext = img.mime && img.mime.includes('png') ? '.png' : '.jpg';
+    const safeRun = runId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-12) || 'run';
+    const filename = `hard_${safeRun}_s${stepId}_${Date.now()}${ext}`;
+    fs.writeFileSync(path.join(batchDir, filename), img.buffer);
+
+    res.json({
+      success: true,
+      batch: targetBatch,
+      filename,
+      message: `已回流难例样本至批次「${targetBatch}」（${filename}），可前往「模型训练」重新标注与再训练`
+    });
+  } catch (error) {
+    console.error('[难例回流] 导入失败:', error);
+    res.status(500).json({ success: false, error: '难例回流失败: ' + error.message });
   }
 });
 
