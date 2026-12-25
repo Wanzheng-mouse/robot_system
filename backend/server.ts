@@ -21,6 +21,7 @@ import systemRoutes from './routes/systemRoutes.js';
 import logRoutes from './routes/logRoutes.js';
 import modelRoutes from './routes/modelRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import trainingRoutes from './routes/trainingRoutes.js';
 import cameraRoutes from './routes/cameraRoutes.js';
 import robotRoutes from './routes/robotRoutes.js';
@@ -174,6 +175,7 @@ async function startServer() {
   app.use('/api', requireAuth, logRoutes);
   app.use('/api', requireAuth, modelRoutes);
   app.use('/api', requireAuth, taskRoutes);
+  app.use('/api', requireAuth, dashboardRoutes);
   app.use('/api', requireAuth, trainingRoutes);
   app.use('/api', requireAuth, cameraRoutes);
   app.use('/api', requireAuth, robotRoutes);

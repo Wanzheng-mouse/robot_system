@@ -32,6 +32,7 @@ import ProductionCatalog from './components/Production/ProductionCatalog';
 import { ProductionLinks, type LinkTarget } from './components/Production/links';
 import LogView from './components/LogView';
 import SystemMaintenanceView from './components/SystemMaintenanceView';
+import ProductionDashboardView from './components/ProductionDashboardView';
 import LoginView from './components/LoginView';
 import NoticeModal from './components/NoticeModal';
 import { useMessageCenterController } from './components/MessageCenter';
@@ -42,6 +43,7 @@ import SafetyBanner from './components/SafetyBanner';
 import { useRobotSafety } from './hooks/useRobotSafety';
 
 const tabLabelMap: Record<TabKey, string> = {
+  dashboard: '生产看板',
   monitor: '可视化监控',
   trace: '溯源记录',
   teach: '示教器控制',
@@ -442,6 +444,14 @@ const AppContent: React.FC<AppContentProps> = ({
       case 'workpieces':
         return <ProductionCatalog key={activeTab} kind={activeTab} role={user.role} navigate={selectTab}
           maintenance={systemMode === 'MAINTENANCE'} editing={catalogEditing} />;
+      case 'dashboard':
+        return (
+          <ProductionDashboardView
+            userRole={user.role}
+            onOpenTaskManager={() => setActiveTab('task')}
+            onOpenTrace={openTrace}
+          />
+        );
       case 'task':
         return (
           <TaskView
@@ -473,9 +483,9 @@ const AppContent: React.FC<AppContentProps> = ({
 
   // 权限检查：如果当前 Tab 不在用户角色允许范围内，重置到第一个允许的 Tab
   const allowedTabs = {
-    admin: ['monitor', 'trace', 'teach', 'config', 'task', 'log', 'maintenance', 'flow', 'workpieces', 'recipes'],
-    operator: ['monitor', 'trace', 'task', 'workpieces', 'recipes'],
-    engineer: ['monitor', 'trace', 'task', 'teach', 'config', 'log', 'maintenance', 'flow', 'workpieces', 'recipes']
+    admin: ['dashboard', 'monitor', 'trace', 'teach', 'config', 'task', 'log', 'maintenance', 'flow', 'workpieces', 'recipes'],
+    operator: ['dashboard', 'monitor', 'trace', 'task', 'workpieces', 'recipes'],
+    engineer: ['dashboard', 'monitor', 'trace', 'task', 'teach', 'config', 'log', 'maintenance', 'flow', 'workpieces', 'recipes']
   };
 
   const currentAllowedTabs = allowedTabs[user.role] || [];
