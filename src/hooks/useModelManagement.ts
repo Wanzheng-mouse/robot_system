@@ -20,6 +20,7 @@ export interface Model {
   num_classes?: number;
   val_map?: number | null;
   note?: string;
+  stage?: 'dev' | 'staging' | 'prod';
 }
 
 async function parseJsonSafe(res: Response, fallback: string) {

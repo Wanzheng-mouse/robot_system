@@ -783,4 +783,153 @@ router.put('/models/:id/activate', requireControlRole, async (req, res) => {
   }
 });
 
+/**
+ * PATCH /api/models/:id/stage - 更新模型版本发布阶段（D5：dev / staging / prod）
+ */
+router.patch('/models/:id/stage', requireControlRole, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const stage = String(req.body?.stage || '').trim();
+    if (!['dev', 'staging', 'prod'].includes(stage)) {
+      return res.status(400).json({ success: false, error: 'stage 必须为 dev / staging / prod' });
+    }
+    const model = await modelModel.getModelById(id);
+    if (!model) {
+      return res.status(404).json({ success: false, error: '模型不存在' });
+    }
+    await modelModel.updateModelStage(id, stage);
+    const stageLabel = stage === 'prod' ? '生产(prod)' : stage === 'staging' ? '灰度(staging)' : '开发(dev)';
+    await logService.writeTyped({
+      event_type: 'system',
+      sub_type: 'model',
+      level: 'info',
+      message: `更新模型「${model.name}」发布阶段为 ${stageLabel}`,
+      operator: req.user?.username || '系统'
+    });
+    res.json({ success: true, id, stage, message: `模型阶段已更新为 ${stageLabel}` });
+  } catch (error) {
+    console.error('更新模型阶段失败:', error);
+    res.status(500).json({ success: false, error: '更新模型阶段失败' });
+  }
+});
+
+/**
+ * GET /api/models/:id/evaluation - 解析并返回模型评估报告（D4：results.csv 指标、Loss 趋势与评估图清单）
+ */
+router.get('/models/:id/evaluation', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const model = await modelModel.getModelById(id);
+    if (!model) {
+      return res.status(404).json({ success: false, error: '模型不存在' });
+    }
+
+    let outputDir = null;
+    if (model.training_session_id != null) {
+      const { createDatabase } = await import('../db/database.js');
+      const tDb = createDatabase('training.db');
+      const session = await new Promise((resolve) => {
+        tDb.get('SELECT id, output_dir, epochs, model_type, val_map, created_at FROM training_sessions WHERE id = ?', [model.training_session_id], (_e, row) => resolve(row || null));
+      });
+      tDb.close();
+      if (session?.output_dir && fs.existsSync(session.output_dir)) {
+        outputDir = session.output_dir;
+      }
+    }
+    if (!outputDir && model.file_path && fs.existsSync(model.file_path)) {
+      const parent = path.dirname(model.file_path);
+      const grand = path.dirname(parent);
+      if (fs.existsSync(path.join(grand, 'results.csv'))) outputDir = grand;
+      else if (fs.existsSync(path.join(parent, 'results.csv'))) outputDir = parent;
+    }
+
+    let csvPath = null;
+    if (outputDir) {
+      const direct = path.join(outputDir, 'results.csv');
+      if (fs.existsSync(direct)) {
+        csvPath = direct;
+      } else {
+        try {
+          for (const ent of fs.readdirSync(outputDir, { withFileTypes: true })) {
+            if (ent.isDirectory()) {
+              const nested = path.join(outputDir, ent.name, 'results.csv');
+              if (fs.existsSync(nested)) { csvPath = nested; break; }
+            }
+          }
+        } catch {}
+      }
+    }
+
+    const epochs = [];
+    let summary = null;
+    if (csvPath && fs.existsSync(csvPath)) {
+      const lines = fs.readFileSync(csvPath, 'utf-8').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length >= 2) {
+        const headers = lines[0].split(',').map(h => h.trim());
+        const findCol = (patterns) => headers.findIndex(h => patterns.some(re => re.test(h)));
+        const iEpoch = findCol([/^epoch$/i]);
+        const iP = findCol([/precision/i]);
+        const iR = findCol([/recall/i]);
+        const iMap50 = findCol([/mAP50\(B\)/i, /mAP50$/i]);
+        const iMap5095 = findCol([/mAP50-95/i]);
+        const iBoxLoss = findCol([/train\/box_loss/i, /box_loss/i]);
+        const iClsLoss = findCol([/train\/cls_loss/i, /cls_loss/i]);
+
+        for (let r = 1; r < lines.length; r++) {
+          const cols = lines[r].split(',').map(v => v.trim());
+          const numAt = (idx) => (idx >= 0 && cols[idx] !== undefined && cols[idx] !== '' ? Number(cols[idx]) : null);
+          epochs.push({
+            epoch: numAt(iEpoch) ?? r,
+            precision: numAt(iP),
+            recall: numAt(iR),
+            map50: numAt(iMap50),
+            map50_95: numAt(iMap5095),
+            box_loss: numAt(iBoxLoss),
+            cls_loss: numAt(iClsLoss)
+          });
+        }
+        if (epochs.length > 0) {
+          const last = epochs[epochs.length - 1];
+          const best = epochs.reduce((acc, cur) => ((cur.map50 ?? -1) > (acc.map50 ?? -1) ? cur : acc), epochs[0]);
+          summary = {
+            totalEpochs: epochs.length,
+            finalPrecision: last.precision,
+            finalRecall: last.recall,
+            finalMap50: last.map50,
+            finalMap50_95: last.map50_95,
+            bestMap50: best.map50,
+            bestEpoch: best.epoch
+          };
+        }
+      }
+    }
+
+    const artifacts = [];
+    if (csvPath) {
+      const scanDir = path.dirname(csvPath);
+      const known = ['results.png', 'confusion_matrix.png', 'confusion_matrix_normalized.png', 'PR_curve.png', 'F1_curve.png', 'P_curve.png', 'R_curve.png'];
+      for (const name of known) {
+        if (fs.existsSync(path.join(scanDir, name))) artifacts.push(name);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        modelId: id,
+        modelName: model.name,
+        stage: model.stage || 'dev',
+        trainingSessionId: model.training_session_id ?? null,
+        hasCsv: Boolean(csvPath),
+        summary,
+        epochs: epochs.slice(-50),
+        artifacts
+      }
+    });
+  } catch (error) {
+    console.error('读取模型评估报告失败:', error);
+    res.status(500).json({ success: false, error: '读取模型评估报告失败' });
+  }
+});
+
 export default router;

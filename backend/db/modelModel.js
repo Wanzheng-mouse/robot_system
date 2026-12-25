@@ -30,7 +30,8 @@ export const init = async () => {
         validation_error TEXT DEFAULT '',
         training_session_id INTEGER DEFAULT NULL,
         class_names TEXT DEFAULT '[]',
-        num_classes INTEGER DEFAULT 0
+        num_classes INTEGER DEFAULT 0,
+        stage TEXT DEFAULT 'dev'
       )
     `, [], (err) => { if (err) console.error('创建models表失败:', err); resolve(); });
   });
@@ -92,6 +93,15 @@ export const init = async () => {
           db.run(`ALTER TABLE models ADD COLUMN num_classes INTEGER DEFAULT 0`, [], (err2) => {
             if (err2) console.error('迁移num_classes失败:', err2);
             else console.log('[Model] 已迁移 num_classes 列到 models 表');
+            r();
+          });
+        }));
+      }
+      if (!colNames.includes('stage')) {
+        migrations.push(new Promise(r => {
+          db.run(`ALTER TABLE models ADD COLUMN stage TEXT DEFAULT 'dev'`, [], (err2) => {
+            if (err2) console.error('迁移stage失败:', err2);
+            else console.log('[Model] 已迁移 stage 列到 models 表');
             r();
           });
         }));
@@ -403,6 +413,19 @@ export const updateModelValidation = (id, isValid, validationError = '') => {
     db.run(`UPDATE models SET is_valid = ?, validation_error = ? WHERE id = ?`, [isValid ? 1 : 0, validationError, id], function(err) {
       if (err) reject(err);
       else resolve({ id, is_valid: isValid ? 1 : 0, validation_error: validationError });
+    });
+  });
+};
+
+/**
+ * 更新模型发布阶段（dev / staging / prod）
+ */
+export const updateModelStage = (id, stage) => {
+  const safeStage = ['dev', 'staging', 'prod'].includes(stage) ? stage : 'dev';
+  return new Promise((resolve, reject) => {
+    db.run(`UPDATE models SET stage = ? WHERE id = ?`, [safeStage, id], function(err) {
+      if (err) reject(err);
+      else resolve({ id: Number(id), stage: safeStage, changes: this.changes });
     });
   });
 };

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Upload, Trash2, RefreshCw, CheckCircle2, XCircle, AlertCircle, Loader2,
   X, FolderOpen, Database, Crosshair, Circle, ShieldCheck, Pencil, Check,
-  HardDrive, FileWarning, Sparkles, Tag, Search, Download, Type, AlertTriangle
+  HardDrive, FileWarning, Sparkles, Tag, Search, Download, Type, AlertTriangle, BarChart3
 } from 'lucide-react';
 import { RoleType } from '../types';
 import { Model } from '../hooks/useModelManagement';
@@ -107,6 +107,58 @@ const ModelManagementPanel: React.FC<ModelManagementPanelProps> = ({
   const [localNote, setLocalNote] = useState('');
   const [localSkipValidate, setLocalSkipValidate] = useState(true);
   const [registeringLocal, setRegisteringLocal] = useState(false);
+
+  // D4 / D5：模型评估报告弹窗与阶段流转状态
+  const [stageUpdatingId, setStageUpdatingId] = useState<number | null>(null);
+  const [evalModalModel, setEvalModalModel] = useState<Model | null>(null);
+  const [evalLoading, setEvalLoading] = useState(false);
+  const [evalData, setEvalData] = useState<any>(null);
+  const [evalError, setEvalError] = useState<string | null>(null);
+
+  const closeEvalModal = useCallback(() => setEvalModalModel(null), []);
+  const evalDialogRef = useDialogFocus<HTMLDivElement>(Boolean(evalModalModel), closeEvalModal);
+
+  const handleStageChange = async (model: Model, nextStage: 'dev' | 'staging' | 'prod') => {
+    setStageUpdatingId(model.id);
+    try {
+      const res = await fetch(`/api/models/${model.id}/stage`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: nextStage })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        notify('error', json.error || '更新阶段失败');
+        return;
+      }
+      await fetchAllModels();
+      notify('success', json.message || '模型阶段已更新');
+    } catch {
+      notify('error', '更新模型阶段失败，请检查后端服务');
+    } finally {
+      setStageUpdatingId(null);
+    }
+  };
+
+  const openEvaluationModal = async (model: Model) => {
+    setEvalModalModel(model);
+    setEvalLoading(true);
+    setEvalData(null);
+    setEvalError(null);
+    try {
+      const res = await fetch(`/api/models/${model.id}/evaluation`);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setEvalError(json.error || '读取评估报告失败');
+        return;
+      }
+      setEvalData(json.data);
+    } catch {
+      setEvalError('读取评估报告失败，请检查后端服务');
+    } finally {
+      setEvalLoading(false);
+    }
+  };
 
   const detectionInputRef = useRef<HTMLInputElement>(null);
   const segmentInputRef = useRef<HTMLInputElement>(null);
@@ -656,6 +708,28 @@ const ModelManagementPanel: React.FC<ModelManagementPanelProps> = ({
 
             <button
               type="button"
+              onClick={() => void openEvaluationModal(model)}
+              title="查看该模型的训练评估指标（Precision / Recall / mAP / Loss）"
+              className="ds-btn ds-btn-secondary ds-btn-xs"
+            >
+              <BarChart3 size={12} />
+              评估报告
+            </button>
+
+            <select
+              aria-label={`切换模型 ${model.name} 发布阶段`}
+              value={model.stage || 'dev'}
+              disabled={stageUpdatingId === model.id}
+              onChange={e => void handleStageChange(model, e.target.value as 'dev' | 'staging' | 'prod')}
+              className="px-2 py-1 text-[11px] font-bold rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
+            >
+              <option value="dev">开发 (dev)</option>
+              <option value="staging">灰度 (staging)</option>
+              <option value="prod">生产 (prod)</option>
+            </select>
+
+            <button
+              type="button"
               onClick={() => handleDownloadWeight(model)}
               disabled={isMissing}
               title={isMissing ? '磁盘文件缺失，无法下载' : '下载权重文件到本地'}
@@ -1059,6 +1133,124 @@ const ModelManagementPanel: React.FC<ModelManagementPanelProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+      {/* D4：模型评估报告弹窗（Portal + Esc 关闭） */}
+      {evalModalModel && createPortal(
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={e => { if (e.target === e.currentTarget) closeEvalModal(); }}
+        >
+          <div
+            ref={evalDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="model-eval-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2 min-w-0">
+                <BarChart3 size={16} className="text-indigo-600 shrink-0" />
+                <h3 id="model-eval-modal-title" className="text-sm font-bold text-slate-800 truncate">
+                  模型评估报告 · {evalModalModel.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeEvalModal}
+                aria-label="关闭评估报告弹窗"
+                className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-500"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {evalLoading ? (
+                <div className="py-10 flex flex-col items-center gap-2 text-slate-500">
+                  <Loader2 size={20} className="animate-spin text-indigo-500" />
+                  <span>正在解析训练评估指标 (results.csv)…</span>
+                </div>
+              ) : evalError ? (
+                <div className="px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{evalError}</div>
+              ) : evalData?.hasCsv && evalData?.summary ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+                      <div className="text-[11px] text-slate-500">最佳 mAP@0.5</div>
+                      <div className="text-base font-black text-indigo-700 mt-0.5">
+                        {evalData.summary.bestMap50 != null ? `${(evalData.summary.bestMap50 * 100).toFixed(2)}%` : '—'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">Epoch {evalData.summary.bestEpoch ?? '—'}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="text-[11px] text-slate-500">末轮 mAP@0.5:0.95</div>
+                      <div className="text-base font-black text-slate-800 mt-0.5">
+                        {evalData.summary.finalMap50_95 != null ? `${(evalData.summary.finalMap50_95 * 100).toFixed(2)}%` : '—'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">总轮数 {evalData.summary.totalEpochs}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="text-[11px] text-slate-500">精确率 Precision</div>
+                      <div className="text-base font-black text-emerald-700 mt-0.5">
+                        {evalData.summary.finalPrecision != null ? `${(evalData.summary.finalPrecision * 100).toFixed(2)}%` : '—'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="text-[11px] text-slate-500">召回率 Recall</div>
+                      <div className="text-base font-black text-amber-700 mt-0.5">
+                        {evalData.summary.finalRecall != null ? `${(evalData.summary.finalRecall * 100).toFixed(2)}%` : '—'}
+                      </div>
+                    </div>
+                  </div>
+                  {Array.isArray(evalData.artifacts) && evalData.artifacts.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                      <div className="font-bold text-slate-700 mb-1.5">已生成的评估图表产物</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {evalData.artifacts.map((art: string) => (
+                          <span key={art} className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[11px] text-slate-600">{art}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">最近训练轮次明细</div>
+                    <div className="max-h-56 overflow-y-auto">
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <thead className="bg-slate-50/80 text-slate-500 sticky top-0">
+                          <tr>
+                            <th className="px-2.5 py-1.5">Epoch</th>
+                            <th className="px-2.5 py-1.5">P</th>
+                            <th className="px-2.5 py-1.5">R</th>
+                            <th className="px-2.5 py-1.5">mAP50</th>
+                            <th className="px-2.5 py-1.5">mAP50-95</th>
+                            <th className="px-2.5 py-1.5">BoxLoss</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {[...(evalData.epochs || [])].reverse().slice(0, 20).map((row: any, i: number) => (
+                            <tr key={i} className="hover:bg-slate-50">
+                              <td className="px-2.5 py-1">{row.epoch}</td>
+                              <td className="px-2.5 py-1">{row.precision != null ? row.precision.toFixed(3) : '—'}</td>
+                              <td className="px-2.5 py-1">{row.recall != null ? row.recall.toFixed(3) : '—'}</td>
+                              <td className="px-2.5 py-1 font-bold text-indigo-700">{row.map50 != null ? row.map50.toFixed(3) : '—'}</td>
+                              <td className="px-2.5 py-1">{row.map50_95 != null ? row.map50_95.toFixed(3) : '—'}</td>
+                              <td className="px-2.5 py-1 text-slate-500">{row.box_loss != null ? row.box_loss.toFixed(3) : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="py-8 text-center text-slate-500 space-y-1">
+                  <p className="font-semibold text-slate-700">该权重未关联本地训练评估日志（results.csv）</p>
+                  <p className="text-[11px] text-slate-400">外部直接上传或本地注册的预训练权重无训练过程 CSV，可通过在线训练生成完整评估报告。</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>,
         document.body
