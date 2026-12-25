@@ -148,29 +148,63 @@ class TargetSelector:
             x2, y2 = pts.max(axis=0)
             return [float(x1), float(y1), float(x2), float(y2)]
 
-        # 自动选择模式：根据策略挑选目标
+        def box_area(bb):
+            if not bb or len(bb) != 4:
+                return 0.0
+            return max(0.0, bb[2] - bb[0]) * max(0.0, bb[3] - bb[1])
+
+        def overlap_ratio(bb_a, bb_b):
+            if not bb_a or not bb_b:
+                return 0.0
+            ix1, iy1 = max(bb_a[0], bb_b[0]), max(bb_a[1], bb_b[1])
+            ix2, iy2 = min(bb_a[2], bb_b[2]), min(bb_a[3], bb_b[3])
+            inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+            area_a = box_area(bb_a)
+            return inter / area_a if area_a > 1e-6 else 0.0
+
+        bboxes = [bbox_of(det) for det in detections]
+        order_indices = list(range(len(detections)))
+
+        # 自动选择模式：根据策略挑选目标并生成多目标抓取排序队列 (A7)
         if strategy == 'confidence':
             confidences = [float(det.get('confidence') or 0) for det in detections]
-            best_idx = int(np.argmax(confidences))
+            order_indices.sort(key=lambda i: -confidences[i])
+            best_idx = order_indices[0]
         elif strategy == 'largest':
-            areas = []
-            for det in detections:
-                bb = bbox_of(det)
-                areas.append((bb[2] - bb[0]) * (bb[3] - bb[1]) if bb and len(bb) == 4 else 0)
-            best_idx = int(np.argmax(areas))
+            areas = [box_area(bb) for bb in bboxes]
+            order_indices.sort(key=lambda i: -areas[i])
+            best_idx = order_indices[0]
         elif strategy == 'center':
             h, w = image.shape[:2]
             cx0, cy0 = w / 2.0, h / 2.0
             distances = []
-            for det in detections:
-                bb = bbox_of(det)
+            for bb in bboxes:
                 if not bb or len(bb) != 4:
                     distances.append(float('inf'))
                     continue
                 cx = (bb[0] + bb[2]) / 2.0
                 cy = (bb[1] + bb[3]) / 2.0
                 distances.append((cx - cx0) ** 2 + (cy - cy0) ** 2)
-            best_idx = int(np.argmin(distances))
+            order_indices.sort(key=lambda i: distances[i])
+            best_idx = order_indices[0]
+        elif strategy == 'top_clear':
+            # A7 无遮挡优先（混装料框）：重叠度最低优先，同重叠度按置信度降序
+            occ_scores = []
+            for i, bb_i in enumerate(bboxes):
+                total_ov = sum(overlap_ratio(bb_i, bboxes[j]) for j in range(len(bboxes)) if j != i)
+                occ_scores.append(round(total_ov, 4))
+                detections[i]["occlusion_score"] = occ_scores[i]
+            order_indices.sort(key=lambda i: (occ_scores[i], -float(detections[i].get('confidence') or 0)))
+            best_idx = order_indices[0]
+        elif strategy == 'nearest_origin':
+            # A7 最近邻顺序优先：按 (y, x) 扫描顺序稳定拾取
+            def origin_key(i):
+                bb = bboxes[i]
+                if not bb or len(bb) != 4:
+                    return (float('inf'), float('inf'))
+                return ((bb[1] + bb[3]) / 2.0, (bb[0] + bb[2]) / 2.0)
+            order_indices.sort(key=origin_key)
+            best_idx = order_indices[0]
         else:
             # 默认：灰度重心离群原则
             centroids = []
@@ -201,7 +235,19 @@ class TargetSelector:
                     current_dist_sum += d
                 dist_sums.append(current_dist_sum)
 
-            best_idx = int(np.argmax(dist_sums))
+            order_indices.sort(key=lambda i: -dist_sums[i])
+            best_idx = order_indices[0]
+
+        ranked_targets = []
+        for rank, idx_i in enumerate(order_indices, start=1):
+            detections[idx_i]["pick_rank"] = rank
+            ranked_targets.append({
+                "index": idx_i,
+                "pick_rank": rank,
+                "label": detections[idx_i].get("label"),
+                "confidence": detections[idx_i].get("confidence"),
+                "occlusion_score": detections[idx_i].get("occlusion_score", 0.0),
+            })
 
         selected = detections[best_idx]
         selected["is_selected"] = True
@@ -213,6 +259,7 @@ class TargetSelector:
             "selected_target": selected,
             "selected_index": best_idx,
             "all_targets": detections,
+            "ranked_targets": ranked_targets,
             "selection_mode": "auto",
             "strategy": strategy,
             "visual_summary": visual_summary

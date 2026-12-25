@@ -42,7 +42,7 @@ export const OPERATOR_CATALOG = Object.freeze([
     },
     impls: [
       impl('auto', '自动选择', [
-        select('strategy', '选择策略', ['gray_centroid', 'center', 'largest', 'confidence'], 'confidence'),
+        select('strategy', '选择策略', ['gray_centroid', 'center', 'largest', 'confidence', 'top_clear', 'nearest_origin'], 'confidence'),
         range('min_confidence', '最低置信度', 0, 1, 0.05, 0.4),
         toggle('show_other_boxes', '显示其他检测框', true),
         toggle('show_target_index', '显示目标编号', true)
@@ -164,7 +164,10 @@ export const OPERATOR_CATALOG = Object.freeze([
       ],
       out: [{ handle: 'candidates', type: 'GraspCandidate[]' }]
     },
-    impls: [impl('refine', '位姿微调', [range('tol', '微调容差 mm', 0.1, 5, 0.1, 0.5)])]
+    impls: [impl('refine', '位姿微调', [
+      range('tol', '微调容差 mm', 0.1, 5, 0.1, 0.5),
+      num('replanBudget', '重规划上限 replanBudget', 0, 5, 1, 1)
+    ])]
   },
   // 真机动作类：仅目录展示，不入画布、不参与编译（12 号安全边界）。
   {
@@ -183,14 +186,14 @@ export function getOperator(id) {
   return BY_ID.get(id) ?? null;
 }
 
-// 一期可编排：canvas=true 且 phase=1；三期算子目录可见但锁定。
+// M1 + M4(三期) 均可编排：canvas=true 且 phase 为 1 或 3；动作类算子（phase=0, canvas=false）严禁入画布。
 export function canvasOperators() {
   return OPERATOR_CATALOG.filter(op => op.canvas);
 }
 
 export function isRunnableInFlow(id) {
   const op = getOperator(id);
-  return Boolean(op && op.canvas && op.phase === 1 && getStage(id));
+  return Boolean(op && op.canvas && (op.phase === 1 || op.phase === 3) && getStage(id));
 }
 
 export function implOf(opId, implId) {
@@ -217,7 +220,7 @@ export function catalogSnapshot() {
       phase: op.phase,
       canvas: op.canvas,
       action: Boolean(op.action),
-      locked: op.phase !== 1,
+      locked: !(op.phase === 1 || op.phase === 3),
       ports: op.ports,
       impls: op.impls.map(item => ({
         id: item.id,
@@ -238,7 +241,7 @@ export function catalogSnapshot() {
 
 // 供一致性测试：目录中的可编排算子必须都能在 stageRegistry 找到对应节点。
 export function catalogStageIds() {
-  return canvasOperators().filter(op => op.phase === 1).map(op => op.id);
+  return canvasOperators().filter(op => op.phase === 1 || op.phase === 3).map(op => op.id);
 }
 
 export function knownStages() {

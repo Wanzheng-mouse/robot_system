@@ -469,7 +469,7 @@ const selectHandler = async (req, _res, send) => {
 
     // 节点参数
     const params = req.body.params || {}
-    const validStrategies = ['gray_centroid', 'center', 'largest', 'confidence']
+    const validStrategies = ['gray_centroid', 'center', 'largest', 'confidence', 'top_clear', 'nearest_origin']
     const strategy = validStrategies.includes(params.strategy) ? params.strategy : 'gray_centroid'
     const minConfidence = clampNumber(params.min_confidence, 0, 1, 0)
     const showOtherBoxes = params.show_other_boxes === undefined ? true : Boolean(params.show_other_boxes)
@@ -556,7 +556,9 @@ const selectHandler = async (req, _res, send) => {
       gray_centroid: '灰度重心离群',
       center: '画面中心优先',
       largest: '最大目标优先',
-      confidence: '最高置信度优先'
+      confidence: '最高置信度优先',
+      top_clear: '无遮挡优先(混装)',
+      nearest_origin: '最近邻顺序优先'
     }
     const metric =
       `选中目标类别: ${selected.label} | 检测模型: ${selectedModel.toUpperCase()} | 耗时: ${duration} | 选择模式: 全自动 | 选择策略: ${strategyLabels[strategy]}`

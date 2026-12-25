@@ -31,11 +31,14 @@ const chainGraph = () => ({
 
 const codesOf = report => report.errors.map(item => item.code);
 
-test('目录：一期可编排算子与 stageRegistry 对齐，动作类算子不入画布', () => {
+test('目录：M1+M4 可编排算子与 stageRegistry 对齐，动作类算子不入画布', () => {
   const canvas = OPERATOR_CATALOG.filter(op => op.canvas);
   assert.equal(canvas.length, 10);
   const runnable = catalogStageIds();
-  assert.deepEqual(runnable.sort(), ['detect', 'grasp_plan', 'ik', 'path_plan', 'segment', 'select']);
+  assert.deepEqual(
+    runnable.sort(),
+    ['detect', 'grasp_plan', 'ik', 'path_plan', 'pose', 'pose_refine', 'segment', 'select', 'view_align', 'view_match']
+  );
   for (const stage of runnable) assert.ok(knownStages().includes(stage), stage);
   assert.equal(getOperator('grasp').action, true);
   assert.equal(getOperator('place').canvas, false);
@@ -101,9 +104,26 @@ test('编译：非法图逐类拒绝', () => {
   dup.nodes.push(node('n5', 'detect', 'yolo'));
   assert.ok(codesOf(compileGraph(dup).report).includes(FLOW_ERRORS.DUPLICATE_STAGE));
 
-  const locked = chainGraph();
-  locked.nodes.push(node('n6', 'pose', 'fit'));
-  assert.ok(codesOf(compileGraph(locked).report).includes(FLOW_ERRORS.PHASE_LOCKED));
+  const m4Graph = {
+    contract: 'operator-graph/v0',
+    modes: ['validation'],
+    nodes: [
+      node('g1', 'grasp_plan', 'cand'),
+      node('va', 'view_align', 'align'),
+      node('vm', 'view_match', 'match'),
+      node('pr', 'pose_refine', 'refine', { replanBudget: 2 }),
+      node('ik', 'ik', 'jac'),
+      node('pp', 'path_plan', 'interp')
+    ],
+    edges: [
+      edge('e1', 'g1', 'candidates', 'pr', 'candidates'),
+      edge('e2', 'va', 'viewPlan', 'vm', 'viewPlan'),
+      edge('e3', 'vm', 'viewMatch', 'pr', 'viewMatch'),
+      edge('e4', 'pr', 'candidates', 'ik', 'cands'),
+      edge('e5', 'ik', 'joints', 'pp', 'joints')
+    ]
+  };
+  assert.equal(compileGraph(m4Graph).valid, true);
 
   const action = chainGraph();
   action.nodes.push(node('n7', 'grasp', 'x'));
@@ -133,7 +153,8 @@ test('编译：自环被 CYCLE_DETECTED 拒绝（环检测先于端口校验）'
 test('单算子参数校验与编译共用规则', () => {
   assert.equal(validateParams('detect', 'yolo', { conf: 0.3 }).errors.length, 0);
   assert.ok(validateParams('detect', 'yolo', { conf: 9 }).errors.length > 0);
-  assert.equal(validateParams('pose', 'fit', {}).errors[0].code, FLOW_ERRORS.PHASE_LOCKED);
+  assert.equal(validateParams('pose', 'fit', {}).errors.length, 0);
+  assert.equal(validateParams('pose_refine', 'refine', { replanBudget: 2 }).errors.length, 0);
   assert.equal(validateParams('detect', 'nope', {}).errors[0].code, FLOW_ERRORS.UNKNOWN_IMPL);
 });
 

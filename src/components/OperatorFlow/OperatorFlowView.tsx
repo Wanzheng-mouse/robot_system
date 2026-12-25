@@ -25,7 +25,7 @@ const field = 'min-h-9 min-w-0 rounded-lg border border-[var(--border)] bg-[var(
 const box = 'rounded-xl border border-[var(--border)] bg-[var(--surface)]';
 
 interface Snapshot { nodes: CanvasNode[]; edges: CanvasEdge[] }
-type TemplateKey = 'visual-3step' | 'rgbd-grasp' | 'full-plan' | 'blank';
+type TemplateKey = 'visual-3step' | 'rgbd-grasp' | 'full-plan' | 'multiview-m4' | 'blank';
 type InputKind = 'sample' | 'upload' | 'live' | 'rgbd';
 type RightTab = 'params' | 'result';
 
@@ -33,6 +33,7 @@ const TEMPLATES: { key: TemplateKey; label: string; name: string; desc: string }
   { key: 'visual-3step', label: '视觉三步', name: '视觉三步算子流', desc: '检测 → 选择 → 分割' },
   { key: 'rgbd-grasp', label: 'RGB-D 抓取规划', name: 'RGB-D 抓取规划流', desc: '视觉三步 + 抓取规划' },
   { key: 'full-plan', label: '完整规划链', name: '感知到路径规划流', desc: '视觉 → 抓取 → IK → 路径' },
+  { key: 'multiview-m4', label: '多视角规划 (M4)', name: '多视角位姿微调规划流', desc: '抓取规划 → 视角对齐 → 匹配 → 微调 → IK → 路径' },
   { key: 'blank', label: '空白画布', name: '未命名算子流', desc: '从空画布自由拖入算子' }
 ];
 
@@ -43,7 +44,9 @@ const OPTION_LABELS: Record<string, string> = {
   gray_centroid: '灰度质心 (gray_centroid)',
   center: '中心优先 (center)',
   largest: '最大面积 (largest)',
-  confidence: '最高置信度 (confidence)'
+  confidence: '最高置信度 (confidence)',
+  top_clear: '无遮挡优先·混装 (top_clear)',
+  nearest_origin: '最近邻顺序 (nearest_origin)'
 };
 
 const cloneSnapshot = (s: Snapshot): Snapshot => ({
@@ -167,6 +170,22 @@ function buildTemplate(catalog: CatalogSnapshot, key: TemplateKey): Snapshot {
   }
   const ik = make('ik', 390, 360);
   const path = make('path_plan', 700, 360);
+  if (key === 'multiview-m4') {
+    const g = make('grasp_plan', 80, 80);
+    const va = make('view_align', 390, 80);
+    const vm = make('view_match', 700, 80);
+    const pr = make('pose_refine', 80, 360);
+    return {
+      nodes: [g, va, vm, pr, ik, path],
+      edges: [
+        edge(g, 'candidates', pr, 'candidates'),
+        edge(va, 'viewPlan', vm, 'viewPlan'),
+        edge(vm, 'viewMatch', pr, 'viewMatch'),
+        edge(pr, 'candidates', ik, 'cands'),
+        edge(ik, 'joints', path, 'joints')
+      ]
+    };
+  }
   return {
     nodes: [detect, select, segment, grasp, ik, path],
     edges: [
