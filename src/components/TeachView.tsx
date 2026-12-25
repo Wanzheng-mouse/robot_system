@@ -59,6 +59,9 @@ const TeachView: React.FC<TeachViewProps> = ({
   const jointControlsLocked = isOfflinePreview ? false : motionLocked;
   const canToggleSim = (userRole === 'admin' || userRole === 'engineer') && Boolean(onToggleSimulation);
   const [activePanelTab, setActivePanelTab] = useState<'jog' | 'joints' | 'waypoints'>('jog');
+  const [gripperPosition, setGripperPosition] = useState<number>(50);
+  const [gripperBusy, setGripperBusy] = useState(false);
+  const [waypointsReadOnly, setWaypointsReadOnly] = useState(false);
 
   // 一旦真机或后端仿真上线，立即退出离线预览，确保 3D 姿态与后端真实/仿真状态一致
   useEffect(() => {
@@ -132,12 +135,23 @@ const TeachView: React.FC<TeachViewProps> = ({
   const jogCurrentValue = jogMode === 'joint' ? displayJoints[jogAxis] : tcpPose[jogAxis];
   const toast = useToast();
 
-  // 初始化时获取真实/仿真数据（模式切换时也重新同步路点与姿态）
+  // 初始化时获取真实/仿真数据（离线时仍拉取只读历史路点供 2D 轨迹浏览）
   useEffect(() => {
+    const fetchWaypoints = async () => {
+      try {
+        const res = await fetch('/api/robot/waypoints');
+        const data = await res.json();
+        if (data.success) {
+          setWaypoints(data.waypoints || []);
+          setWaypointsReadOnly(Boolean(data.offlineReadOnly || !robotConnected));
+        }
+      } catch {}
+    };
+
     if (!robotConnected) {
       setJoints([0, 0, 0, 0, 0, 0]);
       setTcpPose([0, 0, 0, 0, 0, 0]);
-      setWaypoints([]);
+      void fetchWaypoints();
       return;
     }
 
@@ -165,14 +179,6 @@ const TeachView: React.FC<TeachViewProps> = ({
         const data = await res.json();
         if (!force && hasLocalMotionPending()) return;
         if (data.success && Array.isArray(data.pose)) setTcpPose(data.pose);
-      } catch {}
-    };
-
-    const fetchWaypoints = async () => {
-      try {
-        const res = await fetch('/api/robot/waypoints');
-        const data = await res.json();
-        if (data.success) setWaypoints(data.waypoints || []);
       } catch {}
     };
 
@@ -381,6 +387,30 @@ const TeachView: React.FC<TeachViewProps> = ({
       return next;
     });
   }, []);
+
+  const handleGripperControl = useCallback(async (action: 'open' | 'close' | 'position', pos?: number) => {
+    if (!robotConnected || isControlDisabled || gripperBusy) return;
+    setGripperBusy(true);
+    try {
+      const targetPos = action === 'open' ? 100 : action === 'close' ? 0 : Math.min(100, Math.max(0, Math.round(pos ?? gripperPosition)));
+      const res = await fetch('/api/robot/gripper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, position: targetPos })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setGripperPosition(targetPos);
+        toast.success(data.message || (action === 'open' ? '夹爪已张开' : action === 'close' ? '夹爪已闭合' : `夹爪已定位至 ${targetPos}%`));
+      } else {
+        toast.error(data.message || '夹爪控制失败');
+      }
+    } catch {
+      toast.error('夹爪控制请求失败，请检查后端连接');
+    } finally {
+      setGripperBusy(false);
+    }
+  }, [gripperBusy, gripperPosition, isControlDisabled, robotConnected, toast]);
 
   const reloadWaypoints = useCallback(async () => {
     try {
@@ -1088,6 +1118,53 @@ const TeachView: React.FC<TeachViewProps> = ({
                           : '离线 3D 预览仅支持关节模式；笛卡尔点动请启动后端仿真模式或连接真机。')
                       : '长按会重复发送点动请求，松开即停止发送新请求；如需立即中止当前运动，请点击下方常驻「停止运动」或顶栏「急停」。'}
                   </p>
+
+                  {/* 末端夹爪手动调试区（对接 POST /api/robot/gripper） */}
+                  <div className="mt-4 pt-4 border-t border-indigo-100/80 dark:border-slate-700/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-700 dark:text-slate-200">末端夹爪手动控制</span>
+                      <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-300">开度 {gripperPosition}%</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!robotConnected || isControlDisabled || isMoving || gripperBusy}
+                        onClick={() => void handleGripperControl('open', 100)}
+                        className="py-2 px-3 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 text-xs font-black transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        张开夹爪 (100%)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!robotConnected || isControlDisabled || isMoving || gripperBusy}
+                        onClick={() => void handleGripperControl('close', 0)}
+                        className="py-2 px-3 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-700 text-xs font-black transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        闭合夹爪 (0%)
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        aria-label="夹爪开度百分比"
+                        disabled={!robotConnected || isControlDisabled || isMoving || gripperBusy}
+                        value={gripperPosition}
+                        onChange={(e) => setGripperPosition(Number(e.target.value))}
+                        className="flex-1 min-w-0 accent-indigo-600 disabled:opacity-40"
+                      />
+                      <button
+                        type="button"
+                        disabled={!robotConnected || isControlDisabled || isMoving || gripperBusy}
+                        onClick={() => void handleGripperControl('position', gripperPosition)}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {gripperBusy ? '执行中…' : '设定开度'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1212,6 +1289,11 @@ const TeachView: React.FC<TeachViewProps> = ({
                   <p className="text-xs font-bold text-indigo-500 uppercase tracking-wider flex items-center gap-2">
                     <Radio size={12} className="text-indigo-400" />
                     路点序列记录
+                    {waypointsReadOnly && waypoints.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[10px] font-bold normal-case">
+                        离线只读
+                      </span>
+                    )}
                   </p>
                   <button
                     type="button"

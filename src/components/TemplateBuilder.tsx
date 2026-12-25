@@ -1,5 +1,6 @@
 
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { request as requestCatalog, type Entry as CatalogEntry, type Part as CatalogPart } from './Production/catalog';
 import {
   Play, Square, Eye, Camera, Target, Settings,
   AlertCircle, CheckCircle2, Loader2, Download, Upload,
@@ -50,6 +51,10 @@ interface CollectionSession {
   startTime?: string;
   endTime?: string;
   errorMsg?: string;
+  batchFolder?: string;
+  relativePath?: string;
+  images?: string[];
+  simulated?: boolean;
 }
 
 const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', onNavigateToTrain }) => {
@@ -140,13 +145,31 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
   const [annotationFormat, setAnnotationFormat] = useState<'OBB' | 'HBB'>('OBB');
   const [annotationDataset, setAnnotationDataset] = useState<{
     name: string;
+    batchFolder: string;
     imageCount: number;
     annotatedCount: number;
     unannotatedCount: number;
     path: string;
     images: { name: string; annotated: boolean }[];
   } | null>(null);
-  const [samCheckpointPath] = useState('E:/robot/robot_system/algorithm/weights/SAM/sam3.pt');
+  const [samCheckpointPath] = useState('模型管理激活分割权重 / 默认 sam3.pt（服务端自动解析）');
+  const [publishedParts, setPublishedParts] = useState<CatalogPart[]>([]);
+  const [selectedPartId, setSelectedPartId] = useState<string>('');
+  const [annotationError, setAnnotationError] = useState<string | null>(null);
+  const annotatePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    requestCatalog<CatalogEntry[]>('')
+      .then(items => {
+        const parts = items.filter((p): p is CatalogPart => p.kind === 'workpieces' && p.status === 'published');
+        setPublishedParts(parts);
+        if (parts.length > 0) setSelectedPartId(prev => prev || String(parts[0].id));
+      })
+      .catch(() => setPublishedParts([]));
+    return () => {
+      if (annotatePollRef.current) clearInterval(annotatePollRef.current);
+    };
+  }, []);
 
   // ==== 设备状态检查 ====
   const [robotStatus, setRobotStatus] = useState<{ connected: boolean; checking: boolean }>({
@@ -172,24 +195,22 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     front: [0, 0.001, 3] as [number, number, number],
   };
 
-  // 检测标注数据集（从步骤5采集的数据中获取）
+  // 检测标注数据集（从步骤5真实采集的批次中获取）
   const detectAnnotationDataset = useCallback(() => {
-    if (sessions.some(s => s.status === 'completed')) {
-      const session = sessions.find(s => s.status === 'completed');
-      if (session) {
-        const mockImages = Array.from({ length: session.collectedPoses || 0 }, (_, i) => ({
-          name: `image_${String(i + 1).padStart(4, '0')}.jpg`,
-          annotated: false,
-        }));
-        setAnnotationDataset({
-          name: session.name,
-          imageCount: session.collectedPoses || 0,
-          annotatedCount: 0,
-          unannotatedCount: session.collectedPoses || 0,
-          path: `E:/robot/robot_system/datasets/${session.name}/raw`,
-          images: mockImages,
-        });
-      }
+    const session = sessions.find(s => s.status === 'completed' && s.batchFolder);
+    if (session && session.batchFolder) {
+      const files = (session.images && session.images.length > 0)
+        ? session.images
+        : Array.from({ length: session.collectedPoses || 0 }, (_, i) => `tpl_${String(i + 1).padStart(4, '0')}.jpg`);
+      setAnnotationDataset({
+        name: session.name,
+        batchFolder: session.batchFolder,
+        imageCount: files.length,
+        annotatedCount: 0,
+        unannotatedCount: files.length,
+        path: session.relativePath || `algorithm/training_data/${session.batchFolder}`,
+        images: files.map(name => ({ name, annotated: false })),
+      });
     }
   }, [sessions]);
 
@@ -325,45 +346,61 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     return poses.length;
   }, [centerX, centerY, centerZ, radiusList, step, thetaMax]);
 
-  // 开始采集
+  // 开始采集（调用后端 POST /api/template/collect 真实落盘至 algorithm/training_data/tpl_*）
   const startCollection = async () => {
     if (poseList.length === 0) return;
 
     setIsCollecting(true);
-    setCollectionProgress(0);
+    setCollectionProgress(15);
 
     const newSession: CollectionSession = {
       id: Date.now().toString(),
       name: templateName,
       status: 'running',
-      progress: 0,
-      totalPoses: poseList.length + 1,
+      progress: 15,
+      totalPoses: poseList.length,
       collectedPoses: 0,
       startTime: new Date().toLocaleString()
     };
     setSessions(prev => [newSession, ...prev]);
 
     try {
-      for (let i = 0; i <= poseList.length; i++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        const progress = Math.round(((i + 1) / (poseList.length + 1)) * 100);
-        setCollectionProgress(progress);
-        setSessions(prev => prev.map(s =>
-          s.id === newSession.id
-            ? { ...s, progress, collectedPoses: i + 1, status: progress === 100 ? 'completed' : 'running' }
-            : s
-        ));
+      const res = await fetch('/api/template/collect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          templateName,
+          poseCount: poseList.length,
+          simulate: !robotStatus.connected || !cameraStatus.connected
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || '后端模板采集失败');
       }
 
+      const collectedCount = Number(data.collectedCount || (data.images || []).length || 0);
+      setCollectionProgress(100);
       setSessions(prev => prev.map(s =>
         s.id === newSession.id
-          ? { ...s, status: 'completed', endTime: new Date().toLocaleString() }
+          ? {
+              ...s,
+              status: 'completed',
+              progress: 100,
+              totalPoses: collectedCount,
+              collectedPoses: collectedCount,
+              batchFolder: data.batchFolder,
+              relativePath: data.relativePath,
+              images: data.images || [],
+              simulated: Boolean(data.simulated),
+              endTime: new Date().toLocaleString()
+            }
           : s
       ));
-    } catch {
+    } catch (err: any) {
       setSessions(prev => prev.map(s =>
         s.id === newSession.id
-          ? { ...s, status: 'failed', errorMsg: '采集失败' }
+          ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: err?.message || '采集失败' }
           : s
       ));
     } finally {
@@ -380,10 +417,14 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     ));
   };
 
-  // 开始聚类
-  const hasCompletedCollection = sessions.some(s => s.status === 'completed');
+  // 开始聚类（使用步骤5返回的相对批次目录，无硬编码绝对路径）
+  const latestCompletedSession = useMemo(
+    () => sessions.find(s => s.status === 'completed' && s.batchFolder) || null,
+    [sessions]
+  );
+  const hasCompletedCollection = Boolean(latestCompletedSession);
   const startClustering = async () => {
-    if (!hasCompletedCollection) {
+    if (!latestCompletedSession?.batchFolder) {
       setClusterError('尚未完成数据采集，请先在「开始采集」步骤采集图像后再执行聚类。');
       return;
     }
@@ -402,7 +443,8 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          folder: `E:/robot/robot_system/datasets/${templateName}/raw`,
+          batchFolder: latestCompletedSession.batchFolder,
+          folder: latestCompletedSession.relativePath || `algorithm/training_data/${latestCompletedSession.batchFolder}`,
           ...clusterParams
         })
       });
@@ -424,11 +466,18 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
     }
   };
 
-  // 自动标注：调用后端 SAM 自动标注接口
+  // 自动标注：真实调用后端 POST /api/training/auto-annotate/sam3 并轮询进度
   const startAutoAnnotation = async () => {
-    if (!annotationDataset) return;
+    if (!annotationDataset?.batchFolder) return;
+    const part = publishedParts.find(p => String(p.id) === selectedPartId);
+    if (!part) {
+      setAnnotationError('请先选择工件库中的已发布工件后再启动 SAM3 自动标注');
+      return;
+    }
+
+    setAnnotationError(null);
     setIsAnnotating(true);
-    setAnnotationProgress(0);
+    setAnnotationProgress(2);
 
     const newSession = {
       id: Date.now().toString(),
@@ -437,60 +486,99 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
       status: 'running' as const,
       totalCount: annotationDataset.imageCount,
       annotatedCount: 0,
-      progress: 0,
+      progress: 2,
       format: annotationFormat,
       startTime: new Date().toLocaleString()
     };
     setAnnotationSessions(prev => [newSession, ...prev]);
 
     try {
-      for (let i = 0; i <= 100; i += 10) {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        setAnnotationProgress(i);
-        setAnnotationSessions(prev => prev.map(s =>
-          s.id === newSession.id
-            ? {
-                ...s,
-                progress: i,
-                annotatedCount: Math.round(annotationDataset.imageCount * i / 100),
-                status: i === 100 ? 'completed' : 'running'
-              }
-            : s
-        ));
+      const startRes = await fetch('/api/training/auto-annotate/sam3', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batch: annotationDataset.batchFolder,
+          workpieces: [{ id: part.id, label: part.spec.label }],
+          boxFormat: annotationFormat.toLowerCase(),
+          promptType: 'point',
+          promptMode: 'center',
+          enableMosaic: false
+        })
+      });
+      const startData = await startRes.json();
+      if (!startRes.ok || !startData.success) {
+        throw new Error(startData.error || startData.message || '启动 SAM3 自动标注失败');
       }
 
-      const annotatedCount = annotationDataset.imageCount;
-      setAnnotationSessions(prev => prev.map(s =>
-        s.id === newSession.id
-          ? {
-              ...s,
-              status: 'completed',
-              progress: 100,
-              annotatedCount,
-              endTime: new Date().toLocaleString(),
-              outputPath: `E:/robot/robot_system/datasets/${templateName}/labels`
-            }
-          : s
-      ));
+      if (annotatePollRef.current) clearInterval(annotatePollRef.current);
+      annotatePollRef.current = setInterval(async () => {
+        try {
+          const stRes = await fetch(`/api/training/auto-annotate/status/${encodeURIComponent(annotationDataset.batchFolder)}`);
+          const stData = await stRes.json();
+          if (!stData.success) return;
+          const pct = Math.min(100, Math.max(0, Math.round(stData.progress?.percent || 0)));
+          const cur = Number(stData.progress?.current || 0);
+          setAnnotationProgress(pct);
+          setAnnotationSessions(prev => prev.map(s =>
+            s.id === newSession.id ? { ...s, progress: pct, annotatedCount: cur } : s
+          ));
 
-      setAnnotationDataset(prev => prev ? {
-        ...prev,
-        annotatedCount: prev.imageCount,
-        unannotatedCount: 0,
-        images: prev.images.map(img => ({ ...img, annotated: true }))
-      } : null);
-    } catch (error) {
+          if (!stData.running) {
+            if (annotatePollRef.current) {
+              clearInterval(annotatePollRef.current);
+              annotatePollRef.current = null;
+            }
+            const ok = stData.progress?.status === 'completed';
+            const passed = Number(stData.report?.stats?.passed ?? cur);
+            setIsAnnotating(false);
+            setAnnotationProgress(ok ? 100 : pct);
+            setAnnotationSessions(prev => prev.map(s =>
+              s.id === newSession.id
+                ? {
+                    ...s,
+                    status: ok ? 'completed' : 'failed',
+                    progress: ok ? 100 : pct,
+                    annotatedCount: passed,
+                    endTime: new Date().toLocaleString(),
+                    outputPath: annotationDataset.path,
+                    ...(ok ? {} : { errorMsg: stData.progress?.error || stData.progress?.message || '自动标注未完成' })
+                  }
+                : s
+            ));
+            if (ok) {
+              setAnnotationDataset(prev => prev ? {
+                ...prev,
+                annotatedCount: passed,
+                unannotatedCount: Math.max(0, prev.imageCount - passed),
+                images: prev.images.map((img, i) => ({ ...img, annotated: i < passed }))
+              } : null);
+            } else {
+              setAnnotationError(stData.progress?.error || stData.progress?.message || '自动标注失败');
+            }
+          }
+        } catch {}
+      }, 1200);
+    } catch (error: any) {
+      setIsAnnotating(false);
+      setAnnotationError(error?.message || '启动自动标注失败');
       setAnnotationSessions(prev => prev.map(s =>
         s.id === newSession.id
-          ? { ...s, status: 'failed', errorMsg: '标注失败，请重试' }
+          ? { ...s, status: 'failed', endTime: new Date().toLocaleString(), errorMsg: error?.message || '标注失败' }
           : s
       ));
-    } finally {
-      setIsAnnotating(false);
     }
   };
 
-  const stopAnnotation = () => {
+  const stopAnnotation = async () => {
+    if (annotatePollRef.current) {
+      clearInterval(annotatePollRef.current);
+      annotatePollRef.current = null;
+    }
+    if (annotationDataset?.batchFolder) {
+      try {
+        await fetch(`/api/training/auto-annotate/stop/${encodeURIComponent(annotationDataset.batchFolder)}`, { method: 'POST' });
+      } catch {}
+    }
     setIsAnnotating(false);
     setAnnotationSessions(prev => prev.map(s =>
       s.status === 'running'
@@ -1864,6 +1952,29 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({ username = '未知', 
                     <p className="text-xs text-slate-500">传统图像分割算法</p>
                     <p className="text-xs text-slate-600 mt-1">速度较快，精度一般</p>
                   </button>
+                </div>
+
+                <div className="mt-4">
+                  <label className="block text-sm text-slate-500 mb-2">关联工件库目标（SAM3 自动标注必选）</label>
+                  <select
+                    value={selectedPartId}
+                    onChange={e => setSelectedPartId(e.target.value)}
+                    disabled={isAnnotating}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
+                  >
+                    {publishedParts.length === 0 ? (
+                      <option value="">请先在「工件库」发布目标工件</option>
+                    ) : (
+                      publishedParts.map(p => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.name} · {p.spec.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  {annotationError && (
+                    <p className="mt-2 text-xs text-rose-600 font-medium">{annotationError}</p>
+                  )}
                 </div>
 
                 <div className="mt-4">

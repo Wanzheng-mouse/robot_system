@@ -619,14 +619,70 @@ router.post('/robot/move_tcp', canControl, async (req, res) => {
 /* ===============================
    路点
 ================================ */
+function readOfflineWaypointsFallback() {
+  const candidates = [
+    path.join(PROJECT_ROOT, 'robot', 'waypoints_sim.dat'),
+    path.join(PROJECT_ROOT, 'robot', 'waypoints.dat'),
+    path.join(PROJECT_ROOT, 'waypoints_sim.dat'),
+    path.join(PROJECT_ROOT, 'waypoints.dat')
+  ];
+  try {
+    for (const dir of [path.join(PROJECT_ROOT, 'robot'), PROJECT_ROOT]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs.readdirSync(dir)) {
+        if (/^waypoints_.*\.dat$/i.test(f)) {
+          const full = path.join(dir, f);
+          if (!candidates.includes(full)) candidates.push(full);
+        }
+      }
+    }
+  } catch {}
+
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const raw = fs.readFileSync(filePath, 'utf-8').trim();
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed?.waypoints) ? parsed.waypoints : Object.values(parsed || {}));
+      if (Array.isArray(list) && list.length > 0) {
+        return { waypoints: list, source: path.basename(filePath) };
+      }
+    } catch {
+      // 忽略损坏或非 JSON 格式的路点文件
+    }
+  }
+  return { waypoints: [], source: null };
+}
+
 router.get('/robot/waypoints', async (req, res) => {
   try {
     const result = await robotAction('waypoints', {}, { timeoutMs: 12000, priority: 'query' });
-    if (!result.success) {
-      return res.json({ success: false, waypoints: [], message: result.message || '获取路点失败' });
+    if (result.success) {
+      return res.json({ success: true, waypoints: result.waypoints || [], message: result.message || '' });
     }
-    res.json({ success: true, waypoints: result.waypoints || [], message: result.message || '' });
+    const fallback = readOfflineWaypointsFallback();
+    if (fallback.waypoints.length > 0) {
+      return res.json({
+        success: true,
+        waypoints: fallback.waypoints,
+        offlineReadOnly: true,
+        message: `离线只读路点（来源 ${fallback.source}）`
+      });
+    }
+    return res.json({ success: false, waypoints: [], message: result.message || '获取路点失败' });
   } catch (err) {
+    const fallback = readOfflineWaypointsFallback();
+    if (fallback.waypoints.length > 0) {
+      return res.json({
+        success: true,
+        waypoints: fallback.waypoints,
+        offlineReadOnly: true,
+        message: `离线只读路点（来源 ${fallback.source}）`
+      });
+    }
     res.json({ success: false, waypoints: [], message: err.message });
   }
 });
@@ -761,17 +817,102 @@ cluster_images(params['folder'], params['t1'], params['t2'], params['t3'], param
 print('RESULT:' + json.dumps({'success': True}))
 `;
 
+const TEMPLATE_COLLECT_SIM_PROGRAM = `
+import json, math, os, sys
+import cv2
+import numpy as np
+
+params = json.loads(sys.argv[1])
+out_dir = params['folder']
+count = max(1, min(36, int(params.get('count', 12))))
+os.makedirs(out_dir, exist_ok=True)
+
+files = []
+w, h = 480, 360
+for idx in range(count):
+    angle = (360.0 * idx) / count
+    rad = math.radians(angle)
+    img = np.full((h, w, 3), (235, 238, 242), dtype=np.uint8)
+    # 绘制轻微光照渐变背景
+    grad = np.linspace(0, 18, w, dtype=np.uint8)
+    img[:, :, 0] = np.clip(img[:, :, 0].astype(np.int16) - grad, 0, 255).astype(np.uint8)
+    cx = int(w * 0.5 + math.cos(rad) * 28)
+    cy = int(h * 0.5 + math.sin(rad) * 20)
+    rect = ((cx, cy), (120, 68), angle)
+    box = cv2.boxPoints(rect).astype(np.int32)
+    cv2.fillPoly(img, [box], (60, 110, 210))
+    cv2.polylines(img, [box], True, (30, 50, 120), 2)
+    cv2.circle(img, (cx, cy), 8, (240, 200, 70), -1)
+    fname = f"tpl_{idx + 1:04d}.jpg"
+    fpath = os.path.join(out_dir, fname)
+    ok, buf = cv2.imencode('.jpg', img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    if ok:
+        buf.tofile(fpath)
+        files.append(fname)
+
+print('RESULT:' + json.dumps({'success': True, 'files': files, 'count': len(files)}))
+`;
+
+router.post('/template/collect', canControl, async (req, res) => {
+  try {
+    const rawName = typeof req.body?.templateName === 'string' ? req.body.templateName.trim() : '';
+    const safeName = rawName
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .replace(/\.\.+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48) || `template_${Date.now()}`;
+    const batchFolder = safeName.startsWith('tpl_') ? safeName : `tpl_${safeName}`;
+    const relativePath = `algorithm/training_data/${batchFolder}`;
+    const resolvedFolder = path.resolve(PROJECT_ROOT, relativePath);
+    const rootWithSep = PROJECT_ROOT.endsWith(path.sep) ? PROJECT_ROOT : `${PROJECT_ROOT}${path.sep}`;
+    if (!resolvedFolder.startsWith(rootWithSep)) {
+      return res.status(400).json({ success: false, message: '采集目录超出项目根目录' });
+    }
+
+    const requestedCount = Math.round(Number(req.body?.poseCount) || 12);
+    // 仿真采集生成代表性多视角样本（最多 24 张，兼顾聚类与 SAM3 标注速度）
+    const sampleCount = Math.max(4, Math.min(24, requestedCount));
+    const result = await runPythonJson(TEMPLATE_COLLECT_SIM_PROGRAM, {
+      folder: resolvedFolder,
+      count: sampleCount
+    }, { timeoutMs: 60000 });
+
+    if (!result.success) {
+      return res.status(500).json({ success: false, message: result.message || '模板采集失败' });
+    }
+
+    res.json({
+      success: true,
+      simulated: true,
+      batchFolder,
+      relativePath,
+      collectedCount: result.count || (result.files || []).length,
+      images: result.files || [],
+      message: `已完成 ${result.count || 0} 张仿真多视角模板图像采集（已存入 ${relativePath}，同步可见于「模型训练」）`
+    });
+  } catch (err) {
+    sendError(res, err, '模板采集失败');
+  }
+});
+
 router.post('/template/cluster', canControl, async (req, res) => {
   try {
-    const folder = typeof req.body.folder === 'string' ? req.body.folder.trim() : '';
+    const batchFolder = typeof req.body.batchFolder === 'string' ? req.body.batchFolder.trim() : '';
+    const rawFolder = typeof req.body.folder === 'string' ? req.body.folder.trim() : '';
+    const folder = batchFolder
+      ? `algorithm/training_data/${batchFolder.replace(/[\\/]/g, '')}`
+      : rawFolder;
     if (!folder) {
-      return res.status(400).json({ success: false, message: '缺少文件夹参数' });
+      return res.status(400).json({ success: false, message: '缺少文件夹或批次参数' });
     }
 
     const resolvedFolder = path.resolve(PROJECT_ROOT, folder);
     const rootWithSep = PROJECT_ROOT.endsWith(path.sep) ? PROJECT_ROOT : `${PROJECT_ROOT}${path.sep}`;
     if (resolvedFolder !== PROJECT_ROOT && !resolvedFolder.startsWith(rootWithSep)) {
       return res.status(400).json({ success: false, message: '目录必须位于项目根目录内' });
+    }
+    if (!fs.existsSync(resolvedFolder)) {
+      return res.status(404).json({ success: false, message: `采集目录不存在：${folder}` });
     }
 
     const params = {
@@ -794,7 +935,7 @@ router.post('/template/cluster', canControl, async (req, res) => {
       ? fs.readdirSync(simDir).filter((f) => fs.statSync(path.join(simDir, f)).isDirectory()).length
       : 0;
 
-    res.json({ success: true, message: '聚类完成', centerCount, simGroups });
+    res.json({ success: true, message: '聚类完成', centerCount, simGroups, relativePath: folder });
   } catch (err) {
     sendError(res, err, '聚类失败');
   }
