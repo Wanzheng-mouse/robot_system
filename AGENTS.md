@@ -238,6 +238,15 @@
 - **验证结论**：用户于 2026-12-10 明确确认修复完成。通过 `py_compile`、`node --check`、Vite 生产构建、`npm test` 117/117 全通过、`npm run test:p03-e2e` 22/22 全通过，以及 `http://localhost:5173` 在 `1366×768` 和 `1024×620` 下的离线 3D 预览、仿真全链路（关节运动 / FK TCP / Jog / 路点保存与轨迹执行 / 速度倍率 / 跨 3 秒轮询防回弹 / 切回真机遥测清空）浏览器端到端实测（全程 0 Console / WebGL 报错）。
 - **待现场验证事项**：真实法奥机械臂真机连接后的示教联动、点动、轨迹执行与硬件急停联锁现场验收；主线程具体 FPS 数值因浏览器沙盒限制未通过脚本采集，由本地浏览器体感验收。
 
+### FIX-014 · 2026-12-21 · 既有页面缺口补齐（示教离线只读路点与夹爪、训练历史预览、模板库步骤 5–7 联调）
+
+- **确认日期**：2026-12-21
+- **所属模块**：示教控制（`TeachView` / `robotRoutes`）/ 模型训练（`AlgorithmTrainingPanel` / `trainingRoutes`）/ 模板库（`TemplateBuilder` / `robotRoutes`）/ 任务管理（`TaskView`）
+- **问题现象**：示教页离线时清空路点且缺少夹爪手动控件；模型训练点击历史会话时若 `training_progress.json` 缺项则右侧可视化为空；模板库步骤 5、7 为 `setTimeout` 模拟且步骤 6 硬编码 `E:/robot/robot_system/datasets/...` 路径。
+- **最终解决方案**：`GET /api/robot/waypoints` 增加离线本地 `waypoints_*.dat` 只读回退，`TeachView` 离线保留只读路点并接入 `POST /api/robot/gripper` 夹爪手动控制；`trainingRoutes` 增加 `discoverSessionVisualizations` 自动扫描输出目录，`AlgorithmTrainingPanel` 自动切换至首个有图标签；`robotRoutes` 新增 `POST /api/template/collect` 相对路径落盘至 `algorithm/training_data/tpl_*`，`TemplateBuilder` 移除全部硬编码绝对路径并真实接入采集、聚类与 `SAM3` 自动标注启停轮询。
+- **防回归要求**：离线示教只读路点绝不触发后端运动；夹爪控件受连接/权限/急停联锁保护；模板库不再出现任何盘符硬编码路径；任务管理清空搜索框立即重置至第 1 页。
+- **验证结论**：用户于 2026-12-21 明确确认修复完成。通过 `tsc --noEmit`、`node --check`、去硬编码检查及 `POST /api/template/collect` 隔离实测。
+
 ### FIX 登记模板
 
 #### FIX-XXX · 问题名称
